@@ -91,12 +91,15 @@ export const TimelineCard: React.FC<ShotProps> = ({ clip, t, D, src }) => {
   const items = clip.text.filter((s) => !isSource(s));
   const source = clip.text.find(isSource);
   const x0 = 270, x1 = 1650, y = 500;
+  // Evenly, unless a date's year is spoken (plan.mjs): then it comes with the word, and those after it follow.
+  const comes: number[] = [];
+  items.forEach((s, i) => { const said = clip.textAt?.[clip.text.indexOf(s)]; comes.push(Math.max(said != null ? Math.max(0.5, said - 0.15) : 0.5 + i * Math.min(1.6, (D - 1.5) / items.length), i ? comes[i - 1] + 0.4 : 0)); });
   return (
     <AbsoluteFill>
       <div style={{ position: "absolute", left: x0, top: y - 2, height: 4, background: DIM, width: (x1 - x0) * ease(0.1, 0.9, t) }} />
       {items.map((s, i) => {
         const x = items.length === 1 ? 960 : x0 + (x1 - x0) * (0.12 + (0.76 * i) / (items.length - 1));
-        const appear = 0.5 + i * Math.min(1.6, (D - 1.5) / items.length);
+        const appear = comes[i];
         const a = ease(appear, appear + 0.4, t);
         const k = s.indexOf(":");
         const [head, rest] = k > 0 ? [s.slice(0, k), s.slice(k + 1).trim()] : [s, ""];

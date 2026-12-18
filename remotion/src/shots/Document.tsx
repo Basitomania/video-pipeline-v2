@@ -48,9 +48,9 @@ export const DocumentShot: React.FC<ShotProps> = (props) => {
       <div style={{ position: "absolute", inset: 0, perspective: 1900, opacity: ease(0.05, 0.6, t) }}>
         <div style={{ position: "absolute", inset: 0, transform: TILT, transformOrigin: "50% 45%" }}>
           <div style={{ position: "absolute", left: ox, top: oy, width: iw, height: ih, transform: `scale(${k})`, transformOrigin: "0 0",
-            boxShadow: "0 30px 90px #000000e0, 0 6px 18px #00000099" }}>
+            boxShadow: `0 30px 90px #000000e0, 0 6px 18px #00000099${clip.dark ? ", 0 0 0 1.5px #4a4740" : ""}` }}>
             <Img src={src(im.file)} style={{ width: iw, height: ih, display: "block", filter: "sepia(0.18) contrast(1.06) brightness(0.98)" }} />
-            {marks.map(({ b, q }, i) => q > 0 && <Highlight key={i} b={b} q={q} seed={i} />)}
+            {marks.map(({ b, q }, i) => q > 0 && <Highlight key={i} b={b} q={q} seed={i} dark={clip.dark} />)}
             {/* Light falls off across the sheet, top left to bottom right. */}
             <div style={{ position: "absolute", inset: 0, background: "linear-gradient(160deg, #fff4dc18 0%, transparent 40%, #0000004d 100%)" }} />
           </div>
@@ -63,11 +63,12 @@ export const DocumentShot: React.FC<ShotProps> = (props) => {
 };
 
 // A marker stroke: slightly uneven ends and a little lean, drawn left to right.
-const Highlight: React.FC<{ b: Box; q: number; seed: number }> = ({ b, q, seed }) => {
+// On a dark page it lights the ground behind white words instead of darkening the paper around black ones.
+const Highlight: React.FC<{ b: Box; q: number; seed: number; dark?: boolean }> = ({ b, q, seed, dark }) => {
   const h = b[3] - b[1];
   return (
     <div style={{ position: "absolute", left: b[0] - h * 0.25, top: b[1] - h * 0.14, height: h * 1.28, width: (b[2] - b[0] + h * 0.5) * q,
-      background: "linear-gradient(180deg, #ffe45ccc 0%, #ffdc3ee6 50%, #ffe45ccc 100%)", mixBlendMode: "multiply",
+      background: dark ? "linear-gradient(180deg, #8a6f00 0%, #967900 50%, #8a6f00 100%)" : "linear-gradient(180deg, #ffe45ccc 0%, #ffdc3ee6 50%, #ffe45ccc 100%)", mixBlendMode: dark ? "screen" : "multiply",
       borderRadius: `${h * 0.18}px ${h * 0.35}px ${h * 0.28}px ${h * 0.15}px`, transform: `skewX(-6deg) rotate(${seed % 2 ? -0.4 : 0.3}deg)`,
       transformOrigin: "0 50%" }} />
   );

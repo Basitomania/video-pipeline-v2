@@ -61,7 +61,8 @@ export function buildPlan(project, opts = {}) {
     gaps.forEach((g, k) => { g.start = +(g.at + gaps.slice(0, k).reduce((a, x) => a + x.len, 0)).toFixed(3); });
   }
   const lineAt = Object.fromEntries(lineList.map((l, i) => [l.id, { ...cap.lines[i], chapter: l.chapter, chapter_title: l.chapter_title }]));
-  const total = cap.duration + 1.2;
+  // After the last word a film holds its last picture and fades out (Documentary.tsx); a Short ends at once, to loop.
+  const total = cap.duration + (fs.existsSync(path.join(project, "short.json")) ? 1.2 : 3);
   const normTok = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
   
   // When does a scene start? At its phrase inside its line, else at the line.
@@ -132,11 +133,11 @@ export function buildPlan(project, opts = {}) {
   }
 
   // When a phrase is spoken within a clip, in seconds from the clip's start (null if it is not heard there).
-  function timeSay(say, c) {
+  function timeSay(say, c, quiet = false) {
     const words = cap.words.filter((w) => w.start >= c.start && w.start < c.start + c.duration);
     const toks = String(say).split(/\s+/).map(norm).filter(Boolean);
     const i = words.findIndex((_, k) => toks.every((tk, j) => norm(words[k + j]?.text ?? "") === tk));
-    if (i < 0) { console.warn(`  warning: "${say}" is not spoken in ${c.sc.id}; using default timing`); return null; }
+    if (i < 0) { if (!quiet) console.warn(`  warning: "${say}" is not spoken in ${c.sc.id}; using default timing`); return null; }
     return inShot(words[i].start, c);
   }
 
@@ -144,6 +145,16 @@ export function buildPlan(project, opts = {}) {
   const assetDir = path.join(project, "assets");
   const assets = fs.existsSync(path.join(assetDir, "assets.json")) ? JSON.parse(fs.readFileSync(path.join(assetDir, "assets.json"), "utf8")) : {};
   return { clips, chapterList, total, cap, assets, assetDir, timeHighlights, timeSay, gaps };
+}
+
+// A post captured in dark mode: a marker that darkens the paper would not show on it (Document.tsx).
+export const pageIsDark = (file) => { const px = execFileSync("ffmpeg", ["-v", "error", "-i", file, "-vf", "scale=16:16,format=gray", "-frames:v", "1", "-f", "rawvideo", "-"]); return px.reduce((n, v) => n + v, 0) / px.length < 90; };
+
+// A date on a timeline comes in when its year is said, not before: { textAt: [seconds or null] }, if any year is spoken.
+export function spokenYears(visual, c, timeSay) {
+  if (visual !== "timeline") return {};
+  const at = (c.sc.on_screen_text ?? []).map((s) => { const y = s.split(":")[0].match(/\b\d{4}\b/)?.[0]; return y ? timeSay(y, c, true) : null; });
+  return at.some((t) => t !== null) ? { textAt: at } : {};
 }
 
 // The world outlines a map shot should use: detailed for close-ups, medium for wide views.
@@ -442,7 +453,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     }
     out.push({
       id: c.sc.id, visual, from: c.f0, frames: c.f1 - c.f0, city, board: boardShot,
-      text: c.sc.on_screen_text ?? [], asset: c.sc.asset_needed ?? "", images, label: a.label ?? "",
+      text: c.sc.on_screen_text ?? [], ...(a.post && images[0] && pageIsDark(path.join(assetDir, images[0].file)) ? { dark: true } : {}), ...spokenYears(visual, c, timeSay), asset: c.sc.asset_needed ?? "", images, label: a.label ?? "",
       // An org chart shows no photo, so it carries no photo credit (nor a leftover backdrop).
       credit: org ? "" : scene3dCredit ?? (a.credit || backdropCredit), backdrop: org ? null : backdrop,
       highlights: timeHighlights(a.highlights, c) ?? [], chapter: c.chapter ?? null, map, video: null, footage, post: a.post ?? null, scene3d,

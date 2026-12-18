@@ -11,7 +11,8 @@
 // narration translates it; otherwise the scene's quote is used. The highlight is timed to the words the narrator
 // says ("post_say", else the scene's quote, else the quoted line in its on-screen text). Platforms: X/Twitter (publish.x.com oEmbed),
 // Bluesky (embed.bsky.app) and Mastodon-style servers (/api/oembed). Truth Social refuses automated requests:
-// save a screenshot of the post yourself as assets/<scene>.post.png and run again to highlight it.
+// save a screenshot of the post yourself as assets/<scene>.post.png and run again to highlight it. The same for a long
+// post, which an embed cuts short: add "post_own": true to the scene, and "post_by" when the credit is not the account's.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -76,14 +77,15 @@ if (!args.includes("--capture")) {
   console.log(`\n${targets.length} post(s). Nothing captured. If they are right: node tools/approve.mjs posts --project ${path.relative(root, project)}\nthen: node tools/assets/social.mjs --project ${path.relative(root, project)} --capture`);
   process.exit(0);
 }
-requireDownloads(project, targets.filter(({ s, url }) => assets[s.id]?.post !== url).map(({ s, url }) => ({ key: postKey(s.id, url), scene: s.id, title: url })), "posts");
+const mine = (s) => s.post_own && fs.existsSync(path.join(dir, `${s.id}.post.png`)); // your own screenshot: nothing is fetched
+requireDownloads(project, targets.filter(({ s, url }) => assets[s.id]?.post !== url && !mine(s)).map(({ s, url }) => ({ key: postKey(s.id, url), scene: s.id, title: url })), "posts");
 const browser = await chromium.launch({ executablePath: chromePath() });
 const credits = [];
 for (const { s, url } of targets) {
   const name = `${s.id}.post.png`, file = path.join(dir, name);
   let info = { platform: platformOf(url)?.name ?? "web", author: "", date: "" };
   try {
-    if (!(platformOf(url)?.refuse && fs.existsSync(file))) info = await capture(browser, url, file);
+    if (!mine(s) && !(platformOf(url)?.refuse && fs.existsSync(file))) info = await capture(browser, url, file);
   } catch (e) { console.warn(`${s.id}: ${e.message}`); if (!fs.existsSync(file)) continue; }
   // Highlight the quoted words where they appear in the post (text or image), found by on-device OCR.
   const phrase = (s.post_quote || s.quote || "").replace(/^["“'‘]|["”'’]$/g, "");
@@ -101,7 +103,7 @@ for (const { s, url } of targets) {
       continue;
     } else console.warn(`${s.id}: "${phrase}" not found in the captured post; no highlight (set "post_quote" to the words as posted)`);
   }
-  const who = info.author ? `${info.author} on ${info.platform}` : info.platform;
+  const who = s.post_by || (info.author ? `${info.author} on ${info.platform}` : info.platform);
   assets[s.id] = { images: [name], credit: `Post by ${who}${info.date ? `, ${info.date}` : ""}`, post: url, ...(highlights.length ? { highlights } : {}) };
   credits.push(`- ${s.id}: post by ${who}${info.date ? `, ${info.date}` : ""}. ${url}`);
   console.log(`${s.id}: ${info.platform} post captured -> assets/${name}${highlights.length ? `, highlight on "${phrase}"` : ""}`);

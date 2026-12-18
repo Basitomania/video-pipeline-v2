@@ -6,6 +6,7 @@ import type { MapSpec } from "../types";
 import { GOLD, MONO, RED, SANS, clamp, ease } from "../theme";
 import { H, SAFE_TOP, TALL, W, fs } from "../size";
 import { FILL, FillLabel, MapStamp, STYLE, Tag, fillAlpha, fitSpan } from "./Map";
+import { clipLine, clipRing, type P3 } from "../near";
 
 // A map shot as 3D relief: elevation tiles (plan.mjs copies them in) become a lit mesh, tinted in the
 // map palette, and the camera tilts down and pushes in over the shot. Places, arrows, sourced lines,
@@ -184,16 +185,22 @@ export const TerrainShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
     const ctx = overlay.current.getContext("2d")!;
     ctx.clearRect(0, 0, W, H);
     const P = (lon: number, lat: number, lift = 0) => proj(at(lon, lat, lift), cam);
-    // A path along the ground, subdivided so it follows the relief.
+    // A path along the ground, subdivided so it follows the relief, as the camera sees it; then cut off in front of the
+    // camera (near.ts) and projected: a closed outline as one shape, a line as the pieces of it that are in front.
+    const eye = (lon: number, lat: number, lift: number): P3 => { const v = at(lon, lat, lift).applyMatrix4(cam.matrixWorldInverse); return [v.x, v.y, v.z]; };
+    const onto = ([x, y, z]: P3) => { const p = new THREE.Vector3(x, y, z).applyMatrix4(cam.projectionMatrix); return [(p.x + 1) / 2 * W, (1 - p.y) / 2 * H]; };
+    const near = dist * 0.1; // well outside the picture: the nearest ground in it is several times further away
+    const ring = (pts: number[][], lift: number) => clipRing(drape(pts, lift), near).map(onto);
+    const runs = (pts: number[][], lift: number) => clipLine(drape(pts, lift), near).map((r) => r.map(onto));
     const drape = (pts: number[][], lift: number) => {
-      const out: number[][] = [];
+      const out: P3[] = [];
       pts.forEach(([lon, lat], k) => {
         if (k) {
           const [lo0, la0] = pts[k - 1], [x0, y0] = toPx(lo0, la0), [x1, y1] = toPx(lon, lat);
           const n = Math.min(40, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 3));
-          for (let s = 1; s < n; s++) out.push(P(lo0 + ((lon - lo0) * s) / n, la0 + ((lat - la0) * s) / n, lift));
+          for (let s = 1; s < n; s++) out.push(eye(lo0 + ((lon - lo0) * s) / n, la0 + ((lat - la0) * s) / n, lift));
         }
-        out.push(P(lon, lat, lift));
+        out.push(eye(lon, lat, lift));
       });
       return out;
     };
@@ -203,13 +210,13 @@ export const TerrainShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
     ctx.beginPath();
     world.lakes.forEach((r, i) => {
       if (period && (world.lake_years?.[i] ?? 0) > m.year!) return;
-      r.forEach(([lon, lat], k) => { const [x, y] = P(lon, lat, 0.3); if (k) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+      clipRing(r.map(([lon, lat]) => eye(lon, lat, 0.3)), near).map(onto).forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
       ctx.closePath();
     });
     ctx.fillStyle = "#121314"; ctx.fill("evenodd"); ctx.strokeStyle = "#3a3936"; ctx.lineWidth = 1; ctx.stroke();
     if (!period) {
       ctx.setLineDash([7, 6]); ctx.strokeStyle = "#c9c3b566"; ctx.lineWidth = 1.6;
-      for (const b of world.borders) { stroke(drape(b, 0.5)); ctx.stroke(); }
+      for (const b of world.borders) for (const r of runs(b, 0.5)) { stroke(r); ctx.stroke(); }
       ctx.setLineDash([]);
     }
     // Country fills: the shape washes in over the relief (which still shows through), with a bright edge.
@@ -217,7 +224,7 @@ export const TerrainShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
       const a = fillAlpha(f, t), rings = world.fills?.[i];
       if (a <= 0 || !rings) return;
       ctx.beginPath();
-      for (const r of rings) { drape(r, 0.6).forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); }
+      for (const r of rings) { ring(r, 0.6).forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); }
       const c = FILL[f.color] ?? FILL.red;
       ctx.globalAlpha = a; ctx.fillStyle = c.fill; ctx.fill("evenodd");
       ctx.lineJoin = "round"; ctx.strokeStyle = c.edge; ctx.lineWidth = 2.4; ctx.stroke(); ctx.globalAlpha = 1;
@@ -227,7 +234,7 @@ export const TerrainShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
     (m.lines ?? []).forEach((ln, i) => {
       const st = STYLE[ln.style] ?? STYLE.border, p = ease(0.6 + i * 0.9, 1.9 + i * 0.9, t);
       if (p <= 0) return;
-      const pts = drape(ln.points.map((q) => [q.lon, q.lat]), 1);
+      const pts = runs(ln.points.map((q) => [q.lon, q.lat]), 1)[0]; if (!pts) return;
       const segs = pts.slice(1).map((q, k) => Math.hypot(q[0] - pts[k][0], q[1] - pts[k][1]));
       let left = segs.reduce((n, d) => n + d, 0) * p;
       const part = [pts[0]];
@@ -261,7 +268,7 @@ export const TerrainShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
     (m.places ?? []).forEach((pl, i) => {
       const a = ease(0.3 + i * 0.25, 0.7 + i * 0.25, t);
       if (a <= 0) return;
-      const [x, y] = P(pl.lon, pl.lat, 0.5);
+      const [x, y, z] = P(pl.lon, pl.lat, 0.5); if (z >= 1) return;
       ctx.globalAlpha = a;
       ctx.fillStyle = "#f1ece2"; ctx.beginPath(); ctx.arc(x, y, 10, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = RED; ctx.beginPath(); ctx.arc(x, y, 6.5, 0, Math.PI * 2); ctx.fill();

@@ -228,6 +228,8 @@ and pushes in while the highlighter sweeps the quote. When the narration transla
 the words as posted (e.g. the original Spanish); the sweep is timed to the words the narrator says. Posts are never
 recreated. Truth Social refuses automated requests: save a screenshot yourself as `assets/<scene>.post.png` and run
 the tool to place the highlight.
+An embed also cuts a long post short: for one of those, save your own screenshot the same way and add `"post_own": true` to the
+scene, with `"post_by"` when the account only copied the words. Light or dark mode both work.
 
 Not used, because they block or forbid automated access: HathiTrust, the Library of Congress search,
 the State Department's FRUS page images, UW-Madison's FRUS collection. Documents found only there show as a

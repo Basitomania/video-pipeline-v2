@@ -108,6 +108,15 @@ async function parts() {
   const quoted = (image) => around(posted, { id: "P" }, { path: "post_quote", text: "el Canal es y seguirá siendo" }, { P: { images: [image] } });
   is("the checker reads the post itself", [/El Canal es y seguirá siendo de Panamá/.test(quoted("x.png").page_reads), quoted("gone.png")], [true, {}]);
   const filled = (countries) => Object.keys(around(posted, { id: "M", map: { fills: [{ countries }] } }, { path: "map.fills.0.label", text: "" }, {})); is("and is told when countries are drawn as one", [filled(["Colombia", "Panama"]), filled(["Panama"])], [["also"], []]);
+  // A country that reaches behind the camera is cut off in front of it, never turned inside out.
+  const { clipLine, clipRing } = await import(path.join(root, "remotion/src/near.ts")), square = [[0, 0, -10], [4, 0, -10], [4, 0, 10], [0, 0, 10]], front = square.map(([x, y]) => [x, y, -5]);
+  is("a map outline is cut off in front of the camera", [clipRing(square, 1), clipRing(front, 1), clipRing(square.map(([x, y]) => [x, y, 5]), 1)], [[[0, 0, -1], [0, 0, -10], [4, 0, -10], [4, 0, -1]], front, []]);
+  is("and a line keeps the pieces in front", clipLine([[0, 0, -5], [0, 0, 3], [2, 0, -5], [3, 0, -5]], 1).map((r) => r.map((p) => p[2])), [[-5, -1], [-1, -5, -5]]);
+  // Your own screenshot of a post is used as it is: nothing is fetched, so there is nothing to approve.
+  const { postsWaiting } = await import(path.join(root, "tools/lib/approvals.mjs")), { pageIsDark } = await import(path.join(root, "tools/assemble/plan.mjs")), shot = (more) => { W(path.join(posted, "scenes.json"), { scenes: [{ id: "P", visual: "quote_card", post_url: "https://x.com/a/status/12", ...more }] }); return postsWaiting(posted).length; };
+  for (const [n, c] of [["P.post.png", "black"], ["light.png", "white"]]) execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", `color=${c}:s=64x64`, "-frames:v", "1", path.join(posted, "assets", n)]);
+  is("your own screenshot of a post needs no approval", [shot({}), shot({ post_own: true })], [1, 0]);
+  is("a post in dark mode is known", ["P.post.png", "light.png"].map((n) => pageIsDark(path.join(posted, "assets", n))), [true, false]);
   is("a title over YouTube's limit fails", checkWords({ titles: [{ text: "x".repeat(101) }] }).some((p) => p.level === "fail"));
 }
 
@@ -268,6 +277,9 @@ async function plan() {
   await tool("assemble/plan.mjs", "--remotion");
   timeline = readTimeline();
   const clip = Object.fromEntries(timeline.clips.map((c) => [c.id, c]));
+  const { spokenYears } = await import(path.join(root, "tools/assemble/plan.mjs")), dated = { sc: { on_screen_text: ["1903: One", "1979: Two"] } };
+  is("a date on a timeline waits until its year is said", [spokenYears("timeline", dated, (y) => (y === "1979" ? 3.7 : null)), spokenYears("timeline", dated, () => null), spokenYears("data_card", dated, () => 1)], [{ textAt: [null, 3.7] }, {}, {}]);
+  is("the last picture is held after the last word", Math.round(10 * (timeline.durationInFrames / timeline.fps - J(P("audio", "captions.json")).duration - 6)) / 10, 3); // 6: two chapter cards
   is("every shot is there, in its kind", Object.fromEntries(timeline.clips.map((c) => [c.id, c.visual])), KINDS);
   const words = J(P("audio", "captions.json")).words, sec = (c) => c.from / timeline.fps;
   const spoken = (phrase, pause) => { const w = phrase.split(" "), i = words.findIndex((_, k) => w.every((x, j) => words[k + j]?.text === x)); return words[i].start + pause; };
@@ -305,6 +317,8 @@ async function render() {
   await draft();
   timeline = readTimeline();
   const { checkRender } = await import(path.join(root, "tools/lib/checks.mjs"));
+  const { blackSpots } = await import(path.join(root, "tools/lib/checks.mjs")), dark = (name, on) => { const f = P(`${name}.mp4`); execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", `color=white:s=320x180:r=30:d=6,drawbox=c=black:t=fill:enable='${on}'`, "-pix_fmt", "yuv420p", f]); return blackSpots(f).length; };
+  is("a film may fade out, but not go black", [dark("fade", "gte(t,5.2)"), dark("hole", "between(t,2,3)"), dark("dead-end", "gte(t,3)")], [0, 1, 1]);
   is("length, loudness and black frames", checkRender(project, film).filter((c) => c.level === "fail"), []);
   if (flag("blender")) is("Blender drew the 3D shot", timeline.blender["C1-S1"], "draft");
 

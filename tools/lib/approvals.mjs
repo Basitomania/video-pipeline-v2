@@ -96,7 +96,7 @@ export function postScenes(project, only = null) {
 }
 export function postsWaiting(project, only = null) {
   const assets = listFile(project, "assets.json");
-  return postScenes(project, only).filter(({ s, url }) => assets[s.id]?.post !== url).map(({ s, url }) => ({ key: postKey(s.id, url), scene: s.id, title: url, from: new URL(url).host, licence: "public post, quoted", mb: null, page: url }));
+  return postScenes(project, only).filter(({ s, url }) => assets[s.id]?.post !== url && !(s.post_own && has(path.join(project, "assets", `${s.id}.post.png`)))).map(({ s, url }) => ({ key: postKey(s.id, url), scene: s.id, title: url, from: new URL(url).host, licence: "public post, quoted", mb: null, page: url }));
 }
 export const tileKey = (t) => `tile ${t.z}/${t.x}/${t.y}`;
 export const cityKey = (c) => `city ${c.lon},${c.lat},${c.radius ?? ""}`;

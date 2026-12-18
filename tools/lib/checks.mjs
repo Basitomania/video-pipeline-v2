@@ -129,12 +129,18 @@ export function checkRender(project, file) {
   const peak = +(ebur.match(/Peak:\s+(-?[\d.]+) dBFS/g)?.at(-1)?.match(/-?[\d.]+/)?.[0] ?? NaN);
   out.push(Math.abs(I + 14) <= 1 ? ok("Loudness about -14 LUFS (YouTube)", `${I} LUFS`) : fail("Loudness about -14 LUFS (YouTube)", `${I} LUFS`));
   out.push(peak <= -1 ? ok("Peaks under -1 dBFS", `${peak} dBFS`) : warn("Peaks under -1 dBFS", `${peak} dBFS: may clip after YouTube's encoding`));
-  const bd = run("ffmpeg", ["-nostats", "-i", file, "-an", "-vf", "scale=320:-2,blackdetect=d=0.5:pix_th=0.06", "-f", "null", "-"]);
-  const blacks = [...bd.matchAll(/black_start:([\d.]+) black_end:([\d.]+)/g)].map((m) => [+m[1], +m[2]]).filter(([a, b]) => a > 0.5);
+  const blacks = blackSpots(file);
   out.push(blacks.length ? fail("No black frames", blacks.map(([a, b]) => `${a.toFixed(1)}–${b.toFixed(1)} s`).join(", ")) : ok("No black frames"));
   const chapters = file.replace(/\.mp4$/i, ".chapters.txt");
   if (fs.existsSync(tf) && J(tf).chapters.length > 1) out.push(fs.existsSync(chapters) ? ok("YouTube chapter list written") : warn("YouTube chapter list written", `no ${path.basename(chapters)} (written by tools/assemble/remotion.mjs)`));
   return out;
+}
+
+// Stretches of black, in seconds. The opening half second and the fade a film closes on (Documentary.tsx) are meant; a long
+// black end is not.
+export function blackSpots(file) {
+  const end = probe(file), bd = run("ffmpeg", ["-nostats", "-i", file, "-an", "-vf", "scale=320:-2,blackdetect=d=0.5:pix_th=0.06", "-f", "null", "-"]);
+  return [...bd.matchAll(/black_start:([\d.]+) black_end:([\d.]+)/g)].map((m) => [+m[1], +m[2]]).filter(([a, b]) => a > 0.5 && !(b > end - 0.2 && a > end - 1.3));
 }
 
 function probe(f) { return +execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", f]).toString().trim(); }

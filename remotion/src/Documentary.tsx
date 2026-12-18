@@ -29,9 +29,16 @@ export const Documentary: React.FC<{ project: string; timeline: Timeline | null 
         })}
       </TransitionSeries>
       <Captions timeline={timeline} />
+      <Ending timeline={timeline} />
       <Audio src={staticFile(`${project}/${timeline.audio}`)} />
     </AbsoluteFill>
   );
+};
+
+// A film closes on black rather than stopping on its last picture. A Short does not: it loops.
+const Ending: React.FC<{ timeline: Timeline }> = ({ timeline }) => {
+  const t = useCurrentFrame() / timeline.fps, end = timeline.durationInFrames / timeline.fps;
+  return TALL || t < end - 1.2 ? null : <AbsoluteFill style={{ background: "#000", opacity: ease(end - 1.2, end - 0.15, t) }} />;
 };
 
 // Captions run on the narration's clock across the whole film, so they never jump at a cut.

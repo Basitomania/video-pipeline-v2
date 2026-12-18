@@ -71,7 +71,7 @@ async function commons(query) {
     return {
       kind: "photo", source: "Wikimedia Commons", title: p.title.replace(/^File:/, ""), page: ii.descriptionurl,
       url: ii.url, thumb: ii.thumburl, width: ii.width, height: ii.height, bytes: ii.size, mime: ii.mime,
-      licence: strip(m.LicenseShortName), artist: strip(m.Artist).slice(0, 80), credit: strip(m.Credit).slice(0, 120),
+      licence: strip(m.LicenseShortName), artist: strip(m.Artist).replace(/^(.{4,}?)\1$/, "$1").slice(0, 80), credit: strip(m.Credit).slice(0, 120),
       date: strip(m.DateTimeOriginal).slice(0, 40), description: strip(m.ImageDescription).slice(0, 200),
       index: p.index ?? 99,
     };

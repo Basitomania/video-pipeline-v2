@@ -128,10 +128,10 @@ function describe({ n, pictures, keep = sources.length, publisher = true }) {
   const best = [...sources].sort((a, b) => uses(b) - uses(a)).slice(0, keep), listed = sources.filter((s) => best.includes(s));
   return [clean(pack.description.hook), "", pack.description.body.map(clean).join("\n\n"), block("CHAPTERS", stamps.split("\n")),
     block("SOURCES", [...listed.map((s) => source(s, n, publisher)), ...(keep < sources.length ? [`The other ${sources.length - keep} are in the first comment.`] : [])]),
-    block("PICTURES", pictures ? unique.map((c) => picture(c, n)) : [...must.map((c) => picture(c, n)), ...(rest.length ? [`Photos, film and pages in the public domain or free of known restrictions, from ${[...new Set(rest.map((c) => house(c.url)))].join(", ")}.`] : [])]),
+    block("PICTURES", pictures ? unique.map((c) => picture(c, n)) : [...must.map((c) => picture(c, 200)), ...(rest.length ? [`Photos, film and pages in the public domain or free of known restrictions, from ${[...new Set(rest.map((c) => house(c.url)))].join(", ")}.`] : [])]),
     block("MAPS AND MUSIC", [...maps, ...music]), made.length ? `\n${made.join(" ")}` : "", `\n${pack.hashtags.join(" ")}`].join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
 }
-const steps = [{ n: 200, pictures: true }, { n: 100, pictures: true }, { n: 100, pictures: false }, { n: 60, pictures: false }, { n: 50, pictures: false, publisher: false }];
+const steps = [{ n: 200, pictures: true }, { n: 100, pictures: true }, { n: 100, pictures: false }, { n: 60, pictures: false }, ...[200, 100, 80, 65, 50].map((n) => ({ n, pictures: false, publisher: false }))];
 for (let keep = sources.length - 1; keep >= 5; keep--) steps.push({ n: 60, pictures: false, keep });
 const fit = steps.find((x) => describe(x).length <= LIMITS.description) ?? steps.at(-1), description = describe(fit);
 if (description.length > LIMITS.description) problems.push({ level: "fail", name: "Description", detail: `${description.length} characters, over ${LIMITS.description}: shorten its body in upload.json` });

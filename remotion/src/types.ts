@@ -38,7 +38,7 @@ export type Scene3DSpec = {
 export type BoardItem = { id: string; kind: "tag" | "photo" | "card" | "note"; text: string; image: string | null; x: number; y: number; w: number; h: number; rot: number; fresh: boolean };
 export type BoardShot = { size: [number, number]; view: "new" | "all"; items: BoardItem[]; links: { a: string; b: string; fresh: boolean }[] };
 export type Clip = {
-  id: string; visual: string; from: number; frames: number; text: string[]; asset: string;
+  id: string; visual: string; from: number; frames: number; text: string[]; textAt?: (number | null)[]; dark?: boolean; asset: string;
   chapterCard?: { n: number; title: string } | null;
   org?: OrgSpec | null;                                 // visual "org_chart"   // visual "chapter_card": a full-screen chapter title
   images: { file: string; size: [number, number] | null }[]; credit: string; label: string;
