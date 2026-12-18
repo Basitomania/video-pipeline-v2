@@ -308,3 +308,45 @@ export const ShortsCheck = z.object({
   })).describe("Every line, in order"),
   titles: z.array(z.object({ short_id: z.string(), ok: z.boolean(), issue: z.string(), rewrite: z.string().describe("Empty if ok") })).describe("Every Short's title, judged the same way"),
 });
+
+// Ideas for films (tools/script-agent/ideas.mjs).
+const Seen = z.array(z.object({ title: z.string(), publisher: z.string(), url: z.string().describe("The full address, starting with https://"), date: z.string().describe("When it was published, as given; else empty") }));
+export const IdeaList = z.object({
+  verdict: z.string().describe("1 or 2 plain sentences on the whole list: the strongest one and why. If nothing here is worth a film now, say so"),
+  ideas: z.array(z.object({
+    title: z.string().describe("Working title, at most 70 characters, plain words, no clickbait"),
+    topic: z.string().describe("What the film is about, for the researcher: the event, place, people and years, 1 sentence, at most 300 characters"),
+    angle: z.string().describe("The question the film answers and how it gets from today to the past and back, 1 or 2 sentences, at most 350 characters"),
+    why: z.string().describe("Why someone would watch this now, 1 or 2 sentences"),
+    current: z.object({ what: z.string().describe("What is happening now, 1 or 2 sentences with names; empty if there is nothing"), date: z.string().describe("YYYY-MM-DD or YYYY-MM of the latest development; else empty"), sources: Seen }),
+    history: z.object({ what: z.string().describe("What happened then, 1 or 2 sentences"), when: z.string().describe("The year or years"), sources: Seen }),
+    link: z.object({
+      kind: z.enum(["direct", "cause", "parallel", "none"]).describe("direct: the same treaty, border, territory, company or claim is in dispute now. cause: a source says the past event helped bring today's situation about. parallel: they only look alike. none: no current event"),
+      why: z.string().describe("How the one leads to the other, 1 or 2 sentences, no more than the source says"),
+      quote: z.string().describe("The words in the source that make the link, copied exactly from the notes; empty if there are none"),
+      sources: Seen.describe("Only sources that state the link themselves"),
+    }),
+    stays: z.object({ for: z.enum(["months", "weeks", "days"]).describe("How long people will still be following the news side"), why: z.string() }),
+    make: z.object({
+      sources: z.string().describe("Primary documents the film can rest on, named"),
+      pictures: z.string().describe("Photos, film and documents likely to be free to use, and where"),
+      maps: z.string().describe("What would work as a map or a 3D scene"),
+    }),
+    risks: z.array(z.string()).describe("What could go wrong: disputed facts, living people, thin pictures, a story told many times. Empty if none"),
+    minutes: z.number().describe("The length the story carries, 5 to 35"),
+    rivals: z.array(z.string()).describe("Ids of videos from the list given that tell the same story; else empty"),
+  })),
+});
+
+// Is what the film says about the present still true? (tools/script-agent/news.mjs)
+export const NewsCheck = z.object({
+  summary: z.string().describe("1 or 2 plain sentences: what moved since the film was written, or that nothing did"),
+  items: z.array(z.object({
+    id: z.string().describe("The id of the line or text"),
+    says: z.string().describe("The words that speak of the present, copied exactly"),
+    status: z.enum(["holds", "changed", "unclear"]).describe("holds: a recent source bears it out. changed: it is no longer so. unclear: no recent source was found either way"),
+    now: z.string().describe("How things stand, with the date, 1 sentence"),
+    sources: Seen,
+    rewrite: z.string().describe("For changed: the whole line as it should read now, same voice, no longer than it was; else empty"),
+  })).describe("Only what speaks of the present or of something still going on. History is not listed"),
+});

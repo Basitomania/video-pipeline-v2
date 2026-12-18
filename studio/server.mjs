@@ -12,9 +12,11 @@ import http from "node:http";
 import path from "node:path";
 import crypto from "node:crypto";
 import { spawn, execFileSync } from "node:child_process";
-import { ACTIONS, REWRITES, ROOT, Refused, films, mapsMissing, projectDir, setup, voiceOf, waiting } from "./actions.mjs";
+import { ACTIONS, REWRITES, ROOT, Refused, films, ideaFor, ideasNow, mapsMissing, projectDir, setup, voiceOf, waiting } from "./actions.mjs";
 import * as jobs from "./jobs.mjs";
-import { EditError, checkLine, editLine, editScene, history, ownPicture, save, undo, visualsFor } from "../tools/lib/edit.mjs";
+import { EditError, checkLine, editLine, editScene, history, ownPicture, rightNow, save, sayRight, takeBackRight, undo, visualsFor } from "../tools/lib/edit.mjs";
+import { IDEAS, IdeaError, keepWith, loadSettings, loadVideos, mark, saveSettings } from "../tools/lib/ideas.mjs";
+import { newsOf } from "../tools/lib/news.mjs";
 import { SETS } from "../tools/render3d/clips.mjs";
 
 const argv = process.argv.slice(2), opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; }, PORT = Number(opt("--port") ?? process.env.PORT ?? 4600);
@@ -41,7 +43,7 @@ async function state(slug) {
 }
 function readState(slug) {
   const P = (...a) => path.join(projectDir(slug), ...a), tl = path.join(ROOT, "remotion", "public", slug, "timeline.json"), pack = path.join(ROOT, "out", "package", slug);
-  const key = [P("scenes.json"), P("lines.json"), P("facts.json"), P("assets", "assets.json"), P("assets", "plan.json"), P("assets", "footage.json"), P("audio", "captions.json"), P("assets", "render3d", "render3d.json"), P("runs", "events.jsonl"), P("upload.json"), P("shorts.json"), P("visual-mix.json"), P("music"), tl, path.join(pack, "index.html"), path.join(pack, "shorts", "index.html"), path.join(ROOT, "tools", "status.mjs")].map(mtime).join();
+  const key = [P("scenes.json"), P("lines.json"), P("facts.json"), P("assets", "assets.json"), P("assets", "plan.json"), P("assets", "footage.json"), P("audio", "captions.json"), P("assets", "render3d", "render3d.json"), P("runs", "events.jsonl"), P("onscreen.json"), P("onscreen-right.json"), P("upload.json"), P("shorts.json"), P("visual-mix.json"), P("music"), tl, path.join(pack, "index.html"), path.join(pack, "shorts", "index.html"), path.join(ROOT, "tools", "status.mjs")].map(mtime).join();
   const kept = states.get(slug); if (kept?.key === key) return kept.value;
   const value = new Promise((ok, no) => {
     const c = spawn("node", [path.join(ROOT, "tools/status.mjs"), "--project", `projects/${slug}`, "--json"], { cwd: ROOT, stdio: ["ignore", "ignore", "pipe"] }); let err = "";
@@ -50,7 +52,8 @@ function readState(slug) {
   });
   states.set(slug, { key, value }); value.catch(() => states.delete(slug)); return value;
 }
-const must = (slug) => { const d = projectDir(slug); if (!has(d)) throw new Refused(`There is no project ${slug}`); return d; };
+const ideasDir = path.join(ROOT, "projects", IDEAS);
+const must = (slug) => { const d = projectDir(slug); if (slug === IDEAS || !has(d)) throw new Refused(`There is no project ${slug}`); return d; };
 const summary = (slug) => {
   const P = (...a) => path.join(projectDir(slug), ...a), run = has(P("run.json")) ? J(P("run.json")) : {}, pack = has(P("upload.json")) ? J(P("upload.json")) : null, st = has(P("runs", "state.json")) ? J(P("runs", "state.json")) : null;
   return { slug, topic: run.topic ?? null, minutes: run.minutes ?? null, title: pack?.titles?.[0]?.text ?? (has(P("script.json")) ? J(P("script.json")).title_options?.[0] : null) ?? run.topic ?? slug, seconds: st?.film?.seconds ?? null, at: Math.max(mtime(P("scenes.json")), mtime(P("lines.json")), mtime(P("runs", "events.jsonl"))),
@@ -59,6 +62,12 @@ const summary = (slug) => {
 
 // ---------------------------------------------------------------- quotes: what a job costs or downloads, good for one start
 const quotes = new Map(), same = (x) => crypto.createHash("sha256").update(JSON.stringify(x)).digest("hex");
+// Which project an action may run on: a film that is there, a new one for the script, or the ideas.
+function place(project, action) {
+  if (!ACTIONS[action]) throw new Refused("The Studio has no such action");
+  if (!!ACTIONS[action].ideas !== (project === IDEAS)) throw new Refused("That does not go together");
+  if (action === "script" || project === IDEAS) projectDir(project); else must(project);
+}
 async function quote(slug, action, params) {
   if (!ACTIONS[action]?.quote) return null;
   // Approving a cut means the cut with your last edit in it: wait until the preview has caught up.
@@ -68,15 +77,15 @@ async function quote(slug, action, params) {
   return q;
 }
 async function start({ project, action, params = {}, token }) {
-  if (!ACTIONS[action]) throw new Refused("The Studio has no such action");
-  if (action !== "script") must(project); else projectDir(project);
-  const q = await quote(project, action, params);
+  place(project, action);
+  const idea = action === "script" ? ideaFor(params) : null, q = await quote(project, action, params);
   if (q) {
     const t = quotes.get(token); quotes.delete(token);
     if (!t || t.until < Date.now() || t.sum !== same([project, action, params, q])) throw Object.assign(new Refused(t ? "This changed since you approved it. Have another look." : "This needs your approval first"), { status: 409 });
   }
   if (action === "script") fs.mkdirSync(projectDir(project), { recursive: true });
   if (q) await ACTIONS[action].approve?.(project, params, q); // written down in the project, where the tool looks for it
+  if (idea) { keepWith(projectDir(project), idea); mark(ideasDir, idea.id, "made", project); send("changed", { project: IDEAS }); }
   return jobs.add(project, action, params, q && { usd: q.usd ?? null, mb: q.mb ?? null, about: !!q.about, at: new Date().toISOString() });
 }
 
@@ -84,18 +93,20 @@ async function start({ project, action, params = {}, token }) {
 function script(slug) {
   const P = (...a) => path.join(must(slug), ...a); if (!has(P("lines.json"))) return null;
   const lines = J(P("lines.json")), { facts, sources } = J(P("facts.json")), scenes = has(P("scenes.json")) ? J(P("scenes.json")).scenes : [], cap = has(P("audio", "captions.json")) ? J(P("audio", "captions.json")) : null, said = Object.fromEntries((cap?.lines ?? []).map((l) => [l.id, l]));
-  return { lines: lines.map((l) => ({ ...l, notes: checkLine(l, facts, scenes), recorded: said[l.id] ? said[l.id].text.trim() === l.text.trim() : false, at: said[l.id] ? [said[l.id].start, said[l.id].end] : null })), facts, sources, sceneLines: Object.fromEntries(scenes.map((s) => [s.id, s.line_id])), voice: cap ? (cap.engine === "elevenlabs" ? "real" : "test") : null, audio: cap ? `/media/project/${slug}/audio/voice.wav?${Math.round(mtime(P("audio", "voice.wav")))}` : null };
+  // What the news check found about a line, as long as the line still says it.
+  const news = newsOf(must(slug)), moved = (l) => (news?.items ?? []).filter((i) => i.id === l.id && i.status !== "holds").map((i) => ({ level: i.status === "changed" ? "fail" : "warn", text: i.status === "changed" ? `No longer so: ${i.now}` : `No recent source: ${i.now}`, instead: i.rewrite || undefined, sources: i.sources }));
+  return { news, lines: lines.map((l) => ({ ...l, notes: [...moved(l), ...checkLine(l, facts, scenes)], recorded: said[l.id] ? said[l.id].text.trim() === l.text.trim() : false, at: said[l.id] ? [said[l.id].start, said[l.id].end] : null })), facts, sources, sceneLines: Object.fromEntries(scenes.map((s) => [s.id, s.line_id])), voice: cap ? (cap.engine === "elevenlabs" ? "real" : "test") : null, audio: cap ? `/media/project/${slug}/audio/voice.wav?${Math.round(mtime(P("audio", "voice.wav")))}` : null };
 }
 function board(slug) {
   const P = (...a) => path.join(must(slug), ...a); if (!has(P("scenes.json"))) return null;
-  const assets = has(P("assets", "assets.json")) ? J(P("assets", "assets.json")) : {}, lines = J(P("lines.json"));
-  return { scenes: J(P("scenes.json")).scenes.map((s) => ({ ...s, asset: assets[s.id] ?? null, visuals: visualsFor(s, assets[s.id]) })), lines: Object.fromEntries(lines.map((l) => [l.id, l.text])),
+  const assets = has(P("assets", "assets.json")) ? J(P("assets", "assets.json")) : {}, lines = J(P("lines.json")), right = rightNow(must(slug));
+  return { scenes: J(P("scenes.json")).scenes.map((s) => ({ ...s, right: right[s.id] ?? [], asset: assets[s.id] ?? null, visuals: visualsFor(s, assets[s.id]) })), lines: Object.fromEntries(lines.map((l) => [l.id, l.text])),
     pictures: Object.entries(assets).filter(([, a]) => a.images?.length).map(([id, a]) => ({ id, file: a.images[0], credit: a.credit ?? "" })), assetsAt: Math.round(mtime(P("assets", "assets.json"))),
     sets: Object.fromEntries(Object.entries(SETS).map(([k, v]) => [k, { views: v.views, options: v.options ?? {}, page: !!v.page }])) };
 }
 function publish(slug) {
   const P = (...a) => path.join(must(slug), ...a), dir = path.join(ROOT, "out", "package", slug), read = (f) => (has(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), "utf8") : null), shorts = has(P("shorts.json")) ? J(P("shorts.json")).shorts : [];
-  return { words: has(P("upload.json")) ? J(P("upload.json")) : null, description: read("description.txt"), sources: read("sources.txt"), built: Math.round(mtime(path.join(dir, "index.html"))) || null, thumbnails: ["A", "B", "C"].filter((x) => has(path.join(dir, `thumbnail-${x}.jpg`))), subtitles: has(path.join(dir, "subtitles.srt")),
+  return { news: newsOf(must(slug)), words: has(P("upload.json")) ? J(P("upload.json")) : null, description: read("description.txt"), sources: read("sources.txt"), built: Math.round(mtime(path.join(dir, "index.html"))) || null, thumbnails: ["A", "B", "C"].filter((x) => has(path.join(dir, `thumbnail-${x}.jpg`))), subtitles: has(path.join(dir, "subtitles.srt")),
     shorts: shorts.map((s) => ({ id: s.id, title: s.title, why: s.why, lines: s.lines, post: read(`shorts/${s.id}.txt`)?.split("\n").slice(2).join("\n").trim() ?? s.caption, at: Math.round(mtime(path.join(dir, "shorts", `${s.id}.mp4`))) || null, elsewhere: has(path.join(dir, "shorts", `${s.id}.reels-tiktok.mp4`)), preview: has(path.join(ROOT, "remotion", "public", `${slug}-${s.id}`, "timeline.json")) })) };
 }
 
@@ -137,11 +148,15 @@ const editable = (slug) => { must(slug); const j = jobs.busy(slug); if (j && REW
 const replan = (slug) => (has(path.join(projectDir(slug), "audio", "captions.json")) ? jobs.add(slug, "plan", {}) : null); // a second of work, so the preview keeps up
 const routes = [
   ["GET", "/api/projects", () => ({ projects: films().map(summary).sort((a, b) => b.at - a.at), setup: setup() })],
+  ["GET", "/api/ideas", () => { const v = loadVideos(ideasDir), rivals = {}; for (const s of v) for (const [id, l] of Object.entries(s.rivals)) rivals[id] = l.map((x) => s.videos.find((y) => y.id === x)).filter(Boolean).map((y) => ({ ...y, read: s.at })); return { ...ideasNow(), rivals, settings: loadSettings(ideasDir), setup: setup(), films: films() }; }],
+  ["PUT", "/api/ideas/settings", async (_, req) => saveSettings(ideasDir, await json(req))],
+  ["PUT", "/api/ideas/:id", async ({ id }, req) => { const { status } = await json(req); if (!["new", "saved", "dismissed"].includes(status)) throw new Refused("An idea can be saved, dismissed or put back"); mark(ideasDir, id, status); return { ok: true }; }],
   ["GET", "/api/projects/:p", ({ p }) => { must(p); return state(p).then((s) => ({ ...summary(p), ...s, voiceReady: !!voiceOf(p).id })); }],
   ["GET", "/api/projects/:p/script", ({ p }) => script(p)],
   ["PUT", "/api/projects/:p/lines/:id", async ({ p, id }, req) => { editable(p); return { changed: editLine(must(p), id, await json(req)) }; }],
   ["GET", "/api/projects/:p/board", ({ p }) => board(p)],
   ["PUT", "/api/projects/:p/scenes/:id", async ({ p, id }, req) => { editable(p); const changed = editScene(must(p), id, await json(req)); return { changed, job: changed ? replan(p) : null }; }],
+  ["POST", "/api/projects/:p/scenes/:id/right", async ({ p, id }, req) => { editable(p); const { path: at, why, back } = await json(req); if (back) takeBackRight(must(p), id, at); else sayRight(must(p), id, { path: at, why }); return { ok: true }; }],
   ["POST", "/api/projects/:p/scenes/:id/picture", async ({ p, id }, req, url) => { editable(p); ownPicture(must(p), id, await body(req, 40e6), req.headers["content-type"], { credit: url.searchParams.get("credit"), licence: url.searchParams.get("licence") }); return { changed: true, job: replan(p) }; }],
   ["GET", "/api/projects/:p/history", ({ p }) => history(must(p)).reverse().slice(0, 200)],
   ["POST", "/api/projects/:p/undo/:n", ({ p, n }) => { editable(p); const e = undo(must(p), Number(n)); if (e.kind === "scene") replan(p); return { ok: true }; }],
@@ -157,7 +172,7 @@ const routes = [
     const d = J(f); if (!Array.isArray(titles) || titles.length !== d.titles.length || titles.some((t) => typeof t !== "string" || !t.trim() || t.length > 100 || /[<>]/.test(t))) throw new Refused("A title is 1 to 100 characters, without < or >");
     d.titles.forEach((t, i) => { t.text = titles[i].trim(); }); save(f, d); return { ok: true };
   }],
-  ["POST", "/api/quote", async (_, req) => { const { project, action, params = {} } = await json(req); if (!ACTIONS[action]) throw new Refused("The Studio has no such action"); if (action !== "script") must(project); const q = await quote(project, action, params); if (!q) return { free: true }; const token = crypto.randomUUID(); quotes.set(token, { sum: same([project, action, params, q]), until: Date.now() + 15 * 60000 }); return { ...q, token }; }],
+  ["POST", "/api/quote", async (_, req) => { const { project, action, params = {} } = await json(req); place(project, action); const q = await quote(project, action, params); if (!q) return { free: true }; const token = crypto.randomUUID(); quotes.set(token, { sum: same([project, action, params, q]), until: Date.now() + 15 * 60000 }); return { ...q, token }; }],
   ["GET", "/api/jobs", () => jobs.list().slice(0, 200)],
   ["POST", "/api/jobs", async (_, req) => start(await json(req))],
   ["GET", "/api/jobs/:id/log", ({ id }, _, url) => { const j = jobs.get(id); if (!j) throw new Refused("That job is gone"); return jobs.readLog(j, Number(url.searchParams.get("from") ?? 0)); }],
@@ -185,7 +200,7 @@ const server = http.createServer(async (req, res) => {
     if (name.startsWith("/assets/")) return sendFile(req, res, dist, name.slice(1), "public, max-age=31536000, immutable");
     return sendFile(req, res, dist, name === "/player.html" ? "player.html" : "index.html");
   } catch (e) {
-    if (e instanceof Refused || e instanceof EditError || e?.name === "NotApproved") return say(e.status ?? 400, { error: e.message });
+    if (e instanceof Refused || e instanceof EditError || e instanceof IdeaError || e?.name === "NotApproved") return say(e.status ?? 400, { error: e.message });
     console.error(e); say(500, { error: e.message ?? "Something went wrong" });
   }
 });

@@ -26,16 +26,22 @@ function claude(body) {
   const b = JSON.parse(body), system = typeof b.system === "string" ? b.system : (b.system ?? []).map((x) => x.text).join("\n");
   const prompt = typeof b.messages[0].content === "string" ? b.messages[0].content : b.messages[0].content.map((x) => x.text ?? "").join("\n");
   const { stage, reply } = answer(system, prompt), schema = b.output_config?.format?.schema;
+  // An answer may come with search results, as { text, found: [addresses] }.
+  const found = reply.found ?? []; if (reply.found) { note({ service: "claude", stage, prompt }); return stream(b.model, [{ type: "web_search_tool_result", tool_use_id: "srvtoolu_test", content: found.map((url) => ({ type: "web_search_result", url, title: "Found", encrypted_content: "", page_age: null })) }], reply.text); }
   let text = typeof reply === "string" ? reply : JSON.stringify(schema ? fill(schema, reply, schema.$defs ?? schema.definitions) : reply);
   // A long search can be paused by the server: the first research answer stops half-way, and the agent must resume it.
   let stop = "end_turn";
   if (stage === "research") { const half = Math.floor(text.length / 2), resumed = b.messages.length > 1; text = resumed ? text.slice(half) : text.slice(0, half); if (!resumed) stop = "pause_turn"; }
-  note({ service: "claude", stage, blog: prompt.includes(BLOG) });
-  const events = [
-    { type: "message_start", message: { id: "msg_test", type: "message", role: "assistant", model: b.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1000, output_tokens: 0 } } },
-    { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
-    { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
-    { type: "content_block_stop", index: 0 },
+  note({ service: "claude", stage, blog: prompt.includes(BLOG), pages: prompt.match(/<pages>\s*([\s\S]*?)\s*<\/pages>/)?.[1].split("\n") });
+  return stream(b.model, [], text, stop);
+}
+function stream(model, first, text, stop = "end_turn") {
+  const index = first.length, events = [
+    { type: "message_start", message: { id: "msg_test", type: "message", role: "assistant", model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1000, output_tokens: 0 } } },
+    ...first.flatMap((content_block, i) => [{ type: "content_block_start", index: i, content_block }, { type: "content_block_stop", index: i }]),
+    { type: "content_block_start", index, content_block: { type: "text", text: "" } },
+    { type: "content_block_delta", index, delta: { type: "text_delta", text } },
+    { type: "content_block_stop", index },
     { type: "message_delta", delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: Number(process.env.SELFTEST_TOKENS ?? 1000) } },
     { type: "message_stop" }];
   return new Response(events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
@@ -59,11 +65,24 @@ function commons(url) {
   return json({ query: { pages: { 1: page(1, `${q} best`, "CC BY-NC 4.0"), 2: page(2, q, "Public domain") } } });
 }
 
+// YouTube: one search finds a film, a Short and a film that is also in the channel's list. The key must not be in the address.
+function youtube(url, init) {
+  const what = url.pathname.split("/").at(-1), q = url.searchParams; note({ service: "youtube", what, keyInAddress: /test-key|key=/.test(url.href) });
+  if (new Headers(init.headers).get("x-goog-api-key") !== "test-key") return json({ error: { code: 400, message: "API key not valid", errors: [{ reason: "badRequest" }], details: [{ reason: "API_KEY_INVALID" }] } }, 400);
+  const video = (id, duration) => ({ id, snippet: { title: `Video ${id}`, channelId: "UCtest", channelTitle: "Test channel", publishedAt: new Date(Date.now() - 864e6).toISOString() }, statistics: { viewCount: "123456" }, contentDetails: { duration } });
+  if (what === "search") return json({ items: ["long1", "short1", "both1"].map((videoId) => ({ id: { videoId } })) });
+  if (what === "playlistItems") return json({ items: [["both1", 5], ["old1", 400]].map(([videoId, d]) => ({ contentDetails: { videoId, videoPublishedAt: new Date(Date.now() - d * 864e5).toISOString() } })) });
+  if (what === "videos") return json({ items: q.get("id").split(",").map((id) => video(id, id === "short1" ? "PT58S" : "PT21M5S")) });
+  if (q.get("forHandle") === "@gone") return json({});
+  return json({ items: [{ id: "UCtest", contentDetails: { relatedPlaylists: { uploads: "UUtest" } }, statistics: { subscriberCount: "1000" } }] });
+}
+
 globalThis.fetch = async (input, init = {}) => {
   const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url), host = url.hostname;
   if (["localhost", "127.0.0.1", "::1", "[::1]"].includes(host) || ["data:", "file:", "blob:"].includes(url.protocol)) return real(input, init);
   if (host === "api.anthropic.com" && url.pathname === "/v1/messages") return claude(init.body);
   if (host === "api.elevenlabs.io" && url.pathname.endsWith("/with-timestamps")) return speech(init.body);
+  if (host === "www.googleapis.com" && url.pathname.startsWith("/youtube/v3/")) return youtube(url, init);
   if (host === "commons.wikimedia.org") return commons(url);
   if (host === "upload.wikimedia.org") { note({ service: "download", file: decodeURIComponent(url.pathname.slice(1)) }); return new Response(fs.readFileSync(path.join(dir, "photo.jpg"))); }
   if (host === "archive.org" || host.endsWith("wikisource.org")) { note({ service: "archive" }); return json({}); }

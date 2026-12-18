@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { ImageUp, LoaderCircle, MonitorPlay, X } from "lucide-react";
 import { cn } from "cn";
@@ -11,7 +11,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { api, refresh, useBoard, useJobs, type Board, type Project, type Scene, type Scene3D } from "@/lib/api";
 import { clock, kind, many, nice } from "@/lib/format";
-import { Empty, Loading, Notes, Oops, Page, State } from "@/parts/bits";
+import { Empty, Loading, Notes, Oops, Page, Part, State, Tab } from "@/parts/bits";
+import { Answered, ScreenNote } from "@/parts/right";
 import { RunButton } from "@/parts/run";
 import { HistorySheet } from "@/pages/script";
 
@@ -48,7 +49,6 @@ function Editor({ p, b, s, close, dirty }: { p: Project; b: NonNullable<Board>; 
   const key = JSON.stringify([s.visual, s.on_screen_text, s.starts_at, s.backdrop, s.scene3d, s.asset?.images]), seen = useRef(key); useEffect(() => { if (seen.current !== key) { seen.current = key; setD(start()); } }, [key]); // eslint-disable-line
   const photo = ["archive_photo", "document"].includes(d.visual), card = ["data_card", "quote_card", "timeline", "title_card"].includes(d.visual), set = b.sets[d.three?.set ?? "study"], pics = all ? b.pictures : b.pictures.slice(0, 9), img = (f: string) => `/media/project/${p.slug}/assets/${f}?${b.assetsAt}`;
   const Grid = ({ value, choose, none }: { value?: string; choose: (id: string) => void; none?: boolean }) => <><div className="grid grid-cols-3 gap-2">{none && <button onClick={() => choose("")} aria-pressed={!value} className={cn("aspect-video rounded bg-well text-[13px] text-muted-foreground", !value && "ring-2 ring-primary")}>Plain</button>}{pics.map((x) => <button key={x.id} onClick={() => choose(x.id)} aria-pressed={value === x.id} title={`${x.id}: ${x.credit}`} className={cn("aspect-video overflow-hidden rounded bg-well", value === x.id ? "ring-2 ring-primary" : "hover:ring-1 hover:ring-foreground/40")}><img src={img(x.file)} alt={x.id} loading="lazy" className="size-full object-cover" /></button>)}</div>{b.pictures.length > 9 && <Button variant="ghost" size="xs" className="mt-1.5 text-muted-foreground" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${b.pictures.length}`}</Button>}</>;
-  const Part = ({ title, children }: { title: string; children: ReactNode }) => <section><h3 className="mb-2 font-medium">{title}</h3>{children}</section>;
   return (
     <aside aria-label={`Shot ${s.id}`} className="flex h-full flex-col border-l bg-card">
       <div className="flex items-center justify-between border-b px-5 py-3"><h2>{s.id}<span className="ml-2 text-sm font-normal text-muted-foreground">{shot && `${clock(shot.from / p.film!.fps)}, ${(shot.frames / p.film!.fps).toFixed(1)} s`}</span></h2><Button variant="ghost" size="icon-sm" aria-label="Close" onClick={close}><X /></Button></div>
@@ -56,7 +56,8 @@ function Editor({ p, b, s, close, dirty }: { p: Project; b: NonNullable<Board>; 
         <div><div className="aspect-video overflow-hidden rounded-md bg-well">{drafts?.length ? <video key={drafts[0].id} src={`/media/out/preview/${p.slug}/${s.id}.draft.mp4?${drafts[0].id}`} controls className="size-full" /> : p.thumbs[s.id] ? <img src={`/media/project/${p.slug}/runs/${p.thumbs[s.id]}`} alt={s.description} className="size-full object-cover" /> : <p className="grid h-full place-items-center text-[13px] text-muted-foreground">Not rendered yet</p>}</div>
           <p className="mt-1.5 text-[13px] text-muted-foreground">{drafts?.length ? "The last draft of this shot." : p.thumbs[s.id] ? "As it was in the last render." : "Render a draft, or see it live without rendering."}{shot && !shot.rendered && (drafts?.length || p.thumbs[s.id]) && " The shot has changed since."}</p>
           <div className="mt-2.5 flex flex-wrap gap-2"><RunButton project={p.slug} action="render" params={{ only: s.id, draft: true }} variant="outline" size="sm" disabled={changed || !shot}>Render a draft</RunButton><Button asChild variant="outline" size="sm" className={cn((changed || !shot) && "pointer-events-none opacity-50")}><Link href={`/film/${p.slug}/preview/${s.id}`}><MonitorPlay />See it live</Link></Button></div></div>
-        {!!info?.notes.filter((n) => ["warn", "fail"].includes(n.level)).length && <Part title="Check this"><Notes list={info.notes.filter((n) => ["warn", "fail"].includes(n.level))} /></Part>}
+        {!!info?.notes.filter((n) => ["warn", "fail"].includes(n.level)).length && <Part title="Check this"><div className="space-y-3"><Notes list={info.notes.filter((n) => ["warn", "fail"].includes(n.level) && !n.path)} />{info.notes.filter((n) => n.path).map((n) => <ScreenNote key={n.path} slug={p.slug} scene={s.id} path={n.path!} level={n.level} says={n.says ?? n.text} />)}</div></Part>}
+        {!!s.right?.length && <Part title="You said this is right"><Answered slug={p.slug} scene={s.id} list={s.right} /></Part>}
         <Part title="Starts on"><StartsAt line={b.lines[s.line_id] ?? ""} value={d.starts} set={(v) => up({ starts: v })} /><p className="mt-1.5 text-[13px] text-muted-foreground">Press a word of {s.line_id} to change the picture there.</p></Part>
         <Pick id="visual" label="Shown as" value={d.visual} set={(v) => up({ visual: v })} options={s.visuals.map((v) => [v, kind(v)])} />
         {photo && <Part title="Picture">{s.asset?.images?.[0] && !d.picture && <p className="mb-2 text-[13px] text-muted-foreground">Now: {s.asset.credit || s.asset.images[0]}</p>}{!s.asset?.images?.length && !d.picture && <p className="mb-2 text-[13px] text-warn">No picture yet. {s.asset_needed && `Wanted: ${s.asset_needed}`}</p>}{Grid({ value: d.picture ?? (s.asset?.images?.length ? s.id : undefined), choose: (id) => up({ picture: id === s.id ? undefined : id }) })}<div className="mt-3"><Own slug={p.slug} scene={s.id} done={() => up({ picture: undefined })} /></div></Part>}
@@ -80,12 +81,11 @@ export function Storyboard({ p, sel }: { p: Project; sel: string | null }) {
   if (!q.data) return <Page title="Storyboard"><Empty title="No shots yet">The script agent plans a picture for every sentence when it writes the script.</Empty></Page>;
   const b = q.data, shots = Object.fromEntries(p.shots.map((s) => [s.id, s])), level = Object.fromEntries(p.scenes.map((s) => [s.id, s.level])), look = b.scenes.filter((s) => ["warn", "fail"].includes(level[s.id])), changed = b.scenes.filter((s) => shots[s.id] && !shots[s.id].rendered), shown = only === "look" ? look : only === "changed" ? changed : b.scenes, s = b.scenes.find((x) => x.id === sel);
   const open = (id: string | null) => { if (dirty.current && !confirm("Leave this shot without saving it?")) return; dirty.current = false; go(`/film/${p.slug}/storyboard${id ? `/${id}` : ""}`); }, chapter = (id: string) => p.film?.chapters.find((c) => c.id === id.split("-")[0])?.title ?? id.split("-")[0];
-  const Tab = ({ id, label, n }: { id: typeof only; label: string; n: number }) => <button onClick={() => setOnly(id)} aria-pressed={only === id} className={cn("rounded-md px-2.5 py-1 text-[13px]", only === id ? "bg-accent font-medium" : "text-muted-foreground hover:text-foreground")}>{label} {n}</button>;
   const groups = Object.entries(Object.groupBy(shown, (x) => x.id.split("-")[0]));
   return (
     <div className="flex h-full"><div className="min-w-0 flex-1 overflow-y-auto"><Page wide title="Storyboard" note="Every shot, as it was in the last render. Select one to change what it shows, and render only that shot."
       actions={<><HistorySheet slug={p.slug} />{changed.length > 0 && <RunButton project={p.slug} action="render">{`Render ${many(changed.length, "changed shot")}`}</RunButton>}</>}>
-      <div className="mb-5 flex gap-1"><Tab id="all" label="All shots" n={b.scenes.length} /><Tab id="look" label="To check" n={look.length} /><Tab id="changed" label="Changed" n={changed.length} /></div>
+      <div className="mb-5 flex gap-1"><Tab on={only === "all"} pick={() => setOnly("all")} label="All shots" n={b.scenes.length} /><Tab on={only === "look"} pick={() => setOnly("look")} label="To check" n={look.length} /><Tab on={only === "changed"} pick={() => setOnly("changed")} label="Changed" n={changed.length} /></div>
       {!shown.length && <Empty title={only === "changed" ? "Nothing has changed since the last render" : "Nothing to check"} />}
       {groups.map(([c, list]) => <section key={c} className="mb-9"><h2 className="mb-3">{chapter(list![0].id)}</h2><div className="grid grid-cols-[repeat(auto-fill,minmax(13.5rem,1fr))] gap-x-4 gap-y-6">{list!.map((x) => { const t = shots[x.id]; return (
         <button key={x.id} id={`s-${x.id}`} onClick={() => open(x.id)} aria-pressed={x.id === sel} className="group min-w-0 scroll-m-6 text-left"><span className={cn("block aspect-video overflow-hidden rounded-md bg-well ring-offset-2 ring-offset-background transition-shadow", x.id === sel ? "ring-2 ring-primary" : "group-hover:ring-1 group-hover:ring-foreground/40")}>{p.thumbs[x.id] ? <img src={`/media/project/${p.slug}/runs/${p.thumbs[x.id]}`} alt="" loading="lazy" className="size-full object-cover" /> : <span className="grid h-full place-items-center text-[13px] text-muted-foreground">Not rendered</span>}</span>

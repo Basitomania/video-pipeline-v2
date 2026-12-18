@@ -2,15 +2,17 @@ import { useEffect, useSyncExternalStore } from "react";
 import { QueryClient, useQuery } from "@tanstack/react-query";
 
 export type Level = "ok" | "warn" | "fail" | "info";
-export type Setup = { elevenlabs: boolean; claude: boolean; blender: boolean; ffmpeg: boolean; python: boolean };
+export type Setup = { elevenlabs: boolean; claude: boolean; blender: boolean; ffmpeg: boolean; python: boolean; youtube: boolean };
 export type Summary = { slug: string; topic: string | null; minutes: number | null; title: string; seconds: number | null; at: number; stages: { id: string; state: string }[] | null; frame: string | null };
 export type Last = { t: string; ms: number; status: string; error: string | null } | null;
 export type Stage = { id: string; name: string; state: string; stale: string | null; when: string | null; fails: number; warns: number; spent: number | null; last: Last };
 export type ShotInfo = { id: string; visual: string; chapter: string | null; from: number; frames: number; rendered: boolean; draft: boolean; three: string | null };
-export type Note = { level: Level; text: string; tool?: string; step?: string | null };
+// With a path it is about one thing on screen, and can be answered "This is right"; `says` is the note without its check's name.
+export type Note = { level: Level; text: string; tool?: string; step?: string | null; path?: string; item?: string; says?: string };
+export type Settled = { path: string; item: string; why: string; at: string };
 export type Run = { run: string; tool: string; stage: string; t: string; status: string; ms?: number; cost: number; argv: string[]; notes: Note[] };
 export type Project = Omit<Summary, "stages"> & {
-  todo: { level: Level; text: string }[]; checks: Record<string, { name: string; level: Level; detail: string; step?: string }[]>; stages: Stage[]; voiceReady: boolean;
+  todo: (Note & { scene?: string })[]; checks: Record<string, { name: string; level: Level; detail: string; step?: string }[]>; stages: Stage[]; voiceReady: boolean;
   side: { id: string; name: string; parent: string; state: string; needed: number; spent: number; failedSteps: number; last: Last }[];
   spent: { total: number; since: string | null; notCounted: string[] }; film: { seconds: number; fps: number; frames: number; chapters: { id: string; title: string; start: number; seconds: number; shots: number; final: number; draft: number; look: string[]; unfinished3d: string[]; preview: string | null }[] } | null;
   video: { file: string; at: string; mb: number; old: boolean } | null; shots: ShotInfo[]; scenes: { id: string; level: Level; source: string; notes: Note[]; onScreen: boolean }[]; thumbs: Record<string, string>;
@@ -18,15 +20,24 @@ export type Project = Omit<Summary, "stages"> & {
   shorts: { id: string; title: string; voice: "real" | "old" | "test" | "none"; seconds?: number; stale: boolean; file: string | null }[]; runs: Run[];
 };
 export type Fact = { id: string; claim: string; evidence: string; source_ids: string[]; when: string; confidence: string; disputed: boolean; note: string };
-export type Line = { id: string; chapter: string | null; chapter_title?: string; text: string; fact_ids: string[]; notes: (Note & { scene?: string })[]; recorded: boolean; at: [number, number] | null };
-export type ScriptData = { lines: Line[]; facts: Fact[]; sources: { id: string; title: string; url: string; publisher: string }[]; voice: "real" | "test" | null; audio: string | null; sceneLines: Record<string, string> } | null;
+export type Line = { id: string; chapter: string | null; chapter_title?: string; text: string; fact_ids: string[]; notes: (Note & { scene?: string; instead?: string; sources?: Source[] })[]; recorded: boolean; at: [number, number] | null };
+export type Source = { title: string; publisher: string; url: string; date: string; unseen?: boolean };
+export type News = { at: string; days: number; fresh: boolean; summary: string; changed: number; unclear: number; edited: string[]; items: { id: string; text: string; says: string; status: "holds" | "changed" | "unclear"; now: string; sources: Source[]; rewrite: string }[] } | null;
+export type Link = "direct" | "cause" | "parallel" | "none";
+export type Idea = { id: string; found: string; status: "new" | "saved" | "dismissed" | "made"; film?: string; title: string; topic: string; angle: string; brief: string; why: string; minutes: number;
+  current: { what: string; date: string; sources: Source[] }; history: { what: string; when: string; sources: Source[] }; link: { kind: Link; why: string; quote: string; sources: Source[] };
+  stays: { for: "months" | "weeks" | "days"; why: string }; make: { sources: string; pictures: string; maps: string }; risks: string[]; notes: string[] };
+export type Rival = { id: string; title: string; channel: string; published: string; views: number | null; subscribers: number | null; minutes: number; read: string };
+export type IdeaSettings = { searches: string[]; channels: string[] };
+export type IdeasData = { ideas: Idea[]; searches: { id: string; at: string; kind: "news" | "history"; about: string; verdict: string; usd: number; found: string[] }[]; rivals: Record<string, Rival[]>; settings: IdeaSettings; setup: Setup; films: string[] };
+export type ScriptData = { news: News; lines: Line[]; facts: Fact[]; sources: { id: string; title: string; url: string; publisher: string }[]; voice: "real" | "test" | null; audio: string | null; sceneLines: Record<string, string> } | null;
 export type Scene3D = { set: string; view?: string; people?: boolean; crowd?: string; time?: string; style?: string; ship?: string; ships?: number; shot?: string; paper?: string; date?: string; place?: string; figure?: string; lines?: string[] };
-export type Scene = { id: string; line_id: string; starts_at: string; visual: string; description: string; on_screen_text: string[]; backdrop?: string; scene3d?: Scene3D; asset_needed?: string; visuals: string[]; asset: { images?: string[]; video?: string; credit?: string } | null };
+export type Scene = { id: string; line_id: string; starts_at: string; visual: string; description: string; on_screen_text: string[]; backdrop?: string; scene3d?: Scene3D; asset_needed?: string; visuals: string[]; right: Settled[]; asset: { images?: string[]; video?: string; credit?: string } | null };
 export type Board = { scenes: Scene[]; lines: Record<string, string>; pictures: { id: string; file: string; credit: string }[]; assetsAt: number; sets: Record<string, { views: Record<string, string>; options: Record<string, string[]>; page: boolean }> } | null;
 export type Found = { title: string; source: string; page?: string; thumb?: string; licence?: string; by?: string; date?: string | number; mb?: number | null; seconds?: number };
 export type Wait = { scene: string; line: string; wanted: string; pick: number | null; found: Found[] };
 export type Approvals = { pictures: Wait[]; film: Wait[]; posts: { scene: string; line: string; url: string; quote: string }[]; maps: { tiles: number; mb: number; cities: string[] } };
-export type Publish = { words: { titles: { text: string; why: string }[]; thumbnails: { id: string; why?: string }[]; tags: string[]; hashtags: string[]; pinned_comment?: string } | null; description: string | null; sources: string | null; built: number | null; thumbnails: string[]; subtitles: boolean;
+export type Publish = { news: News; words: { titles: { text: string; why: string }[]; thumbnails: { id: string; why?: string }[]; tags: string[]; hashtags: string[]; pinned_comment?: string } | null; description: string | null; sources: string | null; built: number | null; thumbnails: string[]; subtitles: boolean;
   shorts: { id: string; title: string; why?: string; lines: { id: string; text: string }[]; post: string; at: number | null; elsewhere: boolean; preview: boolean }[] };
 export type Job = { id: string; project: string; action: string; label: string; params: Record<string, unknown>; state: "queued" | "running" | "done" | "failed" | "stopped"; approved: { usd: number | null; mb: number | null; about: boolean } | null; queuedAt: string; startedAt?: string; endedAt?: string; progress: { done: number; of: number } | null; error?: string };
 export type Quote = { free?: boolean; token?: string; heading?: string; yes?: string; usd?: number; mb?: number; about?: boolean; pays?: string; detail?: string; items?: { scene?: string; title: string; from?: string; licence?: string; mb?: number | null }[] };
@@ -44,6 +55,8 @@ export async function api<T>(url: string, method = "GET", data?: unknown): Promi
 export const qc = new QueryClient({ defaultOptions: { queries: { retry: 1, staleTime: 30_000, refetchOnWindowFocus: false } } });
 const q = <T,>(key: unknown[], url: string, on = true) => useQuery<T, ApiError>({ queryKey: key, queryFn: () => api<T>(url), enabled: on });
 export const useProjects = () => q<{ projects: Summary[]; setup: Setup }>(["projects"], "/projects");
+export const IDEAS = "_ideas"; // where the ideas are kept, beside the films
+export const useIdeas = () => q<IdeasData>(["p", IDEAS, "ideas"], "/ideas");
 export const useProject = (p: string) => q<Project>(["p", p, "state"], `/projects/${p}`);
 export const useScript = (p: string) => q<ScriptData>(["p", p, "script"], `/projects/${p}/script`);
 export const useBoard = (p: string) => q<Board>(["p", p, "board"], `/projects/${p}/board`);

@@ -20,7 +20,7 @@ Runs the same tools as the commands below, on the same project files, so both ca
   its recording, and what to check. **Storyboard**: every shot; change its picture, words, 3D set or starting word, and draft
   only that shot. **Preview**: the film or a Short played live from its timeline, before any rendering. **Approvals**:
   pictures, film, posts and map data, with licence, source and size. **Publish**: thumbnails, titles, description, Shorts.
-  **Runs**: live logs, stop, run again, and everything run from a terminal too.
+  **Runs**: live logs, stop, run again, and everything run from a terminal too. **Ideas**: what to make next (see "0. Ideas").
 - **The strip** along the bottom is the film: a filled block is a shot rendered as it stands, a hollow one has changed since.
 - **Money and downloads** need your yes on a quote. The server checks it, not only the page: a quote is good for one
   start, for 15 minutes, and only while what it describes has not changed (`studio/actions.mjs`). Your yes is the same
@@ -31,6 +31,44 @@ Runs the same tools as the commands below, on the same project files, so both ca
   noted in `projects/<slug>/edits.jsonl`, so each can be undone.
 - It answers only to this Mac, and never shows or sends a key. `npm run test:studio -- --project _some-copy` checks
   that, on a copy of a project, while the Studio runs.
+
+## 0. Ideas (Claude API, about $1–2 a search)
+
+```bash
+node tools/script-agent/ideas.mjs --estimate                    # the cost, and stop
+node tools/script-agent/ideas.mjs                               # from the news; --about "Red Sea" keeps to one subject
+node tools/script-agent/ideas.mjs --topic "Suez Crisis, 1956"   # is there news that makes this history worth telling now?
+```
+
+Every idea joins a current event to the history that explains it, with sources for both and for the link itself:
+
+| Link | Meaning | In the film |
+|---|---|---|
+| direct | the same treaty, border, territory or claim is in dispute now | may be told as one story |
+| cause | a source says the past helped bring today about | may be told as a cause |
+| parallel | they only look alike | the likeness only; the script agent is told never to claim a cause |
+
+One request searches; a second, which cannot search, grades each idea on the evidence. The code has the last word
+(`tools/lib/ideas.mjs`): a link with no source, or with one that never came up in the search, counts as a likeness. Best first
+means strongest link, then how long the news will last. **Make this film** in the Studio fills in topic and angle; nothing is
+spent on a script until you approve it. A search that stops after it was paid for is gone on with by the same command, within a day.
+
+**YouTube** is optional and free: add `YOUTUBE_API_KEY` (YouTube Data API v3) to `.env`, and choose searches and channels on the
+Ideas page. It shows what is being watched and who has told the story already. YouTube has no general trending list, so this
+looks in your niche. Its rules are kept: no score is worked out from its numbers, and what it returns is deleted after 30
+days (next time the tool or the Ideas page is opened) and stays out of Git (`projects/_ideas/cache/`). What each search wrote down is kept there too, in `searches/`, also for 30 days. The ideas are in `projects/_ideas/`, with your films.
+
+### Is it still true?
+
+News moves while a film is made. Before recording, and again before uploading:
+
+```bash
+node tools/script-agent/news.mjs --project projects/<slug> --estimate    # about $0.50 to $1.20 for a 7-minute film
+node tools/script-agent/news.mjs --project projects/<slug>               # check (paid); changes nothing itself
+```
+
+It finds what the narration, Shorts, titles and description say about the present and looks it up in recent news. What moved is shown
+beside its line in the Studio with words to replace it. An answer holds for the exact words that were read, for a week.
 
 ## 1. Script (Claude API, about $25–45 for 35 minutes)
 
@@ -84,6 +122,11 @@ node tools/script-agent/onscreen.mjs --project projects/<slug>               # r
 ```
 
 The status page also checks, for free, that the numbers on screen are in the facts behind them.
+
+The checker knows the fact sheet, the titles of its sources and the page or post on screen, so it can flag something true that
+none of them says. In the Studio, press **This is right** beside the note (on the Overview or the shot itself) and say how you
+know. The note goes, your reason is kept in `onscreen-right.json`, and nothing is rendered or paid for again. It holds for
+those words only: change them, their line or their facts and the check speaks up again. Undo it on the shot.
 
 ## Your approval
 

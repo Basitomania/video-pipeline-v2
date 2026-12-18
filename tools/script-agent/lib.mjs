@@ -70,10 +70,12 @@ async function send({ stage, system, prompt, tools, effort = "high", schema, max
   const citations = texts.flatMap((b) => b.citations ?? [])
     .filter((c) => c.url)
     .map((c) => ({ url: c.url, title: c.title ?? "", cited_text: c.cited_text ?? "" }));
+  // Every address the searches and opened pages returned, so a source can be told from one the model remembers.
+  const seen = [...new Set([...citations.map((c) => c.url), ...content.filter((b) => b.type !== "text" && b.type !== "server_tool_use" && b.type !== "thinking").flatMap((b) => JSON.stringify(b).match(/https?:\/\/[^\s"\\<>]+/g) ?? [])])];
   const seconds = ((Date.now() - t0) / 1000).toFixed(0);
   console.log(`  [${stage}] done in ${seconds}s, ${fmt(ledger.filter((l) => l.stage === stage))}`);
   currentRun()?.step(stage, { ms: Date.now() - t0, model: final.model, data: total(ledger.filter((l) => l.stage === stage)) });
-  return { text: texts.map((b) => b.text).join(""), citations, parsed: final.parsed_output ?? null, model: final.model };
+  return { text: texts.map((b) => b.text).join(""), citations, seen, parsed: final.parsed_output ?? null, model: final.model };
 }
 
 function record(stage, u) {

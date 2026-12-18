@@ -6,6 +6,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { approve, approveDownloads, cutKey, filmWaiting, mapsWaiting, picturesWaiting, postsWaiting, scriptKey, shortKey, state } from "../tools/lib/approvals.mjs";
 import { checkPlan, checkScript } from "../tools/lib/checks.mjs";
+import { IDEAS, briefOf, loadIdeas } from "../tools/lib/ideas.mjs";
 
 export const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const run = promisify(execFile), J = (f) => JSON.parse(fs.readFileSync(f, "utf8")), has = (f) => fs.existsSync(f);
@@ -14,8 +15,8 @@ export const projectDir = (slug) => {
   if (!/^[\w][\w-]{0,79}$/.test(slug ?? "")) throw new Refused("That is not a project name");
   return path.join(ROOT, "projects", slug);
 };
-// The films there are. The folder may also hold a README, or a Git repository of its own.
-export const films = () => { const d = path.join(ROOT, "projects"); return has(d) ? fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory() && /^[\w][\w-]{0,79}$/.test(e.name)).map((e) => e.name) : []; };
+// The films there are. The folder may also hold a README, or a Git repository of its own; the ideas are kept beside the films.
+export const films = () => { const d = path.join(ROOT, "projects"); return has(d) ? fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory() && /^[\w][\w-]{0,79}$/.test(e.name) && e.name !== IDEAS).map((e) => e.name) : []; };
 const rel = (slug) => `projects/${slug}`;
 const ids = (v, re, what) => { const list = (Array.isArray(v) ? v : String(v ?? "").split(",")).map((s) => String(s).trim()).filter(Boolean); if (list.some((x) => !re.test(x))) throw new Refused(`That is not a ${what}`); return list; };
 const SCENE = /^C\d+-(S\d+[a-z]?|CARD)$/, CHAPTER = /^C\d+$/, SHORT = /^S\d+$/;
@@ -26,7 +27,7 @@ const capture = async ([cmd, a]) => { const r = await run(cmd, a, { cwd: ROOT, m
 export function setup() {
   const env = has(path.join(ROOT, ".env")) ? fs.readFileSync(path.join(ROOT, ".env"), "utf8") : "", key = (n) => !!process.env[n] || new RegExp(`^\\s*${n}\\s*=\\s*["']?[^"'\\s#]`, "m").test(env);
   const onPath = (b) => (process.env.PATH ?? "").split(":").some((d) => has(path.join(d, b)));
-  return { elevenlabs: key("ELEVENLABS_API_KEY"), claude: key("ANTHROPIC_API_KEY") || has(path.join(process.env.HOME ?? "", ".config", "anthropic")), blender: onPath("blender"), ffmpeg: onPath("ffmpeg"), python: has(path.join(ROOT, ".venv", "bin", "python")) };
+  return { elevenlabs: key("ELEVENLABS_API_KEY"), claude: key("ANTHROPIC_API_KEY") || has(path.join(process.env.HOME ?? "", ".config", "anthropic")), youtube: key("YOUTUBE_API_KEY"), blender: onPath("blender"), ffmpeg: onPath("ffmpeg"), python: has(path.join(ROOT, ".venv", "bin", "python")) };
 }
 
 // The narrator: this project's, else the one used last elsewhere, else the one in .env. With its settings, so kept lines are reused.
@@ -68,7 +69,8 @@ const sum = (list) => +list.reduce((n, x) => n + (x.mb ?? 0), 0).toFixed(1);
 const lastNumber = (text) => +(text.match(/\$([\d.]+)(?!.*\$[\d.])/s)?.[1] ?? NaN);
 
 // ---------------------------------------------------------------- the actions
-// { label(p), args(slug, p) -> [cmd, args], quote?(slug, p) -> { usd | mb, detail, items }, approve?(slug, p, quote) }.
+// { label(p), args(slug, p) -> [cmd, args], quote?(slug, p) -> { usd | mb, detail, items }, approve?(slug, p, quote), ideas? }.
+// `ideas`: it works on the ideas (projects/_ideas), not on a film; nothing else may run there.
 // Your yes to the quote is written to the project's approvals.json by `approve`: the tool itself looks for it there, so the
 // terminal and the Studio ask for the same thing. `stages` a script run can restart from.
 const get = (what, list, detail) => ({
@@ -87,12 +89,28 @@ function scriptArgs(slug, p) {
   if (p.from && !STAGES.includes(p.from)) throw new Refused("The script agent has no such stage");
   return ["--topic", topic, ...(angle ? ["--angle", angle] : []), "--minutes", String(minutes), "--out", rel(slug), ...(p.from ? ["--from", p.from] : [])];
 }
+const needClaude = () => { if (!setup().claude) throw new Refused("Claude is not set up yet: run `ant auth login`, or add ANTHROPIC_API_KEY to .env"); };
+function ideaArgs(p) {
+  const topic = String(p.topic ?? "").trim(), about = String(p.about ?? "").trim(), count = Number(p.count ?? (topic ? 3 : 6));
+  if (topic && about) throw new Refused("A history topic or a subject, not both");
+  for (const t of [topic, about]) if (t && (t.length < 3 || t.length > 300 || t.startsWith("--"))) throw new Refused("Describe it in 3 to 300 characters");
+  if (!(Number.isInteger(count) && count >= 1 && count <= 8)) throw new Refused("1 to 8 ideas");
+  return [...(topic ? ["--topic", topic] : about ? ["--about", about] : []), "--count", String(count), ...(p.youtube === false ? ["--no-youtube"] : [])];
+}
+// The idea a film starts from, if it starts from one.
+export function ideaFor(p) { if (p.idea === undefined) return null; const x = /^I\d+$/.test(p.idea) && loadIdeas(path.join(ROOT, "projects", IDEAS)).ideas.find((i) => i.id === p.idea); if (!x) throw new Refused("That idea is gone"); return x; }
+export const ideasNow = () => { const d = loadIdeas(path.join(ROOT, "projects", IDEAS)); return { ideas: d.ideas.map((i) => ({ ...i, brief: briefOf(i) })), searches: d.searches }; };
 export const ACTIONS = {
+  "find-ideas": { ideas: true, label: (p) => (p.topic ? `Find the news for “${p.topic}”` : p.about ? `Find ideas about “${p.about}”` : "Find ideas"), args: (s, p) => tool("script-agent/ideas.mjs", ...ideaArgs(p)),
+    quote: async (s, p) => { needClaude(); const t = await capture(tool("script-agent/ideas.mjs", ...ideaArgs(p), "--estimate"));
+      return { usd: lastNumber(t), about: true, pays: "Claude", detail: `${p.topic ? "Looks for current events that make this history worth telling now, and says so if there are none." : `Reads the news${/YouTube/.test(t) ? " and what is being watched on YouTube (free)" : ""} and looks for the history behind it.`} Every link between the two is graded on a source. It stops before a request that would pass this amount.` }; } },
+  "check-news": { label: () => "Check what it says about today", args: (s) => tool("script-agent/news.mjs", "--project", rel(s)),
+    quote: async (s) => { needClaude(); const t = await capture(tool("script-agent/news.mjs", "--project", rel(s), "--estimate")); return { usd: lastNumber(t), about: true, pays: "Claude", detail: "Finds every line, title and Short that speaks of the present and looks it up in recent news. Nothing is changed: what moved is shown beside its line." }; } },
   script: { label: (p) => (p.from ? `Rewrite from “${p.from}”` : "Research and write the script"), args: (s, p) => tool("script-agent/run.mjs", ...scriptArgs(s, p)),
-    quote: async (s, p) => { if (p.from === "report") return null; if (!setup().claude) throw new Refused("Claude is not set up yet: run `ant auth login`, or add ANTHROPIC_API_KEY to .env");
+    quote: async (s, p) => { if (p.from === "report") return null; needClaude();
       const text = await capture(tool("script-agent/run.mjs", ...scriptArgs(s, p), "--estimate")); return { usd: lastNumber(text), about: true, pays: "Claude", detail: text.trim().split("\n").filter((l) => !/^Estimated/.test(l)).join(" ") + (p.from ? " Starting part-way costs less than this. Your own changes go back on top." : "") + " It stops before a request that would pass this amount." }; } },
   "check-screen": { label: () => "Fact-check what is on screen", args: (s) => tool("script-agent/onscreen.mjs", "--project", rel(s)),
-    quote: async (s) => { if (!setup().claude) throw new Refused("Claude is not set up yet: run `ant auth login`, or add ANTHROPIC_API_KEY to .env"); const t = await capture(tool("script-agent/onscreen.mjs", "--project", rel(s), "--estimate")), usd = lastNumber(t); if (!Number.isFinite(usd)) throw new Refused("Everything on screen has been checked as it now stands"); return { usd, about: true, pays: "Claude", detail: `${t.split(" to read")[0]}: names, dates, numbers, labels and borders, read against the facts. Nothing is changed.` }; } },
+    quote: async (s) => { needClaude(); const t = await capture(tool("script-agent/onscreen.mjs", "--project", rel(s), "--estimate")), usd = lastNumber(t); if (!Number.isFinite(usd)) throw new Refused("Everything on screen has been checked as it now stands"); return { usd, about: true, pays: "Claude", detail: `${t.split(" to read")[0]}: names, dates, numbers, labels and borders, read against the facts. Nothing is changed.` }; } },
   "find-pictures": { label: () => "Find archive pictures", args: (s) => tool("assets/search.mjs", "--project", rel(s)) },
   "get-pictures": { label: () => "Download pictures", args: (s) => tool("assets/search.mjs", "--project", rel(s), "--download"),
     ...get("picked pictures are", picturesWaiting, "From Wikimedia Commons, the Internet Archive and Wikisource") },
@@ -121,7 +139,7 @@ export const ACTIONS = {
     approve: (s, p, q) => approve(projectDir(s), "cut", { by: "studio", expected: q.version }) },
   package: { label: () => "Build the upload package", args: (s) => tool("package.mjs", "--project", rel(s)) },
   "write-shorts": { label: () => "Write Shorts", args: (s, p) => tool("script-agent/shorts.mjs", "--project", rel(s), "--count", String(shortCount(p))),
-    quote: async (s, p) => { if (!setup().claude) throw new Refused("Claude is not set up yet: run `ant auth login`, or add ANTHROPIC_API_KEY to .env"); const t = await capture(tool("script-agent/shorts.mjs", "--project", rel(s), "--count", String(shortCount(p)), "--estimate")); return { usd: lastNumber(t), about: true, pays: "Claude", detail: "Writes them from this film's facts, then checks every line. Shorts you have now are kept as a copy." }; } },
+    quote: async (s, p) => { needClaude(); const t = await capture(tool("script-agent/shorts.mjs", "--project", rel(s), "--count", String(shortCount(p)), "--estimate")); return { usd: lastNumber(t), about: true, pays: "Claude", detail: "Writes them from this film's facts, then checks every line. Shorts you have now are kept as a copy." }; } },
   "voice-shorts": { label: (p) => `Record ${p.shorts || "the Shorts"}`, args: (s, p) => { needVoice(); return tool("shorts.mjs", "--project", rel(s), ...shortsOnly(p), "--voice"); },
     quote: async (s, p) => { needVoice(); const t = await capture(tool("shorts.mjs", "--project", rel(s), ...shortsOnly(p), "--list")), m = t.match(/still to record: (.*), ([\d,]+) characters \(about \$([\d.]+)/); return m ? { usd: Math.max(0.01, +m[3]), pays: "ElevenLabs", detail: `${m[1]}: ${m[2]} characters. The finished videos are rendered right after. This approves their words and pictures as they are now.`, version: shortVersions(s, p) } : null; },
     approve: approveShorts },

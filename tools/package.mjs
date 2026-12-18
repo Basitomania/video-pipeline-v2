@@ -119,7 +119,9 @@ const needsCredit = (c) => /\bCC[ -]?BY|attribution|GFDL|^post by/i.test(c.what)
 const house = (u) => ({ "commons.wikimedia.org": "Wikimedia Commons", "en.wikisource.org": "Wikisource", "archive.org": "Internet Archive", "www.loc.gov": "Library of Congress" }[new URL(u).host] ?? new URL(u).host.replace(/^www\./, ""));
 const uses = (s) => facts.facts.filter((f) => f.source_ids.includes(s.id)).length;
 const block = (head, lines) => (lines.length ? `\n${head}\n${lines.join("\n")}\n` : "");
-const source = (s, n, publisher = true) => `${cut(clean(s.title), n)}${publisher ? `, ${cut(clean(s.publisher), 50)}` : ""}: ${s.url}`;
+// A long publisher loses its bracketed details (author, volume) rather than being cut off inside them.
+const by = (p) => cut(p.length > 50 ? p.replace(/\s*\([^)]*\)\s*$/, "") : p, 50);
+const source = (s, n, publisher = true) => `${cut(clean(s.title), n)}${publisher ? `, ${by(clean(s.publisher))}` : ""}: ${s.url}`;
 const picture = (c, n) => `${cut(c.what, n)}: ${c.url}`;
 function describe({ n, pictures, keep = sources.length, publisher = true }) {
   const must = unique.filter(needsCredit), rest = unique.filter((c) => !needsCredit(c));

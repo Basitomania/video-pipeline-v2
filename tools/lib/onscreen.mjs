@@ -3,6 +3,8 @@
 //   - a free one, here: every item rests on facts that exist, and its numbers and quotations are in them
 //   - a paid one by Claude (tools/script-agent/onscreen.mjs), which reads each item against its facts; its answers are
 //     kept in onscreen.json and hold for exactly the words that were checked
+// Either can be wrong about something true that the fact sheet does not say. You can then say it is right, and why: that is
+// kept apart, in onscreen-right.json, and holds for the same words only.
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -15,7 +17,8 @@ const TEXT = new Set(["archive_photo", "archive_footage", "document", "map", "ti
 // [{ path, kind, text, claim, at? }]: each thing the viewer reads or sees drawn. `claim` is true for what must rest on a fact: any
 // number, and labels, borders, links and quotations whatever they say. `at` is context for the checker. A path leads to the
 // words in the scene ("map.lines.0.label"), so a correction can be put there.
-export function shown(s) {
+// `pinned` is what earlier shots put on the evidence board (pinnedBefore), so a string to one of those can be named.
+export function shown(s, pinned = {}) {
   const out = [], add = (path, kind, text, claim = false, at) => { const t = String(text ?? "").trim(); if (t || at) out.push({ path, kind, text: t, claim: claim || numbersIn(t).size > 0, ...(at ? { at } : {}) }); };
   const maps = s.visual === "map" && s.map, city = s.visual === "city" && s.city, set = s.visual === "scene3d" && s.scene3d, org = s.visual === "org_chart" && s.org, board = s.visual === "board" && s.board;
   if (TEXT.has(s.visual)) (s.on_screen_text ?? []).forEach((t, i) => add(`on_screen_text.${i}`, "text", t, s.visual !== "title_card"));
@@ -38,12 +41,16 @@ export function shown(s) {
     org.nodes.forEach((n, i) => { add(`org.nodes.${i}.label`, "box in an org chart", n.label, true, n.parent ? `answers to or acts for ${name[n.parent]}${n.link === "dashed" ? ", drawn as a contested or irregular link" : ""}` : undefined); add(`org.nodes.${i}.sub`, "role in an org chart", n.sub, true, `of ${n.label}`); add(`org.nodes.${i}.link_label`, "words on an org chart link", n.link_label, true, `between ${n.label} and ${name[n.parent] ?? "the top"}`); });
   }
   if (board) {
-    const item = Object.fromEntries((board.add ?? []).map((i) => [i.id, i.text.replace(/\n/g, " ")]));
+    const item = { ...pinned, ...pins(board) };
     (board.add ?? []).forEach((i, k) => add(`board.add.${k}.text`, { tag: "place and date tag on the board", photo: "caption under a photo on the board", card: "card on the board", note: "note on the board" }[i.kind] ?? "item on the board", i.text, i.kind !== "note"));
     (board.links ?? []).forEach((l, k) => { const [a, b] = Array.isArray(l) ? l : [l.a, l.b]; add(`board.links.${k}`, "string joining two items on the board", `${item[a] ?? a} — ${item[b] ?? b}`, true); });
   }
   return out;
 }
+
+const pins = (board) => Object.fromEntries((board.add ?? []).map((i) => [i.id, i.text.replace(/\n/g, " ")]));
+// What is already on the evidence board when each shot comes: { scene id: { item id: text } }. The board fills up over the film.
+export function pinnedBefore(scenes) { const out = {}; let on = {}; for (const s of scenes) if (s.visual === "board" && s.board) { out[s.id] = on; on = { ...on, ...pins(s.board) }; } return out; }
 
 // The facts a scene names for what it shows, wherever it names them.
 export const refsOf = (s) => [...new Set([...(s.fact_ids ?? []), ...(s.visual === "org_chart" ? s.org?.fact_ids ?? [] : []), ...(s.visual === "map" ? [...(s.map?.lines ?? []), ...(s.map?.fills ?? [])].flatMap((x) => x.fact_ids ?? []) : [])])];
@@ -73,25 +80,33 @@ const words = (f) => `${f.claim} ${f.evidence} ${f.when} ${f.note}`;
 export const loadScreen = (project) => { const f = path.join(project, "onscreen.json"); return fs.existsSync(f) ? J(f) : { checked: {}, fixes: [] }; };
 export const BAD = new Set(["overstated", "unsupported", "wrong"]);
 
-// What is wrong with the words on screen, without asking anyone: [{ id, level, text }], and which scenes Claude has not
-// read as they now stand.
-export function checkScreen(scenes, lines, facts, saved = { checked: {} }) {
-  const byId = Object.fromEntries(facts.map((f) => [f.id, f])), line = Object.fromEntries(lines.map((l) => [l.id, l])), notes = [], unread = [], bare = [];
+// ---------------------------------------------------------------- what you said is right
+// [{ scene, path, text, mark, why, at }]. Found by its words (the mark), not its shot's number, which a new plan may change.
+const rightFile = (project) => path.join(project, "onscreen-right.json");
+export const loadRight = (project) => (fs.existsSync(rightFile(project)) ? J(rightFile(project)) : []);
+export const saveRight = (project, list) => { const f = rightFile(project); if (!list.length) { fs.rmSync(f, { force: true }); return; } fs.writeFileSync(`${f}.tmp`, JSON.stringify(list, null, 1)); fs.renameSync(`${f}.tmp`, f); };
+export const isRight = (right, path, mark) => right.find((r) => r.path === path && r.mark === mark);
+
+// What is wrong with the words on screen, without asking anyone: [{ id, level, text, path?, item? }], which scenes Claude has
+// not read as they now stand, and what would be listed if you had not said it is right. A note with a path can be answered so.
+export function checkScreen(scenes, lines, facts, saved = { checked: {} }, right = []) {
+  const byId = Object.fromEntries(facts.map((f) => [f.id, f])), line = Object.fromEntries(lines.map((l) => [l.id, l])), notes = [], unread = [], bare = [], settled = [], pinned = pinnedBefore(scenes);
   for (const s of scenes) {
-    const items = shown(s), claims = items.filter((i) => i.claim); if (!claims.length) continue;
-    const l = line[s.line_id], done = saved.checked?.[s.id], read = done?.mark === markOf(s, l) ? done.items : null, own = refsOf(s);
+    const items = shown(s, pinned[s.id]), claims = items.filter((i) => i.claim); if (!claims.length) continue;
+    const l = line[s.line_id], mark = markOf(s, l), done = saved.checked?.[s.id], read = done?.mark === mark ? done.items : null, own = refsOf(s);
+    const add = (i, level, text) => { const yes = isRight(right, i.path, mark), item = (i.text || i.kind).replace(/\n/g, " "); if (yes) settled.push({ id: s.id, path: i.path, item, why: yes.why, at: yes.at }); else notes.push({ id: s.id, level, text, path: i.path, item }); };
     const unknown = own.filter((id) => !byId[id]);
     if (unknown.length) notes.push({ id: s.id, level: "fail", text: `rests on ${unknown.join(", ")}, which is not in the fact sheet` });
     if (!read) { unread.push(s.id); if (!own.length) bare.push(s.id); }
     for (const i of claims) {
       const v = read?.find((r) => r.path === i.path);
-      if (v && BAD.has(v.verdict)) { notes.push({ id: s.id, level: "fail", text: `“${i.text || i.kind}” is ${v.verdict}: ${v.issue}${v.fix ? ` Say: “${v.fix}”` : ""}` }); continue; }
+      if (v && BAD.has(v.verdict)) { add(i, "fail", `“${i.text || i.kind}” is ${v.verdict}: ${v.issue}${v.fix ? ` Say: “${v.fix}”` : ""}`); continue; }
       if (/\.(links|arrows)\./.test(i.path)) continue; // its two ends are looked at themselves
       const ids = [...new Set([...own, ...(v?.fact_ids ?? []), ...(l?.fact_ids ?? [])])], ground = `${ids.map((id) => byId[id]).filter(Boolean).map(words).join(" ")} ${l?.text ?? ""}`;
       const odd = strange(i.text, ground); if (!odd.length) continue;
       const where = facts.filter((f) => odd.every((n) => !strange(String(n), words(f)).length)).map((f) => f.id).slice(0, 3);
-      notes.push({ id: s.id, level: "warn", text: `${odd.join(", ")} in “${i.text.replace(/\n/g, " ")}” is in none of its facts${where.length ? `; it is in ${where.join(", ")}` : ""}` });
+      add(i, "warn", `${odd.join(", ")} in “${i.text.replace(/\n/g, " ")}” is in none of its facts${where.length ? `; it is in ${where.join(", ")}` : ""}`);
     }
   }
-  return { notes, unread, bare };
+  return { notes, unread, bare, settled };
 }

@@ -24,17 +24,19 @@ function Picks({ p, kind, list }: { p: Project; kind: "pictures" | "film"; list:
         : <p className="text-muted-foreground">Nothing suitable was found. Add your own picture on the storyboard, or show the scene another way.</p>}</article>))}</div>;
 }
 
+const Head = ({ slug, title, n, action, label }: { slug: string; title: string; n: number; action: string; label: string }) => <div className="mt-9 mb-3 flex flex-wrap items-center justify-between gap-3 first:mt-0"><h2>{title}</h2>{n > 0 && <RunButton project={slug} action={action}>{label}</RunButton>}</div>;
+
 export function Approvals({ p }: { p: Project; sel: string | null }) {
   const q = useApprovals(p.slug); if (q.isError) return <Oops error={q.error} retry={() => void q.refetch()} />; if (!q.data) return <Loading />;
-  const a = q.data, none = !a.pictures.length && !a.film.length && !a.posts.length && !a.maps.tiles && !a.maps.cities.length, Head = ({ title, n, action, label }: { title: string; n: number; action: string; label: string }) => <div className="mt-9 mb-3 flex flex-wrap items-center justify-between gap-3 first:mt-0"><h2>{title}</h2>{n > 0 && <RunButton project={p.slug} action={action}>{label}</RunButton>}</div>;
+  const a = q.data, none = !a.pictures.length && !a.film.length && !a.posts.length && !a.maps.tiles && !a.maps.cities.length;
   return (
     <Page title="Approvals" note="Nothing is downloaded and no money is spent until you say so here. Check that each picture shows what the line says, and that its licence suits you."
       actions={<><RunButton project={p.slug} action="find-pictures" variant="outline">Search for pictures</RunButton><RunButton project={p.slug} action="find-film" variant="outline">Search for film</RunButton></>}>
       {none && <Empty title="Nothing is waiting for you">Every picture, film and map this project needs is here. After a search, new finds appear on this page.</Empty>}
-      {!!a.pictures.length && <><Head title="Pictures and documents" n={got(a.pictures).length} action="get-pictures" label={`Download ${many(got(a.pictures).length, "pick")}`} /><Picks p={p} kind="pictures" list={a.pictures} /></>}
-      {!!a.film.length && <><Head title="Archive film" n={got(a.film).length} action="get-film" label={`Download ${many(got(a.film).length, "film")}`} /><Picks p={p} kind="film" list={a.film} /></>}
-      {!!a.posts.length && <><Head title="Social posts" n={a.posts.length} action="get-posts" label={`Capture ${many(a.posts.length, "post")}`} /><div className="divide-y border-y">{a.posts.map((x) => <article key={x.scene} className="py-4"><h3 className="font-medium">{x.scene}</h3><a href={x.url} target="_blank" rel="noreferrer" className="break-all underline underline-offset-2">{x.url}</a>{x.quote && <p className="mt-1">“{x.quote}”</p>}<p className="mt-1 text-[13px] text-muted-foreground">{x.line}</p></article>)}</div></>}
-      {(a.maps.tiles > 0 || a.maps.cities.length > 0) && <><Head title="Map data" n={1} action="get-maps" label="Download map data" /><ul className="divide-y border-y">{a.maps.tiles > 0 && <li className="py-3">{many(a.maps.tiles, "elevation tile")}, about {size(a.maps.mb)}. Without them these maps are flat.</li>}{a.maps.cities.map((c) => <li key={c} className="py-3">{c}</li>)}</ul></>}
+      {!!a.pictures.length && <><Head slug={p.slug} title="Pictures and documents" n={got(a.pictures).length} action="get-pictures" label={`Download ${many(got(a.pictures).length, "pick")}`} /><Picks p={p} kind="pictures" list={a.pictures} /></>}
+      {!!a.film.length && <><Head slug={p.slug} title="Archive film" n={got(a.film).length} action="get-film" label={`Download ${many(got(a.film).length, "film")}`} /><Picks p={p} kind="film" list={a.film} /></>}
+      {!!a.posts.length && <><Head slug={p.slug} title="Social posts" n={a.posts.length} action="get-posts" label={`Capture ${many(a.posts.length, "post")}`} /><div className="divide-y border-y">{a.posts.map((x) => <article key={x.scene} className="py-4"><h3 className="font-medium">{x.scene}</h3><a href={x.url} target="_blank" rel="noreferrer" className="break-all underline underline-offset-2">{x.url}</a>{x.quote && <p className="mt-1">“{x.quote}”</p>}<p className="mt-1 text-[13px] text-muted-foreground">{x.line}</p></article>)}</div></>}
+      {(a.maps.tiles > 0 || a.maps.cities.length > 0) && <><Head slug={p.slug} title="Map data" n={1} action="get-maps" label="Download map data" /><ul className="divide-y border-y">{a.maps.tiles > 0 && <li className="py-3">{many(a.maps.tiles, "elevation tile")}, about {size(a.maps.mb)}. Without them these maps are flat.</li>}{a.maps.cities.map((c) => <li key={c} className="py-3">{c}</li>)}</ul></>}
     </Page>
   );
 }

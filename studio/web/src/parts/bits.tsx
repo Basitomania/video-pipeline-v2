@@ -22,6 +22,9 @@ export const Page = ({ title, children, actions, note, wide }: { title: ReactNod
     {children}
   </div>
 );
+// Parts are declared out here, never inside another part: one made anew on every redraw loses what was typed into it.
+export const Part = ({ title, children }: { title: string; children: ReactNode }) => <section><h3 className="mb-2 font-medium">{title}</h3>{children}</section>;
+export const Tab = ({ on, pick, label, n }: { on: boolean; pick: () => void; label: string; n: number }) => <button onClick={pick} aria-pressed={on} className={cn("rounded-md px-2.5 py-1 text-[13px]", on ? "bg-accent font-medium" : "text-muted-foreground hover:text-foreground")}>{label} {n}</button>;
 export const Empty = ({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) => (
   <div className="rounded-lg border border-dashed px-8 py-14 text-center"><h2>{title}</h2>{children && <p className="mx-auto mt-1.5 max-w-[56ch] text-muted-foreground">{children}</p>}{action && <div className="mt-5 flex justify-center gap-2">{action}</div>}</div>
 );

@@ -74,6 +74,9 @@ for (const s of ["SIGINT", "SIGTERM"]) process.on(s, () => { cleanUp(); process.
 const tracked = () => { try { return execFileSync("git", ["status", "--porcelain"], { cwd: root, stdio: ["ignore", "pipe", "ignore"] }).toString(); } catch { return null; } };
 
 async function code() {
+  // A part of the Studio declared inside another is made anew on every redraw, and what was typed into it is lost.
+  const web = path.join(root, "studio/web/src"), inner = fs.readdirSync(web, { recursive: true }).filter((f) => f.endsWith(".tsx")).flatMap((f) => { const s = fs.readFileSync(path.join(web, f), "utf8"); return [...s.matchAll(/^[ \t]+.*?\b([A-Z]\w*) = \(\{/gm)].map((m) => m[1]).filter((x) => new RegExp(`<${x}[\\s/>]`).test(s)).map((x) => `${f}: ${x}`); });
+  is("no part of the Studio is declared inside another", inner, []);
   const files = (dir, ext) => fs.readdirSync(path.join(root, dir), { recursive: true }).filter((f) => ext.some((e) => f.endsWith(e))).map((f) => path.join(root, dir, f));
   const js = [...files("tools", [".mjs"]), ...files("tests", [".mjs"])], py = files("tools", [".py"]), bare = { env: { ...env, NODE_OPTIONS: "" } };
   const queue = [...js], check = async () => { while (queue.length) await sh("node", ["--check", queue.shift()], bare); };
@@ -97,6 +100,14 @@ async function parts() {
   let refused = false; try { parseMix("3d=80,maps=40"); } catch { refused = true; } is("a mix over 100% is refused", refused);
   is("post addresses are recognised", ["https://x.com/a/status/12", "https://bsky.app/profile/a.b/post/3k", "https://example.org/a"].map((u) => platformOf(u)?.name ?? null), ["X", "Bluesky", null]);
   is("a post's words must be its own", [says("El Canal es, y seguirá siendo, de Panamá", "es y seguira siendo"), says("El Canal es de Panamá", "es y seguirá")], [true, false]);
+  const { pinnedBefore, shown, markOf } = await import(path.join(root, "tools/lib/onscreen.mjs")), { around } = await import(path.join(root, "tools/script-agent/onscreen.mjs"));
+  const pin = (id, add, links) => ({ id, visual: "board", board: { add, links } }), boards = [pin("A", [{ id: "hay", kind: "photo", text: "John\nHay" }], []), { id: "B", visual: "title_card" }, pin("C", [{ id: "ship", kind: "note", text: "A ship" }], [["hay", "ship"]])];
+  is("a string to something pinned earlier is named", [shown(boards[2], pinnedBefore(boards).C).at(-1).text, pinnedBefore(boards).A], ["John Hay — A ship", {}]);
+  is("and is no reason to pay for reading the shot again", markOf(boards[2], null), markOf(boards[2], null, pinnedBefore(boards).C));
+  const posted = path.join(tmp, "page"); fs.mkdirSync(path.join(posted, "assets"), { recursive: true }); W(path.join(posted, "assets", "x.png.ocr.json"), { lines: ["Comunicado", "El Canal es y", "seguirá siendo de Panamá", "y su administración"].map((text) => ({ text })) });
+  const quoted = (image) => around(posted, { id: "P" }, { path: "post_quote", text: "el Canal es y seguirá siendo" }, { P: { images: [image] } });
+  is("the checker reads the post itself", [/El Canal es y seguirá siendo de Panamá/.test(quoted("x.png").page_reads), quoted("gone.png")], [true, {}]);
+  const filled = (countries) => Object.keys(around(posted, { id: "M", map: { fills: [{ countries }] } }, { path: "map.fills.0.label", text: "" }, {})); is("and is told when countries are drawn as one", [filled(["Colombia", "Panama"]), filled(["Panama"])], [["also"], []]);
   is("a title over YouTube's limit fails", checkWords({ titles: [{ text: "x".repeat(101) }] }).some((p) => p.level === "fail"));
 }
 
@@ -126,6 +137,13 @@ async function script() {
   is("the checker cannot cite a fact that is not there", read.flatMap((i) => i.fact_ids).filter((f) => f === "F99"), []);
   const { checkScript } = await import(path.join(root, "tools/lib/checks.mjs")), shows = checkScript(project).filter((c) => /on screen/.test(c.name) && c.level !== "ok");
   is("a year on a card that no fact holds is pointed out", shows.map((c) => [c.step, /1913/.test(c.detail)]), [["C2-S4", true]]);
+  // You can say a note is mistaken; that holds for those words only.
+  const { sayRight, takeBackRight, rightNow } = await import(path.join(root, "tools/lib/edit.mjs")), spot = shows[0], left = () => checkScript(project).filter((c) => c.path).length, no = (fn) => { try { fn(); return false; } catch (e) { return e.name !== "TypeError"; } };
+  is("a note needs a reason to be called mistaken", [no(() => sayRight(project, "C2-S4", { path: spot.path, why: " " })), no(() => sayRight(project, "C2-S4", { path: "quote", why: "Because" })), left()], [true, true, 1]);
+  sayRight(project, "C2-S4", { path: spot.path, why: "It is in the treaty" }); is("then the note goes, and the reason is kept", [left(), rightNow(project)["C2-S4"]?.[0].why], [0, "It is in the treaty"]);
+  const asWas = fs.readFileSync(P("scenes.json"), "utf8"), other = JSON.parse(asWas), card = other.scenes.find((s) => s.id === "C2-S4"); card.on_screen_text = card.on_screen_text.map((t) => t.replace("1913", "1914 or 1931")); W(P("scenes.json"), other);
+  is("other words are checked afresh", left() > 0); fs.writeFileSync(P("scenes.json"), asWas);
+  takeBackRight(project, "C2-S4", spot.path); is("it can be taken back", [left(), fs.existsSync(P("onscreen-right.json"))], [1, false]);
   is("cards get their backdrops", [by["C2-S3"].backdrop, by["C2-S8"].backdrop], ["C1-S2", "C2-S2"]);
   is("film is planned for a photo scene", by["C2-S6"].footage_query, "Panama Canal opening");
   const up = J(P("upload.json"));
@@ -197,6 +215,12 @@ async function limits() {
   const asked = requests("claude", dir).length; fs.rmSync(D("board.json")); fs.rmSync(D("continuity.json"));
   await agent(["--from", "report"], again);
   is("a rebuild asks nothing even when a stage is missing", requests("claude", dir).length, asked);
+  // Words you said are right are not called wrong again, even when the shot is read again.
+  const wide = J(D("scenes.json")), say = wide.scenes.find((x) => x.visual === "data_card" || x.on_screen_text?.length), read = () => sh("node", [path.join(root, "tools/script-agent/onscreen.mjs"), "--project", dir], { env: { ...env, SELFTEST_DIR: dir } });
+  say.on_screen_text = ["20 miles wide"]; if (!["title_card", "data_card", "timeline", "archive_photo"].includes(say.visual)) say.visual = "data_card"; W(D("scenes.json"), wide);
+  const { sayRight } = await import(path.join(root, "tools/lib/edit.mjs")), wrong = async () => new RegExp(`WRONG  ${say.id}:`).test(await read()); is("a wrong number is listed", await wrong());
+  sayRight(dir, say.id, { path: "on_screen_text.0", why: "Only for this test" }); const keep = J(D("onscreen.json")); delete keep.checked[say.id]; W(D("onscreen.json"), keep);
+  is("but not once you said it is right", await wrong(), false);
   is("nothing here asked for the internet", requests("BLOCKED", dir), []);
 }
 
@@ -323,6 +347,44 @@ async function pack() {
   is("subtitles match the film's captions", (fs.readFileSync(path.join(dir, "subtitles.srt"), "utf8").match(/-->/g) ?? []).length, timeline.captions.length);
 }
 
+// Ideas and the news check have no film to wait for, so they get a small folder of their own.
+async function ideas() {
+  const lib = await import(path.join(root, "tools/lib/ideas.mjs")), { channelOf, secondsOf, readYouTube } = await import(path.join(root, "tools/lib/youtube.mjs")), { newsOf } = await import(path.join(root, "tools/lib/news.mjs"));
+  is("a channel is known by name, id or address", ["@Some.Name", "https://www.youtube.com/@name1/videos", `youtube.com/channel/UC${"x".repeat(22)}`, "a name", "https://example.org/@name"].map((c) => { const w = channelOf(c); return w?.handle ?? w?.id ?? null; }), ["@Some.Name", "@name1", `UC${"x".repeat(22)}`, null, null]);
+  is("a video's length is read", ["PT58S", "PT21M5S", "PT1H2M", "P0D"].map(secondsOf), [58, 1265, 3720, 0]);
+  const all = path.join(tmp, "films"), dir = path.join(all, lib.IDEAS), film = path.join(all, "a-film"), mine = path.join(tmp, "ideas-requests"), my = { env: { ...env, SELFTEST_DIR: mine, YOUTUBE_API_KEY: "test-key" } }; for (const d of [mine, film]) fs.mkdirSync(d, { recursive: true });
+  const find = (more, e = my) => sh("node", [path.join(root, "tools/script-agent/ideas.mjs"), "--projects", all, ...more], e), asked = (s) => requests(s, mine);
+  W(path.join(film, "run.json"), { topic: "A film that is already made" });
+  lib.saveSettings(dir, { searches: ["one search"], channels: ["https://youtube.com/@here", "@gone"] }); is("a bad channel is refused", (() => { try { lib.saveSettings(dir, { searches: [], channels: ["no channel"] }); return "saved"; } catch (e) { return e instanceof lib.IdeaError; } })());
+  await find(["--estimate"]); is("an estimate asks nobody", asked().length, 0);
+  is("a refused YouTube key stops before anything is paid", await refused(() => find([], { env: { ...my.env, YOUTUBE_API_KEY: "wrong" } }), /did not accept the key.*Nothing was spent/s)); is("Claude was not asked", asked("claude").length, 0);
+  const out = await find([]), d = lib.loadIdeas(dir), by = Object.fromEntries(d.ideas.map((i) => [i.title, i]));
+  is("a channel that is gone is named", /no channel @gone/.test(out)); is("the key is in no address", asked("youtube").some((r) => r.keyInAddress), false);
+  is("the search is told what is made, and sees no Shorts or old videos", [/A film that is already made/, /"long1"/, /"short1"/, /"old1"/].map((re) => re.test(asked("claude").find((r) => r.stage === "ideas").prompt)), [true, true, false, false]);
+  is("the best-grounded idea comes first", d.ideas[0].title, "Real link");
+  is("a link without a source, or with one never seen, is only a likeness", ["Real link", "Claimed cause", "Invented source"].map((t) => by[t].link.kind), ["direct", "parallel", "parallel"]);
+  is("an address is read however it is written, and nothing else is one", ["site.org/a?b=1", "<https://site.org/a>", "[A page](https://site.org/a)", "https://site.org/a.", "search result 4", "Reuters", "javascript:alert(1)", ""].map(lib.address), ["https://site.org/a?b=1", "https://site.org/a", "https://site.org/a", "https://site.org/a", null, null, null, null]);
+  is("a source keeps the address of the page that was found", by["Real link"].link.sources.map((s) => [s.url, !!s.unseen]), [["https://www.example.org/then/", false]]); is("one without an address is named, not dropped in silence", /no address came with it: Example/.test(by["Claimed cause"].notes.join()));
+  is("without a list of pages found, no source counts as seen", lib.settle([{ ...by["Real link"], link: { ...by["Real link"].link, kind: "direct" } }])[0].link.kind, "parallel");
+  is("the second call gets the pages that were found", asked("claude").find((r) => r.stage === "ideas-grade").pages, ["https://news.example.org/now", "https://www.example.org/then/"]);
+  const filed = path.join(dir, "cache", "searches"); is("what a search wrote down is kept, without the videos", fs.readdirSync(filed).map((f) => { const n = J(path.join(filed, f)); return [n.text, n.answer.ideas.length, "youtube" in n]; }), [["Notes on three ideas.", 4, false]]);
+  is("a likeness may not be told as a cause", /never say or suggest that one caused/.test(lib.briefOf(by["Claimed cause"])) && lib.briefOf({ ...by["Claimed cause"], angle: "x ".repeat(400) }).length <= 600);
+  const tube = path.join(dir, "cache", "youtube.json"); is("only videos an idea points to are kept, apart from the ideas", [J(tube).scans[0].videos.map((v) => v.id), /Video long1|123456/.test(fs.readFileSync(path.join(dir, "ideas.json"), "utf8"))], [["long1"], false]);
+  is("and deleted after 30 days", [lib.loadVideos(dir, Date.now() + 29 * 864e5).length, lib.loadVideos(dir, Date.now() + 31 * 864e5).length, fs.existsSync(tube)], [1, 0, false]);
+  lib.mark(dir, "I1", "dismissed"); await find(["--topic", "Quiet history"]); const e = lib.loadIdeas(dir);
+  is("a history without news says so, and older ideas stay as you left them", [e.ideas[0].id, e.ideas[0].link.kind, e.searches.at(-1).verdict, e.ideas.find((i) => i.id === "I1").status], ["I5", "none", "Nothing current connects.", "dismissed"]);
+  // Stopped after the search was paid for: the same command goes on from its notes.
+  const before = asked("claude").length; await refused(() => find(["--topic", "Costly history", "--max-usd", "1"], { env: { ...my.env, SELFTEST_TOKENS: "60000" } }), /limit/); is("a search already paid for is kept", fs.existsSync(path.join(dir, "cache", "notes.json")));
+  await find(["--topic", "Costly history"]); is("and not paid for twice", asked("claude").slice(before).map((r) => r.stage), ["ideas", "ideas-grade"]);
+  // The news check
+  W(path.join(film, "lines.json"), [{ id: "C1-L1", text: "Somebody holds the office today." }, { id: "C1-L2", text: "It is still so." }]); await sh("node", [path.join(root, "tools/script-agent/news.mjs"), "--project", film], my);
+  const n = newsOf(film); is("what moved is found, an answer without a source is none, an unknown line is dropped", n.items.map((i) => [i.id, i.status, !!i.rewrite]), [["C1-L1", "changed", true], ["C1-L2", "unclear", false]]);
+  W(path.join(film, "lines.json"), [{ id: "C1-L1", text: "Somebody new holds the office today." }, { id: "C1-L2", text: "It is still so." }]); const m = newsOf(film, Date.now() + 8 * 864e5);
+  is("a changed line needs checking again, and so does everything after a week", [m.items.map((i) => i.id), m.edited, n.fresh, m.fresh], [["C1-L2"], ["C1-L1"], true, false]);
+  is("nothing asked for the internet", asked("BLOCKED").length, 0);
+  return "news, history, YouTube";
+}
+
 async function status() {
   const out = await tool("status.mjs");
   is("the status page knows every stage", (out.match(/(Script|Assets|Voice|Plan): done/g) ?? []).length, 4);
@@ -336,7 +398,7 @@ try {
   const ff = (...a) => sh("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", ...a]);
   const ready = Promise.all([ff("testsrc2=s=1200x900:r=1", "-frames:v", "1", P("photo.jpg")), ff("color=c=0xe8dfc8:s=1200x1600:r=1,drawbox=x=200:y=300:w=800:h=20:c=0x333333:t=fill,drawbox=x=200:y=715:w=800:h=20:c=0x333333:t=fill,drawbox=x=200:y=1100:w=600:h=20:c=0x333333:t=fill", "-frames:v", "1", P("page.jpg")),
     ff("testsrc=s=640x480:r=25:d=8", "-pix_fmt", "yuv420p", P("film.mp4"))]);
-  const apart = Promise.all([step("Code is valid", code), step("Small parts", parts), step("Git holds no media or keys", gitClean)]);
+  const apart = Promise.all([step("Code is valid", code), step("Small parts", parts), step("Git holds no media or keys", gitClean), step("Ideas and the news check", ideas)]);
   await ready;
   if (await step("Script agent", script)) {
     const both = await Promise.all([step("Archive pictures", assets), step("Voice", voice), step("Limit, going on, own changes", limits)]);

@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { api, refresh, usePublish, type Project, type Publish as P } from "@/lib/api";
 import { ago, clock, many, size } from "@/lib/format";
 import { CopyButton, Empty, Loading, Notes, Oops, Page, State } from "@/parts/bits";
+import { NewsCheck } from "@/parts/news";
 import { RunButton } from "@/parts/run";
 
 const Reveal = ({ file, label = "Show in Finder" }: { file: string; label?: string }) => <Button variant="outline" size="sm" onClick={async () => { try { await api("/reveal", "POST", { file }); } catch (e) { toast.error((e as Error).message); } }}><FolderOpen />{label}</Button>;
@@ -25,6 +26,7 @@ export function Publish({ p }: { p: Project; sel: string | null }) {
         {p.video ? <video src={`/media/${p.video.file}?${new Date(p.video.at).getTime()}`} controls preload="metadata" className="aspect-video w-full rounded-lg bg-well" /> : <Empty title="The film is not rendered yet" action={<RunButton project={p.slug} action="render">Render the film</RunButton>} />}
         <div><h2>The film</h2>{p.video && <><p className="mt-1 break-all text-muted-foreground">{p.video.file.replace(/^out\//, "")}, {p.film && clock(p.film.seconds)}, {size(p.video.mb)}, rendered {ago(p.video.at)}</p><div className="mt-3">{changed > 0 || p.video.old ? <Notes list={[{ level: "warn", text: `${changed ? many(changed, "shot") : "The timeline"} changed since this render` }]} /> : <State level="ok">Matches the script and the storyboard</State>}</div><ul className="mt-4 space-y-1.5">{(p.checks.render ?? []).map((c, i) => <li key={i}><State level={c.level === "info" ? "idle" : c.level}>{c.name}</State></li>)}</ul><div className="mt-5 flex flex-wrap gap-2"><Reveal file={p.video.file} />{changed > 0 && <RunButton project={p.slug} action="render" size="sm">Render the changes</RunButton>}</div></>}</div>
       </section>
+      <div className="mb-12"><NewsCheck slug={p.slug} news={d.news} when="before you upload" /></div>
       {d.words ? <>
         {p.pack.stale && d.built && <div className="mb-6 rounded-lg bg-card px-4 py-3"><Notes list={[{ level: "warn", text: "The package is older than the film or its words, so chapters and subtitles may be off. Build it again." }]} /></div>}
         <section className="mb-12"><h2 className="mb-3">Thumbnails</h2>{d.thumbnails.length ? <div className="grid gap-5 sm:grid-cols-3">{d.thumbnails.map((t) => <figure key={t}><img src={`${media}/thumbnail-${t}.jpg?${d.built}`} alt={`Thumbnail ${t}`} className="aspect-video w-full rounded-lg" /><figcaption className="mt-2 text-[13px] text-muted-foreground"><b className="font-medium text-foreground">{t}</b> {d.words!.thumbnails.find((x) => x.id === t)?.why}</figcaption></figure>)}</div> : <p className="text-muted-foreground">Made when you build the package.</p>}</section>

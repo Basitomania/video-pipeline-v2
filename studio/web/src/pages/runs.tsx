@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api, onLog, useJobs, useProjects, useProject, type Job, type Run } from "@/lib/api";
-import { ago, money, size, took, tool } from "@/lib/format";
+import { ago, money, place, size, took, tool } from "@/lib/format";
 import { CopyButton, Empty, Loading, Notes, State } from "@/parts/bits";
 import { useRun } from "@/parts/run";
 
@@ -36,7 +36,7 @@ function Detail({ job }: { job: Job }) {
   const run = useRun(), on = ["running", "queued"].includes(job.state), ms = job.startedAt ? new Date(job.endedAt ?? Date.now()).getTime() - new Date(job.startedAt).getTime() : null, [, tick] = useState(0);
   useEffect(() => { if (job.state !== "running") return; const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t); }, [job.state]);
   return (
-    <div className="flex h-full min-h-0 flex-col px-7 pt-6 pb-5"><header className="mb-4 flex flex-wrap items-start justify-between gap-4"><div><h1>{job.label}</h1><p className="mt-1 flex flex-wrap items-center gap-x-3 text-muted-foreground"><State level={jobLevel[job.state]}>{WORD[job.state]}{job.state === "running" && job.progress ? ` ${job.progress.done} of ${job.progress.of}` : ""}</State><Link href={`/film/${job.project}`} className="underline-offset-2 hover:underline">{job.project}</Link><span>{ago(job.queuedAt)}</span>{ms != null && <span>{took(ms)}</span>}{job.approved && <span>you approved {job.approved.usd != null ? `${job.approved.about ? "up to " : ""}${money(job.approved.usd)}` : size(job.approved.mb ?? 0)}</span>}</p></div>
+    <div className="flex h-full min-h-0 flex-col px-7 pt-6 pb-5"><header className="mb-4 flex flex-wrap items-start justify-between gap-4"><div><h1>{job.label}</h1><p className="mt-1 flex flex-wrap items-center gap-x-3 text-muted-foreground"><State level={jobLevel[job.state]}>{WORD[job.state]}{job.state === "running" && job.progress ? ` ${job.progress.done} of ${job.progress.of}` : ""}</State><Link href={place(job.project).to} className="underline-offset-2 hover:underline">{place(job.project).name}</Link><span>{ago(job.queuedAt)}</span>{ms != null && <span>{took(ms)}</span>}{job.approved && <span>you approved {job.approved.usd != null ? `${job.approved.about ? "up to " : ""}${money(job.approved.usd)}` : size(job.approved.mb ?? 0)}</span>}</p></div>
       {on ? <Button variant="outline" onClick={async () => { try { await api(`/jobs/${job.id}/stop`, "POST", {}); } catch (e) { toast.error((e as Error).message); } }}><Square />{job.state === "queued" ? "Take it out of the line" : "Stop"}</Button> : <Button variant="outline" onClick={() => void run(job.project, job.action, job.params)}><RotateCw />Run it again</Button>}</header>
       {job.error && !on && <div className="mb-4 rounded-lg bg-card px-4 py-3"><Notes list={[{ level: job.state === "failed" ? "fail" : "warn", text: job.error.split("\n").slice(-2).join(" ") }]} /></div>}<Log key={job.id} job={job} /></div>
   );
@@ -55,7 +55,7 @@ export function Runs() {
   const link = (to: string, on: boolean, children: React.ReactNode) => <Link key={to} href={to} aria-current={on || undefined} className={cn("block rounded-md px-3 py-2", on ? "bg-accent" : "hover:bg-accent/60")}>{children}</Link>;
   return (
     <div className="flex min-h-0 flex-1 max-lg:flex-col"><aside className="w-72 shrink-0 overflow-auto border-r p-3 max-lg:h-56 max-lg:w-full max-lg:border-r-0 max-lg:border-b" aria-label="Runs">
-      {jobs.length > 0 && <h2 className="px-3 pt-2 pb-1.5 text-[13px]">Started here</h2>}{jobs.slice(0, 60).map((j) => link(`/runs/${j.id}`, j.id === job?.id, <><span className="flex items-baseline justify-between gap-2"><span className="truncate font-medium">{j.label}</span><span className="shrink-0 text-xs text-muted-foreground">{ago(j.queuedAt)}</span></span><span className="flex justify-between gap-2 text-[13px] text-muted-foreground"><span className="truncate">{j.project}</span><State level={jobLevel[j.state]}>{WORD[j.state]}</State></span></>))}
+      {jobs.length > 0 && <h2 className="px-3 pt-2 pb-1.5 text-[13px]">Started here</h2>}{jobs.slice(0, 60).map((j) => link(`/runs/${j.id}`, j.id === job?.id, <><span className="flex items-baseline justify-between gap-2"><span className="truncate font-medium">{j.label}</span><span className="shrink-0 text-xs text-muted-foreground">{ago(j.queuedAt)}</span></span><span className="flex justify-between gap-2 text-[13px] text-muted-foreground"><span className="truncate">{place(j.project).name}</span><State level={jobLevel[j.state]}>{WORD[j.state]}</State></span></>))}
       <h2 className="px-3 pt-4 pb-1.5 text-[13px]">All past runs</h2>{(all?.projects ?? []).filter((p) => !p.slug.startsWith("_")).map((p) => link(`/runs/past-${p.slug}`, past === p.slug, p.slug))}</aside>
       <div className="min-h-0 min-w-0 flex-1 overflow-hidden">{past ? <div className="h-full overflow-auto"><History slug={past} /></div> : job ? <Detail job={job} /> : <div className="p-8"><Empty title="Nothing has been run from here yet">Start something on a film's Overview and its output appears here as it happens.</Empty></div>}</div></div>
   );

@@ -10,8 +10,10 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Textarea } from "@/components/ui/textarea";
 import { api, refresh, useEdits, useScript, type Edit, type Fact, type Line, type Project, type ScriptData } from "@/lib/api";
 import { ago, clock, many } from "@/lib/format";
-import { Empty, Loading, Notes, Oops, Page, State } from "@/parts/bits";
+import { Empty, Loading, Notes, Oops, Page, State, Tab } from "@/parts/bits";
+import { NewsCheck } from "@/parts/news";
 import { RunButton } from "@/parts/run";
+import { Sources } from "@/pages/ideas";
 
 // The narration of one line, out of the whole recording.
 function Listen({ src, at }: { src: string; at: [number, number] }) {
@@ -50,7 +52,7 @@ function Editor({ p, d, line, close, dirty }: { p: Project; d: NonNullable<Scrip
         <div><label htmlFor="line" className="sr-only">Words of {line.id}</label><Textarea id="line" value={text} onChange={(e) => setText(e.target.value)} rows={6} className="resize-y bg-background text-[15px] leading-relaxed md:text-[15px]" />
           <div className="mt-2.5 flex flex-wrap items-center gap-2"><Button size="sm" disabled={!changed || saving || !text.trim()} onClick={() => void save()}>Save</Button>{changed && <Button size="sm" variant="ghost" onClick={() => { setText(line.text); setFacts(line.fact_ids ?? []); }}>Discard</Button>}{line.at && d.audio && <Listen key={`${line.id}${line.at[0]}`} src={d.audio} at={line.at} />}<span className="ml-auto text-[13px] text-muted-foreground">{many(text.trim().split(/\s+/).filter(Boolean).length, "word")}{line.at && `, ${(line.at[1] - line.at[0]).toFixed(1)} s`}</span></div>
           {changed && d.voice === "real" && text.trim() !== line.text && <p className="mt-2 text-[13px] text-muted-foreground">Saving is free. The line then needs recording again, about ${Math.max(0.01, text.length * 0.0001).toFixed(2)}.</p>}</div>
-        {line.notes.length > 0 && <section><h3 className="mb-2 font-medium">Check this</h3><Notes list={line.notes} /></section>}
+        {line.notes.length > 0 && <section><h3 className="mb-2 font-medium">Check this</h3><Notes list={line.notes} />{line.notes.filter((n) => n.instead || n.sources?.length).map((n, i) => <div key={i} className="mt-3 text-[13px]">{n.instead && <><p className="text-muted-foreground">It could say:</p><p className="mt-0.5 text-sm">{n.instead}</p><Button variant="outline" size="xs" className="mt-1.5" onClick={() => setText(n.instead!)}>Use these words</Button></>}{n.sources && <Sources list={n.sources} />}</div>)}</section>}
         {pictures.length > 0 && <section><h3 className="mb-2 font-medium">On screen</h3><div className="grid grid-cols-3 gap-2">{pictures.map((s) => <Link key={s.id} href={`/film/${p.slug}/storyboard/${s.id}`} className="group text-[13px] text-muted-foreground"><span className="block aspect-video overflow-hidden rounded bg-well">{p.thumbs[s.id] && <img src={`/media/project/${p.slug}/runs/${p.thumbs[s.id]}`} alt="" className="size-full object-cover" />}</span><span className="group-hover:text-foreground group-hover:underline">{s.id}</span></Link>)}</div></section>}
         <section><h3 className="font-medium">What it rests on</h3>{facts.length ? <div className="divide-y">{facts.map((id) => { const f = d.facts.find((f) => f.id === id); return f ? <FactCard key={id} f={f} d={d} remove={() => setFacts(facts.filter((x) => x !== id))} /> : <p key={id} className="py-3 text-fail">{id} is not in the fact sheet.</p>; })}</div> : <p className="py-2 text-muted-foreground">No fact is cited. A statement of fact needs one.</p>}<Cite d={d} have={facts} add={(id) => setFacts([...facts, id])} /></section>
       </div>
@@ -72,12 +74,12 @@ export function Script({ p }: { p: Project; sel: string | null }) {
   if (!q.data) return <Page title="Script"><Empty title="No script yet" action={<RunButton project={p.slug} action="script">See what it costs</RunButton>}>Claude researches the topic, checks every fact at its source, and writes the narration.</Empty></Page>;
   const d = q.data, lines = d.lines, stale = lines.filter((l) => !l.recorded), check = lines.filter((l) => l.notes.length), words = lines.reduce((n, l) => n + l.text.split(/\s+/).length, 0), shown = only === "check" ? check : only === "changed" ? stale : lines, line = lines.find((l) => l.id === sel);
   const open = (id: string | null) => { if (dirty.current && !confirm("Leave this line without saving it?")) return; dirty.current = false; go(`/film/${p.slug}/script${id ? `/${id}` : ""}`); };
-  const Tab = ({ id, label, n }: { id: typeof only; label: string; n: number }) => <button onClick={() => setOnly(id)} aria-pressed={only === id} className={cn("rounded-md px-2.5 py-1 text-[13px]", only === id ? "bg-accent font-medium" : "text-muted-foreground hover:text-foreground")}>{label} {n}</button>;
   return (
     <div className="flex h-full"><div className="min-w-0 flex-1 overflow-y-auto">
       <Page title="Script" note={`${many(words, "word")}${p.film ? `, ${clock(p.film.seconds)} on screen` : ""}. Every line shows the facts it rests on. Select one to change it.`}
         actions={<><HistorySheet slug={p.slug} />{stale.length > 0 ? <RunButton project={p.slug} action="voice" title="Only these lines are paid for">{d.voice === "real" ? `Record ${many(stale.length, "changed line")}` : "Record the narration"}</RunButton> : <State level={d.voice === "real" ? "ok" : "warn"}>{d.voice === "real" ? "Every line is recorded" : "Test voice"}</State>}</>}>
-        <div className="mb-4 flex gap-1"><Tab id="all" label="All lines" n={lines.length} /><Tab id="check" label="To check" n={check.length} /><Tab id="changed" label="Not recorded" n={stale.length} /></div>
+        <div className="mb-6"><NewsCheck slug={p.slug} news={d.news} when="before you record" /></div>
+        <div className="mb-4 flex gap-1"><Tab on={only === "all"} pick={() => setOnly("all")} label="All lines" n={lines.length} /><Tab on={only === "check"} pick={() => setOnly("check")} label="To check" n={check.length} /><Tab on={only === "changed"} pick={() => setOnly("changed")} label="Not recorded" n={stale.length} /></div>
         {!shown.length && <Empty title={only === "check" ? "Nothing to check" : "Every line is recorded"} />}
         {shown.map((l, i) => <div key={l.id}>{l.chapter && l.chapter !== shown[i - 1]?.chapter && <h2 className={cn("mb-2", i && "mt-9")}>{l.chapter_title}</h2>}
           <button id={`l-${l.id}`} onClick={() => open(l.id)} aria-pressed={l.id === sel} className={cn("group grid w-full grid-cols-[4rem_1fr] gap-3 rounded-md px-3 py-2.5 text-left transition-colors", l.id === sel ? "bg-accent" : "hover:bg-card")}>

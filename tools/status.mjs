@@ -117,6 +117,7 @@ const SIDE = [
   { id: "city", name: "City maps", parent: "Assets", tools: ["city"], how: `node tools/maps/city.mjs --project projects/${slug}`,
     needed: () => (tl?.clips ?? []).filter((c) => c.city).length || scenes.filter((s) => s.visual === "city").length,
     files: () => ((tl?.clips ?? []).some((c) => c.city) ? [tlFile] : []) },
+  { id: "news", name: "News check", parent: "Script", tools: ["news"], how: `node tools/script-agent/news.mjs --project projects/${slug}`, needed: () => 0, files: () => [] },
 ];
 const sideTool = new Set(SIDE.flatMap((x) => x.tools));
 const isMain = (r) => !sideTool.has(r.tool) && !["preview", "draft", "package", "social-list"].includes(r.tool); // a preview says nothing about the film itself
@@ -163,7 +164,7 @@ for (const r of latestByTool.values()) for (const e of r.events) {
   if (e.type === "step" && r.tool === "render3d") note(e.step, { level: "info", text: e.cached ? "Blender clip (cached)" : `Blender render ${dur(e.ms)} (${e.data?.s_per_frame} s/frame)`, tool: r.tool });
 }
 for (const e of events.filter((e) => e.type === "approval")) note(e.step, { level: "info", text: `downloaded ${e.file} (${e.mb} MB, ${e.licence}) ${ago(e.t)}`, tool: e.tool });
-for (const [stage, list] of Object.entries(checks)) for (const c of list) if (c.step && c.level !== "ok") note(c.step, { level: c.level, text: `${c.name}: ${c.detail}`, tool: `${stage} check` });
+for (const [stage, list] of Object.entries(checks)) for (const c of list) if (c.step && c.level !== "ok") note(c.step, { level: c.level, text: `${c.name}: ${c.detail}`, tool: `${stage} check`, ...(c.path ? { path: c.path, item: c.item, says: c.detail } : {}) });
 
 // A frame from the middle of each shot in the latest render (cached per render).
 const thumbs = {};
@@ -192,7 +193,7 @@ const sceneRows = scenes.map((s) => {
 
 // ---------------------------------------------------------------- what needs you
 const todo = [];
-for (const [stage, list] of Object.entries(checks)) for (const c of list) if (c.level === "fail") todo.push({ level: "fail", text: `${stage}: ${c.step ? c.step + " " : ""}${c.name}: ${c.detail}` });
+for (const [stage, list] of Object.entries(checks)) for (const c of list) if (c.level === "fail") todo.push({ level: "fail", text: `${stage}: ${c.step ? c.step + " " : ""}${c.name}: ${c.detail}`, ...(c.step ? { scene: c.step } : {}), ...(c.path ? { path: c.path, item: c.item, says: c.detail } : {}) });
 for (const c of checks.script) if (c.level === "warn" && ["What is on screen was fact-checked", "Your changes fit the plan"].includes(c.name)) todo.push({ level: "warn", text: `${c.name === "Your changes fit the plan" ? "A change of yours did not fit the new plan: " : ""}${c.detail}` });
 for (const [what, name] of [["script", "The script"], ["cut", "The cut"]]) if (approvalState(project, what) === "changed") todo.push({ level: "info", text: `${name} changed since you approved it: node tools/approve.mjs ${what} --project projects/${slug}` });
 if (exists(P("assets", "plan.json"))) {

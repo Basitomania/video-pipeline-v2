@@ -26,13 +26,17 @@ for (const u of ["/media/project/../.env", "/media/project/%2e%2e/%2e%2e/.env", 
 const part = await ask("GET", `/media/project/${P}/audio/voice.wav`, { headers: { range: "bytes=0-3" } }); is("part of a sound file can be fetched", part.code === 206 && part.text === "RIFF", [part.code, part.text.slice(0, 8)]);
 is("a range past the end is refused", (await ask("GET", `/media/project/${P}/audio/voice.wav`, { headers: { range: "bytes=99999999999-" } })).code === 416);
 // ---------------------------------------------------------------- what may run
-for (const [what, project, action, params] of [["an unknown action", P, "rm", {}], ["a project outside the folder", "../x", "plan", {}], ["a project that is not there", "_nowhere", "plan", {}], ["a shot name with a command in it", P, "render", { only: "C1-S1; rm -rf x" }], ["a shot name that is a flag", P, "render", { only: "--fresh" }], ["too many Shorts", P, "write-shorts", { count: 50 }], ["a topic that is a flag", P, "script", { topic: "--from report now", minutes: 5 }], ["a three-hour film", P, "script", { topic: "A long enough topic", minutes: 180 }]]) { const r = await post("/jobs", { project, action, params }); is(`${what} is refused`, r.code === 400, r); }
+const started = async () => (await get("/jobs")).json.length, atFirst = await started();
+for (const [what, project, action, params] of [["an unknown action", P, "rm", {}], ["a project outside the folder", "../x", "plan", {}], ["a project that is not there", "_nowhere", "plan", {}], ["a shot name with a command in it", P, "render", { only: "C1-S1; rm -rf x" }], ["a shot name that is a flag", P, "render", { only: "--fresh" }], ["too many Shorts", P, "write-shorts", { count: 50 }], ["a topic that is a flag", P, "script", { topic: "--from report now", minutes: 5 }], ["a script written into the ideas", "_ideas", "script", { topic: "A long enough topic", minutes: 5 }], ["a film rendered from the ideas", "_ideas", "plan", {}], ["an idea search inside a film", P, "find-ideas", {}], ["an idea that is a flag", "_ideas", "find-ideas", { topic: "--estimate" }], ["a hundred ideas", "_ideas", "find-ideas", { count: 100 }], ["a film from an idea that is not there", "_new-film", "script", { topic: "A long enough topic", minutes: 5, idea: "I99999" }], ["a three-hour film", P, "script", { topic: "A long enough topic", minutes: 180 }]]) { const r = await post("/jobs", { project, action, params }); is(`${what} is refused`, r.code === 400, r); }
 const free = await job("write-shorts", { count: 3 }); is("paid work without approval is refused", [400, 409].includes(free.code) && !free.json.id, free);
 is("a made-up approval is refused", [400, 409].includes((await job("write-shorts", { count: 3 }, "00000000-0000-4000-8000-000000000000")).code));
 const q = await post("/quote", { project: P, action: "write-shorts", params: { count: 2 } });
 if (q.code === 200) { is("a quote has a price", q.json.usd > 0 && q.json.token, q.json); is("approval for 2 does not buy 5", (await job("write-shorts", { count: 5 }, q.json.token)).code === 409); is("an approval is used up by one try", (await job("write-shorts", { count: 2 }, q.json.token)).code === 409); }
 is("the test voice cannot replace a real one", (await job("test-voice", {})).code === 400);
-is("nothing was started by any of this", !(await get("/jobs")).json.some((j) => j.project === P && ["script", "write-shorts", "voice", "test-voice"].includes(j.action)));
+for (const [what, project, action] of [["an idea search", "_ideas", "find-ideas"], ["a news check", P, "check-news"]]) is(`${what} without approval is refused`, [400, 409].includes((await post("/jobs", { project, action, params: {} })).code));
+const ideas = await get("/ideas"); is("the ideas are listed, and no key with them", ideas.code === 200 && Array.isArray(ideas.json.ideas) && !/AIza|sk-ant/.test(ideas.text)); is("the ideas are not a film", !(await get("/projects")).json.projects.some((p) => p.slug === "_ideas") && (await get("/projects/_ideas")).code === 400);
+is("a channel that is none is refused", (await put("/ideas/settings", { searches: [], channels: ["; rm"] })).code === 400); is("an idea cannot be marked made by hand", (await put("/ideas/I1", { status: "made" })).code === 400);
+{ const now = await started(); is("nothing was started by any of this", now === atFirst, [atFirst, now]); }
 // ---------------------------------------------------------------- editing, and back again
 const before = (await get(`/projects/${P}/script`)).json, line = before.lines[5], words = `${line.text} Word 77.`, history = () => get(`/projects/${P}/history`).then((r) => r.json);
 is("a line is saved", (await put(`/projects/${P}/lines/${line.id}`, { text: words, fact_ids: line.fact_ids })).json?.changed === true);
@@ -45,6 +49,15 @@ for (const [what, id, x] of [["a kind it has nothing for", shot.id, { visual: "o
 is("a text file is not taken as a picture", (await ask("POST", `/api/projects/${P}/scenes/${shot.id}/picture?credit=a&licence=b`, { headers: { "content-type": "image/jpeg" }, body: Buffer.from("not a picture") })).code === 400);
 is("the shot is put back", (await post(`/projects/${P}/undo/${(await history())[0].n}`, {})).code === 200);
 const after = (await get(`/projects/${P}/board`)).json.scenes.find((s) => s.id === shot.id); is("exactly as it was", JSON.stringify(after) === JSON.stringify(shot), [after, shot]);
+// ---------------------------------------------------------------- "This is right"
+const doubt = async () => (await get(`/projects/${P}`)).json.todo.filter((t) => t.path && t.scene), right = (id, x) => post(`/projects/${P}/scenes/${id}/right`, x), all = await doubt();
+is("a shot that is not there has nothing to be right about", (await right("C9-S9", { path: "quote", why: "Because" })).code === 400); is("a note that is not there neither", (await right(shot.id, { path: "nowhere", why: "Because" })).code === 400);
+if (all.length) {
+  const one = all[0]; is("a note is not dismissed without a reason", (await right(one.scene, { path: one.path, why: "" })).code === 400 && (await doubt()).length === all.length);
+  is("with a reason it goes", (await right(one.scene, { path: one.path, why: "It says so on the page" })).code === 200 && (await doubt()).length === all.length - 1);
+  is("and is shown on its shot", (await get(`/projects/${P}/board`)).json.scenes.find((s) => s.id === one.scene).right[0]?.why === "It says so on the page");
+  is("undoing brings it back", (await right(one.scene, { path: one.path, back: true })).code === 200 && (await doubt()).length === all.length);
+} else console.log("note  this copy has no note about what is on screen, so \"This is right\" was only refused, not used");
 // ---------------------------------------------------------------- your yes to the film, and what cancels it
 is("the full-size film does not start without a yes", (await job("render", {})).code === 409);
 is("a draft does not ask", (await post("/quote", { project: P, action: "render", params: { draft: true } })).json?.free === true);

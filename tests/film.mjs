@@ -121,7 +121,16 @@ const STAGES = [
   ["onscreen", (s) => s.includes("only what is written and drawn on screen"), (p) => ({ items: between(p, "items").map(({ item, text, facts }) => text === "20 miles wide"
     ? { item, verdict: "wrong", fact_ids: ["F3"], issue: "The treaty says ten miles", fix: "10 miles wide" } : { item, verdict: "supported", fact_ids: facts.length ? facts : ["F1", "F99"] }) })], // WRONG: there is no F99
   ["package", (s) => s.includes("You write the packaging"), () => upload],
+  ["ideas", (s) => s.includes("commissioning editor"), () => ({ text: "Notes on three ideas.", found: ["https://news.example.org/now", "https://www.example.org/then/"] })],
+  ["ideas-grade", (s) => s.includes("skeptical second editor"), (p) => (p.includes("no news behind it now") ? { verdict: "Nothing current connects.", ideas: [idea("Quiet history", "none")] }
+    : { verdict: "The first is the strongest.", ideas: [idea("Only alike", "parallel"), idea("Claimed cause", "cause", { proof: ["search result 4"] }), idea("Invented source", "direct", { proof: ["https://made-up.example.org/x"] }), idea("Real link", "direct", { proof: ["example.org/then"], rivals: ["long1", "nowhere"] })] })], // WRONG: two claim a link no source makes, and one leaves https:// out
+  ["news", (s) => s.includes("news desk of a documentary"), () => ({ text: "Notes on the present.", found: ["https://news.example.org/now"] })],
+  ["news-sort", (s) => s.includes("news desk's notes"), () => ({ summary: "One thing moved.", items: [news("C1-L1", "changed", "The office has changed hands.", "Somebody new holds the office today."), news("C1-L2", "holds", "Still so.", "", []), news("C9-L9", "holds", "Nowhere.", "")] })], // WRONG: no source, and a line that is not there
 ];
+const found = (url, title = "A source") => ({ title, publisher: "Example", url, date: "" }), month = () => new Date().toISOString().slice(0, 7);
+const idea = (title, kind, { proof = ["https://example.org/then"], rivals = [] } = {}) => ({ title, topic: `${title}: a test topic`, angle: "From today to then and back.", why: "Because.", current: kind === "none" ? { what: "", date: "", sources: [] } : { what: "Something happens now.", date: month(), sources: [found("https://news.example.org/now")] },
+  history: { what: "Something happened then.", when: "1903", sources: [found("https://example.org/then")] }, link: { kind, why: "They are joined.", quote: "words that join them", sources: proof.map((u) => found(u)) }, stays: { for: "months", why: "It is slow." }, make: { sources: "A treaty", pictures: "Photos", maps: "A map" }, risks: [], minutes: 12, rivals });
+const news = (id, status, now, rewrite, sources = [found("https://news.example.org/now")]) => ({ id, says: "today", status, now, sources, rewrite });
 function report(prompt, flags, block = true) {
   const lines = between(prompt, "lines").map(({ line_id }) => ({ line_id, verdict: flags[line_id]?.[0] ?? "supported", issue: flags[line_id]?.[1] ?? "", fix: flags[line_id]?.[2] ?? "", verified_at_source: true }));
   return block ? `Report.\n\n\`\`\`json\n${JSON.stringify({ lines, summary: "ok" })}\n\`\`\`` : "Report, with the JSON block forgotten.";

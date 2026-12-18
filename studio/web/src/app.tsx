@@ -1,13 +1,15 @@
 import { useEffect, type ReactNode } from "react";
 import { Link, Redirect, Route, Switch, useLocation, useParams } from "wouter";
-import { Clapperboard, FileText, Film, Gauge, LayoutGrid, MonitorPlay, ScrollText, ShieldCheck, Square, Upload, WifiOff } from "lucide-react";
+import { Clapperboard, FileText, Film, Gauge, LayoutGrid, Lightbulb, MonitorPlay, ScrollText, ShieldCheck, Square, Upload, WifiOff } from "lucide-react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { api, useApprovals, useJobs, useLive, useOnline, useProject, type Project } from "@/lib/api";
 import { Loading, Oops } from "@/parts/bits";
+import { place } from "@/lib/format";
 import { RunProvider } from "@/parts/run";
 import { Strip } from "@/parts/strip";
 import { Approvals, waitingCount } from "@/pages/approvals";
+import { Ideas } from "@/pages/ideas";
 import { Overview } from "@/pages/overview";
 import { Preview } from "@/pages/preview";
 import { Projects } from "@/pages/projects";
@@ -31,7 +33,7 @@ function Dock() {
   const part = now.progress ? now.progress.done / now.progress.of : null;
   return (
     <div className="m-2 rounded-lg border bg-card p-3 text-[13px] max-md:hidden">
-      <Link href={`/runs/${now.id}`} className="block font-medium hover:underline">{now.label}</Link><div className="text-muted-foreground">{now.project}</div>
+      <Link href={`/runs/${now.id}`} className="block font-medium hover:underline">{now.label}</Link><div className="text-muted-foreground">{place(now.project).name}</div>
       <div className="mt-2 h-1 overflow-hidden rounded bg-muted" role="progressbar" aria-valuenow={part == null ? undefined : Math.round(part * 100)}><i className={cn("block h-full rounded bg-live transition-[width]", part == null && "w-1/3 animate-pulse")} style={part == null ? undefined : { width: `${Math.max(3, part * 100)}%` }} /></div>
       <div className="mt-2 flex items-center justify-between text-muted-foreground"><span>{now.progress ? `${now.progress.done} of ${now.progress.of}` : "Working"}{next.length ? ` · ${next.length} waiting` : ""}</span><Button variant="ghost" size="xs" onClick={() => void api(`/jobs/${now.id}/stop`, "POST", {})}><Square />Stop</Button></div>
     </div>
@@ -44,7 +46,7 @@ function Rail({ slug }: { slug?: string }) {
     <nav className="flex w-56 shrink-0 flex-col border-r bg-rail max-md:w-14" aria-label="Main">
       <Link href="/" className="flex h-14 items-center gap-2.5 px-4 font-semibold tracking-tight max-md:justify-center max-md:px-0"><Clapperboard className="size-5 text-primary" /><span className="max-md:hidden">Studio</span></Link>
       <div className="flex-1 space-y-0.5 overflow-y-auto px-2">
-        <Item to="/" on={at === "/"} icon={Film}>Films</Item><Item to="/runs" on={at.startsWith("/runs")} icon={ScrollText} count={running}>Runs</Item>
+        <Item to="/" on={at === "/"} icon={Film}>Films</Item><Item to="/ideas" on={at.startsWith("/ideas")} icon={Lightbulb}>Ideas</Item><Item to="/runs" on={at.startsWith("/runs")} icon={ScrollText} count={running}>Runs</Item>
         {slug && <><div className="truncate px-2.5 pt-5 pb-1.5 text-[13px] font-medium max-md:invisible max-md:py-2" title={slug}>{slug}</div><ProjectItems slug={slug} page={page} /></>}
       </div>
       <Dock />
@@ -75,7 +77,7 @@ export function App() {
       <main className="flex min-w-0 flex-1 flex-col">
         {!online && <div role="alert" className="flex items-center gap-2 bg-warn px-4 py-1.5 text-[13px] font-medium text-background"><WifiOff className="size-4" />The Studio has stopped. Start it again with npm run studio. Running jobs carry on.</div>}
         <Switch>
-          <Route path="/"><div className="overflow-y-auto"><Projects /></div></Route><Route path="/runs/:id?"><Runs /></Route>
+          <Route path="/"><div className="overflow-y-auto"><Projects /></div></Route><Route path="/ideas/:id?"><Ideas /></Route><Route path="/runs/:id?"><Runs /></Route>
           <Route path="/film/:slug/:page?/:sel?"><ProjectPage /></Route><Route><Redirect to="/" /></Route>
         </Switch>
       </main></div></RunProvider>

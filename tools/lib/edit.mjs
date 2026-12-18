@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { numbersIn, quotesIn } from "./shorts.mjs";
 import { SETS } from "../render3d/clips.mjs";
+import { checkScreen, isRight, loadRight, loadScreen, markOf, saveRight } from "./onscreen.mjs";
 import { capture, ensurePlan } from "./overrides.mjs";
 
 const J = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
@@ -109,6 +110,27 @@ export function editScene(project, id, patch) {
   if (nextAsset) { assets[id] = nextAsset; save(af, assets); }
   note(project, { kind: "scene", id, before: { scene: was, ...(nextAsset ? { asset: beforeAsset } : {}) }, after: { scene: s, ...(nextAsset ? { asset: nextAsset } : {}) } });
   return true;
+}
+
+// A note about what is on screen that is mistaken: you say the words are right, and why. Nothing on screen changes, so there is
+// nothing to render again; once the words, their line or their facts change, the check speaks up again.
+export function sayRight(project, id, { path: at, why }) {
+  const P = (f) => path.join(project, f), scenes = J(P("scenes.json")).scenes, lines = J(P("lines.json")), s = scenes.find((x) => x.id === id), right = loadRight(project);
+  if (!s) throw new EditError(`There is no scene ${id}`);
+  const reason = text(why ?? "", 300, "Why it is right"); if (reason.length < 3) throw new EditError("Say in a few words how you know it is right");
+  const n = checkScreen(scenes, lines, J(P("facts.json")).facts, loadScreen(project), right).notes.find((x) => x.id === id && x.path === at);
+  if (!n) throw new EditError("That note is gone: the shot or its check has changed");
+  saveRight(project, [...right, { scene: id, path: at, text: n.item, mark: markOf(s, lines.find((l) => l.id === s.line_id)), why: reason, at: new Date().toISOString() }]);
+}
+export function takeBackRight(project, id, at) {
+  const s = J(path.join(project, "scenes.json")).scenes.find((x) => x.id === id), right = loadRight(project), yes = s && isRight(right, at, markOf(s, J(path.join(project, "lines.json")).find((l) => l.id === s.line_id)));
+  if (!yes) throw new EditError("That was already taken back");
+  saveRight(project, right.filter((r) => r !== yes));
+}
+// What you said is right and still stands, by shot: { id: [{ path, item, why, at }] }.
+export function rightNow(project) {
+  const P = (f) => path.join(project, f), right = loadRight(project); if (!right.length || !fs.existsSync(P("facts.json"))) return {};
+  return Object.groupBy(checkScreen(J(P("scenes.json")).scenes, J(P("lines.json")), J(P("facts.json")).facts, loadScreen(project), right).settled, (x) => x.id);
 }
 
 // Your own picture for a scene, with where it is from and what allows its use.
