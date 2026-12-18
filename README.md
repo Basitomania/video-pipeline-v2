@@ -166,7 +166,7 @@ shot itself and the next one, which holds its dissolve; an evidence board change
 re-recorded line renews its chapter from there on, not the next chapters). Pieces are joined without re-encoding and
 the one mastered mix goes on top, so there is no seam and no step in volume. `--list` shows what would be rendered,
 `--fresh` renders the chosen shots anew. Previews go to `out/preview/<slug>/`.
-Measured on Panama (6:46, M4 Pro): whole film 5.6 min from nothing; chapter 1 draft 46 s; one corrected shot 9 s;
+Measured on a film of 6:46 (M4 Pro): whole film 5.6 min from nothing; chapter 1 draft 46 s; one corrected shot 9 s;
 the whole film after that correction 30 s with its checks.
 
 Each scene starts on the words it illustrates. The plan (`tools/assemble/plan.mjs`) is written to `remotion/public/<slug>/timeline.json`
@@ -457,8 +457,8 @@ internet), whether your key works, or how the film sounds.
 
 ## Git and media
 
-Git holds the code, scripts, facts, scene plans, captions, picture lists and credits. It does not hold media, so a
-fresh clone cannot render a film until these are copied back from your own backup:
+This repository is the engine only. Films live in `projects/`, which it ignores; keep them in a private repository of
+their own if you want their history (`git init` inside `projects/`). Neither should hold media, so back these up separately:
 
 | Not in git | Getting it back |
 |---|---|
@@ -485,4 +485,4 @@ Commit after each approved step (script, pictures, cut), so any version can be b
 - `remotion/`: the Remotion project (composition and shot components)
 - `tools/maps/`: world outlines (Natural Earth source files in `src/`), elevation tiles (`terrain/`, fetched by `terrain.mjs`), OpenStreetMap areas for city shots (`osm/`, fetched by `city.mjs`)
 - `tests/`: the one-command test (`npm test`)
-- `projects/_test-longform/`: an offline test project (2 chapters, real assets, existing narration)
+- `projects/`: your films, not part of this repository (see Git and media)

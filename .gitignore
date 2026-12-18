@@ -57,3 +57,6 @@ tools/maps/terrain/
 
 # The Studio's built page
 studio/dist/
+
+# Films are not part of the engine (they have a private repository of their own)
+/projects/

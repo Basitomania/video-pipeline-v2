@@ -4,8 +4,8 @@
 //
 // usage (run from video-pipeline/):
 //   node tools/voice/run.mjs --list-voices
-//   node tools/voice/run.mjs --project projects/persia-1907-v2 --audition <id>,<id>,<id> [--lines 3]
-//   node tools/voice/run.mjs --project projects/persia-1907-v2 --voice <id> [--out dir]
+//   node tools/voice/run.mjs --project projects/<slug> --audition <id>,<id>,<id> [--lines 3]
+//   node tools/voice/run.mjs --project projects/<slug> --voice <id> [--out dir]
 //
 // options:
 //   --model eleven_multilingual_v2   ElevenLabs model id

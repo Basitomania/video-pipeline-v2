@@ -12,7 +12,7 @@ import http from "node:http";
 import path from "node:path";
 import crypto from "node:crypto";
 import { spawn, execFileSync } from "node:child_process";
-import { ACTIONS, REWRITES, ROOT, Refused, mapsMissing, projectDir, setup, voiceOf, waiting } from "./actions.mjs";
+import { ACTIONS, REWRITES, ROOT, Refused, films, mapsMissing, projectDir, setup, voiceOf, waiting } from "./actions.mjs";
 import * as jobs from "./jobs.mjs";
 import { EditError, checkLine, editLine, editScene, history, ownPicture, save, undo, visualsFor } from "../tools/lib/edit.mjs";
 import { SETS } from "../tools/render3d/clips.mjs";
@@ -50,7 +50,6 @@ function readState(slug) {
   });
   states.set(slug, { key, value }); value.catch(() => states.delete(slug)); return value;
 }
-const slugs = () => fs.readdirSync(path.join(ROOT, "projects"), { withFileTypes: true }).filter((e) => e.isDirectory() && /^[\w][\w-]*$/.test(e.name)).map((e) => e.name);
 const must = (slug) => { const d = projectDir(slug); if (!has(d)) throw new Refused(`There is no project ${slug}`); return d; };
 const summary = (slug) => {
   const P = (...a) => path.join(projectDir(slug), ...a), run = has(P("run.json")) ? J(P("run.json")) : {}, pack = has(P("upload.json")) ? J(P("upload.json")) : null, st = has(P("runs", "state.json")) ? J(P("runs", "state.json")) : null;
@@ -121,8 +120,9 @@ const send = (type, data) => { const m = `event: ${type}\ndata: ${JSON.stringify
 jobs.bus.on("job", (j) => send("job", j)); jobs.bus.on("log", (l) => send("log", l)); jobs.bus.on("changed", (p) => send("changed", { project: p }));
 setInterval(() => { for (const r of open) r.write(": still here\n\n"); }, 20000).unref();
 const soon = new Map(); // a change made outside the app (an editor, the command line) shows up too
+fs.mkdirSync(path.join(ROOT, "projects"), { recursive: true });
 fs.watch(path.join(ROOT, "projects"), { recursive: true }, (_, f) => {
-  if (!f || /(^|\/)(cache|\.cache)\/|runs\/(jobs|thumbs|state|render-check)|\.tmp/.test(f)) return;
+  if (!f || f.startsWith(".") || /(^|\/)(cache|\.cache)\/|runs\/(jobs|thumbs|state|render-check)|\.tmp/.test(f)) return;
   const slug = f.split(path.sep)[0]; clearTimeout(soon.get(slug)); soon.set(slug, setTimeout(() => send("changed", { project: slug }), 500));
 });
 
@@ -133,7 +133,7 @@ const json = async (req) => { const t = (await body(req)).toString("utf8"); try 
 const editable = (slug) => { must(slug); const j = jobs.busy(slug); if (j && REWRITES.has(j.action)) throw Object.assign(new Refused(`Wait until “${j.label}” is done: it is writing these files`), { status: 409 }); };
 const replan = (slug) => (has(path.join(projectDir(slug), "audio", "captions.json")) ? jobs.add(slug, "plan", {}) : null); // a second of work, so the preview keeps up
 const routes = [
-  ["GET", "/api/projects", () => ({ projects: slugs().map(summary).sort((a, b) => b.at - a.at), setup: setup() })],
+  ["GET", "/api/projects", () => ({ projects: films().map(summary).sort((a, b) => b.at - a.at), setup: setup() })],
   ["GET", "/api/projects/:p", ({ p }) => { must(p); return state(p).then((s) => ({ ...summary(p), ...s, voiceReady: !!voiceOf(p).id })); }],
   ["GET", "/api/projects/:p/script", ({ p }) => script(p)],
   ["PUT", "/api/projects/:p/lines/:id", async ({ p, id }, req) => { editable(p); return { changed: editLine(must(p), id, await json(req)) }; }],

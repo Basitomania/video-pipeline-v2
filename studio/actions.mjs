@@ -12,6 +12,8 @@ export const projectDir = (slug) => {
   if (!/^[\w][\w-]{0,79}$/.test(slug ?? "")) throw new Refused("That is not a project name");
   return path.join(ROOT, "projects", slug);
 };
+// The films there are. The folder may also hold a README, or a Git repository of its own.
+export const films = () => { const d = path.join(ROOT, "projects"); return has(d) ? fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory() && /^[\w][\w-]{0,79}$/.test(e.name)).map((e) => e.name) : []; };
 const rel = (slug) => `projects/${slug}`;
 const ids = (v, re, what) => { const list = (Array.isArray(v) ? v : String(v ?? "").split(",")).map((s) => String(s).trim()).filter(Boolean); if (list.some((x) => !re.test(x))) throw new Refused(`That is not a ${what}`); return list; };
 const SCENE = /^C\d+-(S\d+[a-z]?|CARD)$/, CHAPTER = /^C\d+$/, SHORT = /^S\d+$/;
@@ -29,7 +31,7 @@ export function setup() {
 export function voiceOf(slug) {
   const cap = (s) => path.join(projectDir(s), "audio", "captions.json");
   const real = (f) => { if (!has(f)) return null; const c = J(f); return c.engine === "elevenlabs" ? { id: c.voice, settings: c.settings } : null; };
-  const others = fs.readdirSync(path.join(ROOT, "projects")).filter((s) => s !== slug && has(cap(s))).sort((a, b) => fs.statSync(cap(b)).mtimeMs - fs.statSync(cap(a)).mtimeMs);
+  const others = films().filter((s) => s !== slug && has(cap(s))).sort((a, b) => fs.statSync(cap(b)).mtimeMs - fs.statSync(cap(a)).mtimeMs);
   return real(cap(slug)) ?? others.map((s) => real(cap(s))).find(Boolean) ?? { id: null, settings: null };
 }
 const voiceArgs = (slug) => { const v = voiceOf(slug), s = v.settings; return [...(v.id ? ["--voice", v.id] : []), ...(s ? ["--stability", s.stability, "--similarity", s.similarity_boost, "--style", s.style, "--speed", s.speed ?? 1].map(String) : [])]; };
