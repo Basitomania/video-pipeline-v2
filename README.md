@@ -385,6 +385,27 @@ planned and final visual, picture, credit, line and notes (filter to the ones to
 Fast checks run each time; the check of the finished video is cached until the file changes (`--recheck`).
 Blender and the music mix are logged by the steps that call them (render3d, plan).
 
+## Testing the pipeline
+
+```bash
+npm test                 # after changing code, before committing: about a minute
+npm run test:quick       # no rendering: about 20 seconds
+npm run test:blender     # also renders one small Blender draft
+```
+
+Makes a one-minute test film in a temporary folder with the real tools, from script to upload package. It is free, works
+offline and leaves your projects alone: Claude, ElevenLabs and Wikimedia are replaced by stand-ins (`tests/stand-ins.mjs`),
+and any other address is refused. The stand-in model makes mistakes on purpose (a wrong fact, a map line with no source, a
+1900 warship in 1780), and the test checks that each is caught. Every kind of shot is drawn once and compared with the
+picture it should be.
+
+When you change how a shot looks, its comparison fails. Look at `out/selftest/shots.jpg`; if it is what you meant, run
+`npm test -- --update` and commit `tests/expected/shots.json` with the change. A new script stage or kind of shot needs
+an answer or a scene in `tests/film.mjs`.
+
+It does not test: whether real Claude answers are good, the live archives and social posts (they change, and need the
+internet), whether your key works, or how the film sounds.
+
 ## Git and media
 
 Git holds the code, scripts, facts, scene plans, captions, picture lists and credits. It does not hold media, so a
@@ -413,4 +434,5 @@ Commit after each approved step (script, pictures, cut), so any version can be b
 - `tools/audio/vendor/`: the backup synthesized music and mixer, from explainer-video (MIT)
 - `remotion/`: the Remotion project (composition and shot components)
 - `tools/maps/`: world outlines (Natural Earth source files in `src/`), elevation tiles (`terrain/`, fetched by `terrain.mjs`), OpenStreetMap areas for city shots (`osm/`, fetched by `city.mjs`)
+- `tests/`: the one-command test (`npm test`)
 - `projects/_test-longform/`: an offline test project (2 chapters, real assets, existing narration)

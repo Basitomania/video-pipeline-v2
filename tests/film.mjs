@@ -1,0 +1,127 @@
+// The test film: what the stand-in model answers at each stage of the script agent. Two short chapters that use every
+// kind of shot once. Some answers are wrong on purpose (marked WRONG), the way a model can be, and run.mjs checks that
+// the pipeline catches each one. Fields left out are filled in from the schema the agent sends (stand-ins.mjs).
+export const TOPIC = "Test film: Panama Canal treaty of 1903";
+export const MIX = "3d=20,board=10,footage=8,photos=20,maps=15,documents=12,data=10,quotes=5";
+export const BLOG = "a claim only a blog makes";
+export const CITY = { lon: -79.53475, lat: 8.95246, radius: 900 }; // covered by tools/maps/osm/casco-viejo.json
+
+const src = (id, title, kind = "government") => ({ id, title, kind, url: `https://example.org/${id}`, publisher: "Test publisher" });
+const fact = (id, claim, source, extra = {}) => ({ id, claim, evidence: claim, source_ids: [source], confidence: "high", ...extra });
+const line = (id, text, fact_ids = [], device = "claim") => ({ id, text, fact_ids, device });
+
+const C1 = [
+  line("C1-L1", "On 18 November 1903, two men signed a treaty in Washington.", ["F1"], "hook"),
+  line("C1-L2", "One of them, John Hay, was the American President.", ["F1"]), // WRONG: the checker corrects it
+  line("C1-L3", "The other signed for Panama, a country fifteen days old.", ["F1", "F2"]),
+  line("C1-L4", "So who had given him that power?", [], "question"),
+];
+const C2 = [
+  line("C2-L1", "Panama had declared its independence on 3 November 1903.", ["F2"]),
+  line("C2-L2", "The treaty granted the use, occupation and control of a zone ten miles wide.", ["F3"]),
+  line("C2-L3", "The United States would pay ten million dollars, and later 250,000 dollars a year.", ["F4"]),
+  line("C2-L4", "According to his critics, the envoy acted without formal consent.", ["F5"], "counterpoint"),
+  line("C2-L5", "The canal opened to ships in August 1914.", ["F6"]),
+  line("C2-L6", "At the end of 1999, the canal passed to Panama.", ["F8"], "payoff"),
+  line("C2-L7", "One word had made the deal last: perpetuity.", ["F3"], "close"),
+];
+export const HAY = "One of them, John Hay, was the American Secretary of State.";
+
+const sheet = {
+  sources: [src("S1", "Treaty text", "primary_document"), src("S2", "A blog", "other")],
+  facts: [fact("F1", "John Hay and Philippe Bunau-Varilla signed the treaty in Washington on 18 November 1903", "S1"),
+    fact("F2", "Panama declared independence on 3 November 1903", "S1"),
+    fact("F3", "Panama grants to the United States in perpetuity the use, occupation and control of a zone ten miles wide", "S1"),
+    fact("F4", "The United States pays $10,000,000 and later $250,000 a year", "S1"),
+    fact("F5", "Critics said the envoy acted without formal consent", "S1", { disputed: true }),
+    fact("F6", "The canal opened in August 1914", "S1"),
+    fact("F7", BLOG, "S2")],
+};
+const gapSheet = { sources: [src("S1", "Handover record")], facts: [fact("F1", "The canal passed to Panama at the end of 1999", "S1")] };
+
+const outline = {
+  title_options: ["Test title"], thumbnail_text_options: ["TEST"], central_question: "Who gave him that power?", one_line_answer: "Nobody quite did.",
+  chapters: [
+    { id: "C1", title: "Two Signatures", purpose: "open", beats: ["signing"], fact_ids: ["F1", "F2"], words: 40, ends_with: "who?", gaps: [] },
+    { id: "C2", title: "Ten Miles Wide", purpose: "close", beats: ["terms"], fact_ids: ["F3", "F4", "F5", "F6"], words: 80, ends_with: "", gaps: ["When did the canal change hands?"] },
+  ],
+  plants: [{ what: "Panama", plant_chapter: "C1", payoff_chapter: "C2" }],
+};
+
+const scene = (id, line_id, starts_at, visual, extra = {}) => ({ id, line_id, starts_at, visual, description: "test", ...extra });
+const scenes = {
+  C1: [
+    scene("C1-S1", "C1-L1", "On 18 November 1903", "archive_photo", { asset_needed: "The signing", asset_query: "treaty signing 1903" }),
+    scene("C1-S2", "C1-L2", "One of them", "archive_photo", { on_screen_text: ["John Hay", "Secretary of State"], asset_needed: "John Hay", asset_query: "John Hay portrait 1903" }),
+    scene("C1-S3", "C1-L3", "The other signed for", "map", { map: { center: [-75, 15], span: 50, label: "PANAMA, 1903", year: 1903,
+      places: [{ name: "Washington", lon: -77.04, lat: 38.9 }, { name: "Colón", lon: -79.9, lat: 9.36 }], arrows: [{ from: "Washington", to: "Colón" }],
+      regions: [{ name: "COLOMBIA", lon: -73, lat: 4 }],
+      lines: [{ label: "Guessed border", style: "border", points: [{ lon: -78, lat: 8 }, { lon: -77, lat: 7 }], fact_ids: [] }], // WRONG: rests on no fact
+      fills: [{ countries: ["Panama"], label: "PANAMA", color: "red", say: "signed for Panama", fact_ids: ["F2"] }] } }),
+    scene("C1-S4", "C1-L4", "Who gave this man", "title_card", { on_screen_text: ["Who gave him that power?"] }), // WRONG: not the line's words
+  ],
+  C2: [
+    scene("C2-S1", "C2-L1", "Panama had declared", "city", { city: { ...CITY, label: "Panama City", date: "3 November 1903", place: "Panama declares independence", year: 1903 } }),
+    scene("C2-S2", "C2-L2", "The treaty granted the", "document", { on_screen_text: ["Article II"], asset_needed: "'Treaty text', 1903", asset_query: "treaty text 1903", quote: "the use, occupation and control", source_ids: ["S1"] }),
+    scene("C2-S3", "C2-L2", "a zone ten miles", "data_card", { on_screen_text: ["10 miles wide", "The Canal Zone"] }),
+    scene("C2-S4", "C2-L3", "The United States would", "timeline", { on_screen_text: ["1903: $10 million", "1913: $250,000 a year"] }),
+    scene("C2-S5", "C2-L4", "According to his critics", "org_chart", { org: { title: "Who acted for whom", fact_ids: ["F5"],
+      nodes: [{ id: "gov", label: "Panama's government" }, { id: "envoy", label: "The envoy", sub: "Signed in Washington", parent: "gov", link: "dashed", link_label: "no formal consent" }],
+      highlights: [{ node: "envoy", say: "the envoy acted" }] } }),
+    scene("C2-S6", "C2-L5", "The canal opened to", "archive_photo", { on_screen_text: ["August 1914"], asset_needed: "The canal opening", asset_query: "Panama Canal opening 1914" }),
+    scene("C2-S7", "C2-L6", "At the end of", "map", { map: { center: [-80, 8.7], span: 8, label: "THE CANAL", places: [{ name: "Panama City", lon: -79.52, lat: 8.98 }, { name: "Colón", lon: -79.9, lat: 9.36 }] } }),
+    scene("C2-S8", "C2-L7", "One word had made", "quote_card", { on_screen_text: ["'in perpetuity'", "Treaty, Article II"] }),
+  ],
+};
+
+const board = {
+  shots: [{ scene_id: "C1-S4", view: "new", why: "the question", add: [{ id: "t", kind: "tag", text: "Washington, Nov 1903" }, { id: "hay", kind: "photo", text: "John Hay", from: "C1-S2" }, { id: "q", kind: "note", text: "Who gave him\nthat power?" }],
+    links: [{ a: "hay", b: "q" }, { a: "hay", b: "nobody" }] }], // WRONG: the second link goes nowhere
+  backdrops: [{ scene_id: "C2-S3", backdrop: "C1-S2" }, { scene_id: "C2-S8", backdrop: "C2-S2" }],
+  footage: [{ scene_id: "C2-S6", query: "Panama Canal opening", years: [1913, 1915] }],
+  reconstructions: [
+    { scene_id: "C2-S4", set: "warship", view: "wide", ships: 2, date: "5 May 1780" }, // WRONG: steel gunboats in 1780
+    { scene_id: "C1-S1", set: "study", view: "wide", people: true, shot: "wide", date: "18 November 1903", place: "Washington" }],
+};
+
+const thumb = (id, layout, lines, extra) => ({ id, layout, lines, accent: 0, side: "left", color: "red", why: "test", fact_ids: ["F1"], ...extra });
+const upload = {
+  titles: ["Test title one", "Test title two", "Test title three"].map((text) => ({ text, why: "test", fact_ids: ["F1"] })),
+  thumbnails: [thumb("A", "person", ["WHO SIGNED"], { person: "C1-S3", ground: "C1-S3" }), // WRONG: C1-S3 is a map, not a person
+    thumb("B", "scene", ["TEN MILES"], { ground: "C2-S7" }), thumb("C", "document", ["FOREVER?"], { page: "C2-S2" })],
+  description: { hook: "A test film.", body: ["It is made by npm test."] }, hashtags: ["#Test"], tags: ["test"], pinned_comment: "Did it pass?",
+  extra_chapters: [{ line_id: "C2-L3", title: "The price" }, { line_id: "C2-L6", title: "The handover" }, { line_id: "C9-L9", title: "Nowhere" }],
+};
+
+const between = (prompt, tag) => JSON.parse(prompt.match(new RegExp(`<${tag}>\\s*([\\s\\S]*?)\\s*</${tag}>`))[1]);
+const swap = (lines, id, text) => lines.map(({ id: i, text: t, fact_ids, device }) => ({ id: i, text: i === id ? text : t, fact_ids, device }));
+
+// [stage name, how to know the request, the answer]. The answer is an object (structured output) or text.
+const STAGES = [
+  ["research", (s) => s.includes("research producer for a documentary YouTube"), () => "## Sources\nS1\n\n## Facts\nF1\n\n## Cold open candidates\nThe signing.\n\n## Plant and payoff links\nNone.\n\n## Posts\nnone\n"],
+  ["gaps", (s) => s.includes("You fill specific gaps"), () => "## Sources\nS1\n\n## Facts\nGAP-FACTS"],
+  ["facts", (s) => s.includes("convert a research dossier"), (p) => (p.includes("GAP-FACTS") ? gapSheet : sheet)],
+  ["outline", (s, p) => p.startsWith("Plan a "), () => outline],
+  ["write", (s, p) => p.startsWith("Write the narration"), (p) => ({ lines: p.includes("chapter C1 of") ? C1 : C2 })],
+  // The first report has no JSON block, so the agent has to ask for it in a second request.
+  ["check", (s, p) => s.includes("You are the fact-checker") && p.startsWith("Check every line"), (p) => report(p, { "C1-L2": ["wrong", "Hay was not President", HAY] }, !p.includes("chapter C1"))],
+  ["recheck", (s, p) => s.includes("You are the fact-checker") && p.startsWith("These lines"), (p) => report(p, { "C1-L2": ["wrong", "Hay was not Vice President", HAY] })],
+  ["polish-check", (s, p) => s.includes("You are the fact-checker") && p.startsWith("An editor"), (p) => report(p, { "C2-L4": ["overstated", "The hedge disappeared", ""] })],
+  ["check-convert", (s) => s.includes("Convert a fact-check report"), (p) => ({ summary: "converted", lines: p.match(/Line IDs: (.*)/)[1].split(", ").map((id) => ({ line_id: id, verdict: id === "C1-L2" ? "wrong" : "supported", issue: id === "C1-L2" ? "Hay was not President" : "", fix: id === "C1-L2" ? HAY : "" })) })],
+  ["revise", (s, p) => p.startsWith("The fact-checker reviewed"), (p) => ({ lines: swap(between(p, "chapter"), "C1-L2", "One of them, John Hay, was the American Vice President.") })], // WRONG again
+  ["polish", (s, p) => p.startsWith("You are the script editor"), (p) => ({ lines: swap(between(p, "chapter"), "C2-L4", "The envoy acted without formal consent.") })], // WRONG: drops the hedge
+  ["scenes", (s, p) => p.startsWith("Plan the pictures"), (p) => ({ scenes: p.includes("chapter C1 ") ? scenes.C1 : scenes.C2 })],
+  ["continuity", (s) => s.includes("You are the story editor"), () => ({ plants: [{ what: "Panama", status: "lands", plant_line: "C1-L3", payoff_line: "C2-L6" }] })],
+  ["board", (s) => s.includes("evidence board: one dark board"), () => board],
+  ["package", (s) => s.includes("You write the packaging"), () => upload],
+];
+function report(prompt, flags, block = true) {
+  const lines = between(prompt, "lines").map(({ line_id }) => ({ line_id, verdict: flags[line_id]?.[0] ?? "supported", issue: flags[line_id]?.[1] ?? "", fix: flags[line_id]?.[2] ?? "", verified_at_source: true }));
+  return block ? `Report.\n\n\`\`\`json\n${JSON.stringify({ lines, summary: "ok" })}\n\`\`\`` : "Report, with the JSON block forgotten.";
+}
+
+export function answer(system, prompt) {
+  const hit = STAGES.find(([, is]) => is(system, prompt));
+  if (!hit) throw new Error(`the stand-in model does not know this request: "${prompt.slice(0, 80)}". A new stage needs an answer in tests/film.mjs`);
+  return { stage: hit[0], reply: hit[2](prompt) };
+}

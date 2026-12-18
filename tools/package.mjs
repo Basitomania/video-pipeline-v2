@@ -65,12 +65,18 @@ function design(t) {
   }
   return th;
 }
-const sh = promisify(execFile), todo = pack.thumbnails.filter((t) => !only || t.id === only);
+const sh = promisify(execFile);
+// Three of these run at once, and now and then one waits for its browser forever: a minute is plenty, then once more.
+async function draw(args) {
+  const go = () => sh("node", [path.join(ROOT, "remotion/node_modules/@remotion/cli/remotion-cli.js"), ...args], { cwd: path.join(ROOT, "remotion"), maxBuffer: 1 << 26, timeout: 60000, killSignal: "SIGKILL" });
+  try { await go(); } catch (e) { if (!e.killed) throw e; console.warn("  a thumbnail got stuck; trying it once more"); await go(); }
+}
+const todo = pack.thumbnails.filter((t) => !only || t.id === only);
 console.log(`Thumbnails: ${todo.map((t) => t.id).join(", ")}`);
 await Promise.all(todo.map(async (t) => {
   const t0 = Date.now(), file = path.join(out, `thumbnail-${t.id}.jpg`), props = path.join(work, `${t.id}.json`);
   fs.writeFileSync(props, JSON.stringify({ project: slug, thumb: design(t) }));
-  await sh("npx", ["remotion", "still", "src/thumbnail.tsx", "Thumbnail", file, `--props=${props}`, "--image-format=jpeg", "--jpeg-quality=92", "--log=error"], { cwd: path.join(ROOT, "remotion"), maxBuffer: 1 << 26 });
+  await draw(["still", "src/thumbnail.tsx", "Thumbnail", file, `--props=${props}`, "--image-format=jpeg", "--jpeg-quality=92", "--log=error"]);
   log.step(`thumbnail-${t.id}`, { ms: Date.now() - t0, out: undefined, data: { layout: t.layout, file: path.relative(ROOT, file) } });
 }));
 fs.rmSync(work, { recursive: true, force: true });
