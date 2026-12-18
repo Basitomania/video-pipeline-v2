@@ -41,7 +41,7 @@ try {
   if (project && target && now) {
     const rel = path.relative(ROOT, project), topic = fs.existsSync(path.join(project, "run.json")) ? J(path.join(project, "run.json")) : {};
     const cmd = (from) => `node tools/script-agent/run.mjs --topic ${JSON.stringify(topic.topic ?? "...")} --minutes ${topic.minutes ?? 35} --out ${rel} --from ${from}`;
-    console.log(`\nTo re-plan the pictures towards it (paid; scenes.json is replaced, with a copy kept):\n  all pictures:               ${cmd("scenes")}\n  only 3D, board and film:    ${cmd("board")}`);
+    console.log(`\nTo re-plan the pictures towards it (paid; your own changes go back on top):\n  all pictures:               ${cmd("scenes")}\n  only 3D, board and film:    ${cmd("board")}`);
     if (target.shares["3d"] - now.shares["3d"] > 5) console.log(`\n${coverLine(cover(target.shares["3d"], now.seconds), now.seconds / 60)}\nA set is used only where it fits the moment, so the story decides how much of that it can take.`);
   }
 } catch (e) { console.error(e.message); process.exit(1); }

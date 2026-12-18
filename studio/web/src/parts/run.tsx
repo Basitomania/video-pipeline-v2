@@ -36,10 +36,10 @@ export function RunProvider({ children }: { children: ReactNode }) {
     <Ctx.Provider value={run}>{children}
       <Dialog open={!!ask} onOpenChange={(o) => !o && !sending && setAsk(null)}>
         <DialogContent className="sm:max-w-[520px]">
-          <DialogHeader><DialogTitle>{paid ? `Spend ${cost} with ${q!.pays}?` : q?.mb ? `Download ${size(q.mb)}?` : "Go ahead?"}</DialogTitle><DialogDescription>{ask?.title ? `${ask.title}. ` : ""}{q?.detail}</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>{q?.heading ?? (paid ? `Spend ${cost} with ${q!.pays}?` : q?.mb ? `Download ${size(q.mb)}?` : "Go ahead?")}</DialogTitle><DialogDescription>{ask?.title ? `${ask.title}. ` : ""}{q?.detail}</DialogDescription></DialogHeader>
           {!!q?.items?.length && <ul className="max-h-[40vh] divide-y overflow-auto rounded-md border bg-well text-[13px]">{q.items.map((i, k) => <li key={k} className="flex items-baseline gap-3 px-3 py-2"><span className="min-w-0 flex-1 break-words">{i.scene && <b className="mr-2 font-medium">{i.scene}</b>}{i.title}{(i.from || i.licence) && <span className="block text-muted-foreground">{[i.from, i.licence].filter(Boolean).join(" · ")}</span>}</span>{i.mb != null && <span className="text-muted-foreground">{size(i.mb)}</span>}</li>)}</ul>}
           <DialogFooter><Button variant="ghost" disabled={sending} onClick={() => setAsk(null)}>Not now</Button>
-            <Button disabled={sending} onClick={async () => { setSending(true); try { await start(ask!, q!.token); setAsk(null); } catch (e) { toast.error((e as Error).message); setAsk(null); } finally { setSending(false); } }}>{sending && <LoaderCircle className="animate-spin" />}{paid ? `Spend ${q!.about ? "up to " : ""}${money(q!.usd!)}` : q?.mb ? `Download ${q.items ? many(q.items.length, "file") : ""}` : "Go ahead"}</Button></DialogFooter>
+            <Button disabled={sending} onClick={async () => { setSending(true); try { await start(ask!, q!.token); setAsk(null); } catch (e) { toast.error((e as Error).message); setAsk(null); } finally { setSending(false); } }}>{sending && <LoaderCircle className="animate-spin" />}{q?.yes ?? (paid ? `Spend ${q!.about ? "up to " : ""}${money(q!.usd!)}` : q?.mb ? `Download ${q.items ? many(q.items.length, "file") : ""}` : "Go ahead")}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
     </Ctx.Provider>

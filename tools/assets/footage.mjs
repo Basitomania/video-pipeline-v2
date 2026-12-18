@@ -17,6 +17,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { startRun } from "../lib/runlog.mjs";
+import { MAX_FILM_MB as MAX_MB, filmWaiting, requireDownloads } from "../lib/approvals.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const UA = "video-pipeline-footage-search/1.0 (archive research for documentary editing)";
@@ -31,7 +32,6 @@ const J = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
 const save = (f, d) => fs.writeFileSync(f, typeof d === "string" ? d : JSON.stringify(d, null, 1));
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const CLIP_SECONDS = 20; // longer than any scene, so the shot never runs out
-const MAX_MB = 400;      // larger source files are listed but not downloaded
 
 async function get(url, { json = true, timeout = 30000 } = {}) {
   for (let attempt = 1; attempt <= 3; attempt++) {
@@ -141,12 +141,13 @@ if (!args.includes("--download")) {
     if (!found.length) console.log("  (nothing usable found)");
   }
   save(path.join(dir, "footage.json"), store);
-  console.log(`\nWrote assets/footage.json. Nothing downloaded: approve the picks (sizes above), then run with --download.`);
+  console.log(`\nWrote assets/footage.json. Nothing downloaded. If the picks are right: node tools/approve.mjs film --project ${opt("--project")}, then run with --download.`);
   process.exit(0);
 }
 
 // ---------------------------------------------------------------- download and cut
 const only = opt("--only");
+requireDownloads(project, filmWaiting(project, only), "film");
 fs.mkdirSync(outDir, { recursive: true });
 const assets = fs.existsSync(path.join(dir, "assets.json")) ? J(path.join(dir, "assets.json")) : {};
 const ff = (a) => execFileSync("ffmpeg", ["-v", "error", "-y", ...a], { stdio: ["ignore", "pipe", "pipe"] });

@@ -163,6 +163,7 @@ export const ChapterScenes = z.object({
         .describe("Boxes that light up red as the narrator names them; else empty"),
       fact_ids: z.array(z.string()).describe("The facts every box and link rests on"),
     }).nullable().describe("Required for visual 'org_chart', else null"),
+    fact_ids: z.array(z.string()).describe("The facts behind every number, date, name, label and border this scene shows; empty only if it shows none"),
     source_ids: z.array(z.string()),
   })),
 });
@@ -192,6 +193,17 @@ export const Continuity = z.object({
   other_issues: z.array(z.string()).describe("Repeated points across chapters, dangling references, contradictions between chapters; empty if none"),
 });
 
+// The check of what is written on screen (tools/script-agent/onscreen.mjs).
+export const ScreenCheck = z.object({
+  items: z.array(z.object({
+    item: z.string().describe("The item's id, e.g. 'C1-S3#2'"),
+    verdict: z.enum(["supported", "overstated", "unsupported", "wrong", "no_claim"]),
+    fact_ids: z.array(z.string()).describe("The facts that carry it; empty only for no_claim or when none does"),
+    issue: z.string().describe("What is wrong, or empty"),
+    fix: z.string().describe("The item as the facts allow it, no longer than it is now; empty if it is right or must simply go"),
+  })).describe("Every item, in order"),
+});
+
 // The evidence board, planned once over the whole video: a few text-card scenes become board shots
 // that pin up the story's people, terms and turning points (laid out by tools/assemble/board.mjs).
 // The other text cards get a backdrop: a photo or page from another scene, shown darkened behind the card.
@@ -209,6 +221,7 @@ export const BoardPlan = z.object({
     links: z.array(z.object({ a: z.string(), b: z.string() })).describe("Red strings between two items (this shot's or earlier shots') whose connection the narration states"),
     view: z.enum(["new", "all"]).describe("'new': the camera stays on this shot's items; 'all': it pulls back to the whole board (only for a recap)"),
     why: z.string().describe("One sentence: why this moment belongs on the board"),
+    fact_ids: z.array(z.string()).describe("The facts every word on the new items rests on"),
   })),
   backdrops: z.array(z.object({
     scene_id: z.string().describe("A text-card scene not used for the board"),
@@ -235,6 +248,7 @@ export const BoardPlan = z.object({
     place: z.string().describe("Second line of the stamp, e.g. 'Washington · John Hay's house'; only what the narration says"),
     figure: z.string().describe("A large number laid over the scene when a number is the point (e.g. '$25 million'); else empty"),
     lines: z.array(z.string()).describe("Up to 3 short lines under the figure, repeating the narration; else empty"),
+    fact_ids: z.array(z.string()).describe("The facts the stamp, figure and lines rest on; empty only if there are none"),
   })).describe("Moments to stage as illustrative 3D reconstructions, only where one of the sets fits"),
 });
 

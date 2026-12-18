@@ -19,6 +19,7 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { ocrPage, locate } from "./locate.mjs";
 import { startRun } from "../lib/runlog.mjs";
+import { postKey, postScenes, requireDownloads } from "../lib/approvals.mjs";
 import { platformOf, lookup, inPicture } from "../lib/posts.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -59,13 +60,7 @@ async function capture(browser, url, out) {
 }
 
 // ---------------------------------------------------------------- scenes
-const scenes = J(path.join(project, "scenes.json")).scenes;
-const factsFile = path.join(project, "facts.json");
-const sources = fs.existsSync(factsFile) ? Object.fromEntries(J(factsFile).sources.map((s) => [s.id, s])) : {};
-const targets = scenes.map((s) => {
-  const fromSource = ["quote_card", "document"].includes(s.visual) ? (s.source_ids ?? []).map((id) => sources[id]?.url).find((u) => platformOf(u) && !platformOf(u).refuse) : null;
-  return { s, url: s.post_url ?? fromSource ?? null };
-}).filter((x) => x.url && (!only || x.s.id === only));
+const targets = postScenes(project, only);
 if (!targets.length) { console.log('No post scenes (a "post_url", or a quote/document scene citing a post).'); process.exit(0); }
 
 const assets = fs.existsSync(path.join(dir, "assets.json")) ? J(path.join(dir, "assets.json")) : {};
@@ -78,9 +73,10 @@ if (!args.includes("--capture")) {
     try { const p = await lookup(url); console.log(`  ${p.author} on ${p.platform}${p.date ? `, ${p.date}` : ""}: ${inPicture(p.text) ? "a picture (its words are read when it is captured)" : `"${p.text.slice(0, 280)}${p.text.length > 280 ? "…" : ""}"`}${s.post_quote ? `\n  highlight: "${s.post_quote}", as the narrator says ${s.post_say || s.quote ? `"${s.post_say || s.quote}"` : "the line on screen"}` : ""}`); }
     catch (e) { console.warn(`${s.id}: ${e.message}`); }
   }
-  console.log(`\n${targets.length} post(s). Nothing captured. If they are right: node tools/assets/social.mjs --project ${path.relative(root, project)} --capture`);
+  console.log(`\n${targets.length} post(s). Nothing captured. If they are right: node tools/approve.mjs posts --project ${path.relative(root, project)}\nthen: node tools/assets/social.mjs --project ${path.relative(root, project)} --capture`);
   process.exit(0);
 }
+requireDownloads(project, targets.filter(({ s, url }) => assets[s.id]?.post !== url).map(({ s, url }) => ({ key: postKey(s.id, url), scene: s.id, title: url })), "posts");
 const browser = await chromium.launch({ executablePath: chromePath() });
 const credits = [];
 for (const { s, url } of targets) {

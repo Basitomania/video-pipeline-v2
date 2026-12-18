@@ -17,6 +17,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { ocrPage, locate } from "./locate.mjs";
 import { startRun } from "../lib/runlog.mjs";
+import { pictureKey, pictureName, picturesWaiting, requireDownloads } from "../lib/approvals.mjs";
 import { checkAssets } from "../lib/checks.mjs";
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) => {
@@ -383,7 +384,7 @@ img{width:220px;height:200px;object-fit:contain;background:#000}figcaption{font-
   const picked = Object.entries(plan).filter(([id, p]) => p.pick !== null && candidates[id]?.found[p.pick]);
   const bytes = picked.reduce((n, [id, p]) => n + (candidates[id].found[p.pick].bytes ?? 600000), 0);
   console.log(`\n${picked.length} of ${Object.keys(candidates).length} scenes have a pick, about ${(bytes / 1048576).toFixed(0)} MB to download.`);
-  console.log(`Review: ${path.join(dir, "review.html")}\nAfter approval: node tools/assets/search.mjs --project ${args.project} --download`);
+  console.log(`Review: ${path.join(dir, "review.html")}\nThen: node tools/approve.mjs pictures --project ${args.project}\nand:  node tools/assets/search.mjs --project ${args.project} --download`);
   process.exit(0);
 }
 
@@ -402,13 +403,14 @@ const candidates = J(path.join(dir, "candidates.json"));
 const plan = J(path.join(dir, "plan.json"));
 const sceneQuote = Object.fromEntries(scenes.map((x) => [x.id, (x.quote ?? "").replace(/^["“'‘]|["”'’]$/g, "")]));
 const assets = fs.existsSync(path.join(dir, "assets.json")) ? J(path.join(dir, "assets.json")) : {};
-const credits = [];
+const credits = [], waiting = picturesWaiting(project), wantedNow = new Set(waiting.map((w) => w.key));
+requireDownloads(project, waiting, "pictures");
 for (const [id, p] of Object.entries(plan)) {
-  const f = p.pick === null ? null : candidates[id]?.found[p.pick];
+  const f = p.pick == null ? null : candidates[id]?.found[p.pick];
   if (!f) continue;
-  const ext = f.kind === "page" ? "jpg" : (f.url.split("?")[0].split(".").pop().toLowerCase().replace("jpeg", "jpg"));
-  const name = `${id}.${ext}`;
+  const name = pictureName(id, f);
   if (!fs.existsSync(path.join(dir, name))) {
+    if (!wantedNow.has(pictureKey(id, f))) continue; // the scene is gone, or shows a picture you gave it
     const buf = await get(f.url, { json: false, timeout: 120000 });
     if (!buf) { console.warn(`  ${id}: download failed`); continue; }
     fs.writeFileSync(path.join(dir, name), buf);

@@ -4,7 +4,7 @@
 // it needs is already here; otherwise plan.mjs falls back to the flat map.
 //
 //   node tools/maps/terrain.mjs --project projects/<p>            list the tiles each map shot needs, and what's missing
-//   node tools/maps/terrain.mjs --project projects/<p> --fetch    download the missing ones (ask the user first: downloads need OK per batch)
+//   node tools/maps/terrain.mjs --project projects/<p> --fetch    download the missing ones, once approved (node tools/approve.mjs maps --project projects/<p>)
 //
 // Credit on screen: "Elevation: Mapzen / AWS Terrain Tiles (SRTM, GMTED, ETOPO1)".
 import fs from "node:fs";
@@ -54,6 +54,16 @@ async function fetchTile(t) {
   return false;
 }
 
+// The elevation tiles a film's maps need and this Mac does not have.
+export async function missingTiles(scenes) {
+  const { fitSpan } = await import("../assemble/plan.mjs"), out = new Map();
+  for (const sc of scenes) {
+    if (sc.visual !== "map" || !sc.map || fitSpan(sc.map) > MAX_TERRAIN_SPAN) continue;
+    for (const q of terrainTiles(sc.map.center, fitSpan(sc.map)).tiles) if (!q.exists) out.set(q.file, q);
+  }
+  return [...out.values()];
+}
+
 // In a function, not awaited here: plan.mjs imports this file, so waiting for it at the top level would never end.
 async function main() {
   const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) => {
@@ -75,10 +85,12 @@ async function main() {
   }
   console.log(`${missing.size} tiles missing (~${(missing.size * 0.12).toFixed(1)} MB)`);
   if (args.fetch && missing.size) {
+    const { requireDownloads, tileKey } = await import("../lib/approvals.mjs");
+    try { requireDownloads(path.resolve(args.project), [...missing.values()].map((t) => ({ key: tileKey(t), title: `elevation tile ${t.z}/${t.x}/${t.y}` })), "maps"); } catch (e) { console.error(e.message); process.exit(3); }
     let ok = 0;
     const list = [...missing.values()];
     for (let i = 0; i < list.length; i += 6) ok += (await Promise.all(list.slice(i, i + 6).map(fetchTile))).filter(Boolean).length;
     console.log(`fetched ${ok}/${list.length}`);
-  } else if (missing.size) console.log("Run again with --fetch to download them.");
+  } else if (missing.size) console.log(`If that is fine: node tools/approve.mjs maps --project ${args.project}, then run again with --fetch.`);
 }
 if (import.meta.url === `file://${process.argv[1]}`) main().catch((e) => { console.error(e); process.exit(1); });

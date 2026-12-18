@@ -63,7 +63,7 @@ const scenes = {
   C2: [
     scene("C2-S1", "C2-L1", "Panama had declared", "city", { city: { ...CITY, label: "Panama City", date: "3 November 1903", place: "Panama declares independence", year: 1903 } }),
     scene("C2-S2", "C2-L2", "The treaty granted the", "document", { on_screen_text: ["Article II"], asset_needed: "'Treaty text', 1903", asset_query: "treaty text 1903", quote: "the use, occupation and control", source_ids: ["S1"] }),
-    scene("C2-S3", "C2-L2", "a zone ten miles", "data_card", { on_screen_text: ["10 miles wide", "The Canal Zone"] }),
+    scene("C2-S3", "C2-L2", "a zone ten miles", "data_card", { on_screen_text: ["20 miles wide", "The Canal Zone"] }), // WRONG: the on-screen check corrects it to 10
     scene("C2-S4", "C2-L3", "The United States would", "timeline", { on_screen_text: ["1903: $10 million", "1913: $250,000 a year"] }),
     scene("C2-S5", "C2-L4", "According to his critics", "org_chart", { org: { title: "Who acted for whom", fact_ids: ["F5"],
       nodes: [{ id: "gov", label: "Panama's government" }, { id: "envoy", label: "The envoy", sub: "Signed in Washington", parent: "gov", link: "dashed", link_label: "no formal consent" }],
@@ -93,6 +93,11 @@ const upload = {
   extra_chapters: [{ line_id: "C2-L3", title: "The price" }, { line_id: "C2-L6", title: "The handover" }, { line_id: "C9-L9", title: "Nowhere" }],
 };
 
+// The same chapter planned again ($SELFTEST_REPLAN): a new picture first, so every number moves up, and one that starts on
+// other words.
+const replanned = () => [scene("C2-S1", "C2-L1", "Panama had declared", "title_card", { on_screen_text: ["Panama"] }), { ...scenes.C2[0], starts_at: "independence on 3 November" }, ...scenes.C2.slice(1)]
+  .map((s, i) => ({ ...s, id: `C2-S${i + 1}`, ...(s.org ? { starts_at: "acted without formal consent" } : {}) }));
+
 const between = (prompt, tag) => JSON.parse(prompt.match(new RegExp(`<${tag}>\\s*([\\s\\S]*?)\\s*</${tag}>`))[1]);
 const swap = (lines, id, text) => lines.map(({ id: i, text: t, fact_ids, device }) => ({ id: i, text: i === id ? text : t, fact_ids, device }));
 
@@ -110,9 +115,11 @@ const STAGES = [
   ["check-convert", (s) => s.includes("Convert a fact-check report"), (p) => ({ summary: "converted", lines: p.match(/Line IDs: (.*)/)[1].split(", ").map((id) => ({ line_id: id, verdict: id === "C1-L2" ? "wrong" : "supported", issue: id === "C1-L2" ? "Hay was not President" : "", fix: id === "C1-L2" ? HAY : "" })) })],
   ["revise", (s, p) => p.startsWith("The fact-checker reviewed"), (p) => ({ lines: swap(between(p, "chapter"), "C1-L2", "One of them, John Hay, was the American Vice President.") })], // WRONG again
   ["polish", (s, p) => p.startsWith("You are the script editor"), (p) => ({ lines: swap(between(p, "chapter"), "C2-L4", "The envoy acted without formal consent.") })], // WRONG: drops the hedge
-  ["scenes", (s, p) => p.startsWith("Plan the pictures"), (p) => ({ scenes: p.includes("chapter C1 ") ? scenes.C1 : scenes.C2 })],
+  ["scenes", (s, p) => p.startsWith("Plan the pictures"), (p) => ({ scenes: p.includes("chapter C1 ") ? scenes.C1 : process.env.SELFTEST_REPLAN ? replanned() : scenes.C2 })],
   ["continuity", (s) => s.includes("You are the story editor"), () => ({ plants: [{ what: "Panama", status: "lands", plant_line: "C1-L3", payoff_line: "C2-L6" }] })],
   ["board", (s) => s.includes("evidence board: one dark board"), () => board],
+  ["onscreen", (s) => s.includes("only what is written and drawn on screen"), (p) => ({ items: between(p, "items").map(({ item, text, facts }) => text === "20 miles wide"
+    ? { item, verdict: "wrong", fact_ids: ["F3"], issue: "The treaty says ten miles", fix: "10 miles wide" } : { item, verdict: "supported", fact_ids: facts.length ? facts : ["F1", "F99"] }) })], // WRONG: there is no F99
   ["package", (s) => s.includes("You write the packaging"), () => upload],
 ];
 function report(prompt, flags, block = true) {

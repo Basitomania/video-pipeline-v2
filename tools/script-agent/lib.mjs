@@ -4,6 +4,7 @@ import { currentRun } from "../lib/runlog.mjs";
 
 export const MODEL = "claude-opus-5-5";
 import { costOf } from "./price.mjs";
+import { hold, spend } from "../lib/budget.mjs";
 export { costOf };
 
 const client = new Anthropic(); // ANTHROPIC_API_KEY, or an `ant auth login` profile
@@ -17,13 +18,20 @@ export const WEB_FETCH = (max) => ({ type: "web_fetch_20260209", name: "web_fetc
 /**
  * One stage = one streamed request. Server tools (web search/fetch) may pause a
  * long turn with `pause_turn`; resend the turn so far and the server resumes.
+ * `expect` is what it should cost, for the spending limit (tools/lib/budget.mjs); 0 for one that only tidies up work
+ * already paid for.
  */
-export async function call({ stage, system, prompt, tools, effort = "high", schema, maxContinuations = 6 }) {
+export async function call({ stage, expect, ...request }) {
+  const release = hold(stage, expect);
+  try { return await send({ stage, ...request }); } finally { release(); }
+}
+async function send({ stage, system, prompt, tools, effort = "high", schema, maxContinuations = 6 }) {
   const user = { role: "user", content: prompt };
   const content = [];
   let final;
   const t0 = Date.now();
   for (let i = 0; i <= maxContinuations; i++) {
+    if (i) hold(stage, 0)(); // a paused turn goes on only while there is money left
     const messages = content.length ? [user, { role: "assistant", content: [...content] }] : [user];
     const stream = client.beta.messages.stream({
       model: MODEL,
@@ -79,6 +87,7 @@ function record(stage, u) {
     fetches: u.server_tool_use?.web_fetch_requests ?? 0,
   };
   ledger.push(row);
+  spend(costOf(row));
   currentRun()?.cost(costOf(row), { step: stage, source: "claude" });
 }
 

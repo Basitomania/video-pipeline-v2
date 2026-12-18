@@ -5,6 +5,8 @@
 //   node tools/shorts.mjs --project projects/<p> --list               check the scripts, show lengths and the voice cost
 //   node tools/shorts.mjs --project projects/<p> --mock --draft       watch them with the free test voice, half size
 //   node tools/shorts.mjs --project projects/<p> --voice              record the real voice (paid: see --list), then render
+//   node tools/approve.mjs shorts --project projects/<p>              your yes to their words and pictures: the real voice and
+//                                                                     the full-size video need it, and an edit cancels it
 //   node tools/shorts.mjs --project projects/<p> [--only S1,S2]       render again after an edit (free)
 //
 // The words and scenes are in projects/<p>/shorts.json (see tools/lib/shorts.mjs), from the script agent or by hand.

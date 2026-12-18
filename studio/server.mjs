@@ -61,6 +61,8 @@ const summary = (slug) => {
 const quotes = new Map(), same = (x) => crypto.createHash("sha256").update(JSON.stringify(x)).digest("hex");
 async function quote(slug, action, params) {
   if (!ACTIONS[action]?.quote) return null;
+  // Approving a cut means the cut with your last edit in it: wait until the preview has caught up.
+  for (let i = 0; action === "render" && i < 120 && jobs.list().some((j) => j.project === slug && j.action === "plan" && ["queued", "running"].includes(j.state)); i++) await pause(250);
   const q = await ACTIONS[action].quote(slug, params); if (!q) return null; // nothing left to pay for
   if (q.usd !== undefined && !Number.isFinite(q.usd)) throw new Refused("The cost could not be worked out, so this was not offered");
   return q;
@@ -74,6 +76,7 @@ async function start({ project, action, params = {}, token }) {
     if (!t || t.until < Date.now() || t.sum !== same([project, action, params, q])) throw Object.assign(new Refused(t ? "This changed since you approved it. Have another look." : "This needs your approval first"), { status: 409 });
   }
   if (action === "script") fs.mkdirSync(projectDir(project), { recursive: true });
+  if (q) await ACTIONS[action].approve?.(project, params, q); // written down in the project, where the tool looks for it
   return jobs.add(project, action, params, q && { usd: q.usd ?? null, mb: q.mb ?? null, about: !!q.about, at: new Date().toISOString() });
 }
 
@@ -182,7 +185,7 @@ const server = http.createServer(async (req, res) => {
     if (name.startsWith("/assets/")) return sendFile(req, res, dist, name.slice(1), "public, max-age=31536000, immutable");
     return sendFile(req, res, dist, name === "/player.html" ? "player.html" : "index.html");
   } catch (e) {
-    if (e instanceof Refused || e instanceof EditError) return say(e.status ?? 400, { error: e.message });
+    if (e instanceof Refused || e instanceof EditError || e?.name === "NotApproved") return say(e.status ?? 400, { error: e.message });
     console.error(e); say(500, { error: e.message ?? "Something went wrong" });
   }
 });

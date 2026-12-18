@@ -24,6 +24,7 @@ import { readEvents } from "./lib/runlog.mjs";
 import { checkScript, checkAssets, checkVoice, checkPlan, checkRender, ROOT } from "./lib/checks.mjs";
 import { costOf } from "./script-agent/price.mjs";
 import { segmentsOf } from "./assemble/segments.mjs";
+import { state as approvalState } from "./lib/approvals.mjs";
 import { KINDS, loadMix, fromTimeline, fromScenes } from "./lib/mix.mjs";
 
 const argv = process.argv.slice(2), opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; };
@@ -50,7 +51,8 @@ for (const e of events) {
   if (e.type === "end") Object.assign(r, { end: e, status: e.status, ms: e.ms });
 }
 for (const r of runs.values()) if (!r.end) r.status = "running or killed";
-const runList = [...runs.values()].sort((a, b) => a.t.localeCompare(b.t));
+// A step that was refused for want of a yes did nothing, so it says nothing about the film.
+const runList = [...runs.values()].filter((r) => r.status !== "refused").sort((a, b) => a.t.localeCompare(b.t));
 const latest = (pred) => runList.filter(pred).at(-1);
 
 // ---------------------------------------------------------------- files
@@ -191,6 +193,8 @@ const sceneRows = scenes.map((s) => {
 // ---------------------------------------------------------------- what needs you
 const todo = [];
 for (const [stage, list] of Object.entries(checks)) for (const c of list) if (c.level === "fail") todo.push({ level: "fail", text: `${stage}: ${c.step ? c.step + " " : ""}${c.name}: ${c.detail}` });
+for (const c of checks.script) if (c.level === "warn" && ["What is on screen was fact-checked", "Your changes fit the plan"].includes(c.name)) todo.push({ level: "warn", text: `${c.name === "Your changes fit the plan" ? "A change of yours did not fit the new plan: " : ""}${c.detail}` });
+for (const [what, name] of [["script", "The script"], ["cut", "The cut"]]) if (approvalState(project, what) === "changed") todo.push({ level: "info", text: `${name} changed since you approved it: node tools/approve.mjs ${what} --project projects/${slug}` });
 if (exists(P("assets", "plan.json"))) {
   const plan = J(P("assets", "plan.json")), cand = exists(P("assets", "candidates.json")) ? J(P("assets", "candidates.json")) : {};
   const waiting = Object.entries(plan).filter(([id, p]) => p.pick != null && cand[id]?.found?.[p.pick] && !(assets[id]?.images ?? []).length);

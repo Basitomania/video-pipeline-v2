@@ -2,7 +2,8 @@
 // Writes a film's Shorts (projects/<p>/shorts.json) with Claude, from the film's own checked facts and pictures.
 //
 //   node tools/script-agent/shorts.mjs --project projects/<p> --estimate     the expected cost, and stop
-//   node tools/script-agent/shorts.mjs --project projects/<p> [--count 3]    write them (paid)
+//   node tools/script-agent/shorts.mjs --project projects/<p> [--count 3]    write them (paid); --max-usd 1 stops
+//                                                                           before a request that would pass that
 //
 // Run it once the film is settled: it reads facts.json, lines.json and scenes.json as they are now, hand edits included.
 // Two calls: one writes the Shorts; a second, which never saw the reasoning, checks every line against the facts and
@@ -14,6 +15,7 @@ import { call, ledger, fmt } from "./lib.mjs";
 import { ShortsPlan, ShortsCheck } from "./schemas.mjs";
 import { LENGTH, checkShorts, secondsOf, wordsOf } from "../lib/shorts.mjs";
 import { startRun } from "../lib/runlog.mjs";
+import { parseLimit, setLimit } from "../lib/budget.mjs";
 
 const argv = process.argv.slice(2), opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; };
 if (!opt("--project")) { console.error("usage: shorts.mjs --project projects/<p> [--count 3] [--estimate]"); process.exit(1); }
@@ -30,12 +32,15 @@ const usable = scenes.filter((s) => ["document", "map", "scene3d", "org_chart", 
 const pictures = usable.map((s) => ({ id: s.id, kind: s.visual, shows: s.asset_needed || s.map?.label || s.scene3d?.set || s.description, words: s.on_screen_text ?? [], over: (line[s.line_id] ?? "").slice(0, 140) }));
 const sheet = facts.map((f) => ({ id: f.id, claim: f.claim, when: f.when, evidence: f.evidence, confidence: f.confidence, disputed: f.disputed, note: f.note }));
 
-if (argv.includes("--estimate")) {
+let maxUsd = null;
+if (argv.includes("--max-usd")) try { maxUsd = parseLimit(opt("--max-usd")); } catch (e) { console.error(e.message); process.exit(1); }
+{
   // Reading: the facts, script and pictures twice, at about 4 characters a token; writing: about 1,500 tokens a Short and a call, thinking included twice over.
   const read = (JSON.stringify(sheet).length * 2 + JSON.stringify(pictures).length + lines.reduce((n, l) => n + l.text.length, 0)) / 4, write = count * 1500 * 2 * 2;
   const { costOf } = await import("./price.mjs"), usd = costOf({ input: read, output: write, cacheWrite: 0, cacheRead: 0, searches: 0, fetches: 0 });
-  console.log(`${count} Shorts: about $${Math.max(0.1, usd * 0.7).toFixed(2)} to $${Math.max(0.2, usd * 1.6).toFixed(2)} (an estimate, not yet measured)`);
-  process.exit(0);
+  console.log(`${count} Shorts: about $${Math.max(0.1, usd * 0.7).toFixed(2)} to $${Math.max(0.2, usd * 1.6).toFixed(2)} (an estimate, not yet measured)${argv.includes("--estimate") ? "" : `. Spending limit: $${(maxUsd ?? Math.max(0.5, usd * 1.6)).toFixed(2)}`}`);
+  if (argv.includes("--estimate")) process.exit(0);
+  setLimit(maxUsd ?? Math.max(0.5, usd * 1.6));
 }
 
 const log = startRun(project, "script", { tool: "shorts-script" });

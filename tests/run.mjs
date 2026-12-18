@@ -43,8 +43,12 @@ function sh(cmd, args, opts = {}) {
     c.on("close", (code) => { clearTimeout(timer); running.delete(c); code === 0 ? done(out) : failed(new Error(`${path.basename(args[0] ?? cmd)} stopped with code ${code}:\n${out.trim().split("\n").slice(-12).join("\n")}`)); });
   });
 }
-const tool = (file, ...args) => sh("node", [path.join(root, "tools", file), ...(file.startsWith("script-agent") ? [] : ["--project", project]), ...args]);
-const requests = (service) => (fs.existsSync(P("requests.jsonl")) ? fs.readFileSync(P("requests.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []).filter((r) => !service || r.service === service);
+const tool = (file, ...args) => sh("node", [path.join(root, "tools", file), ...args, ...(file.startsWith("script-agent") ? [] : ["--project", project])]);
+// Runs something that must be refused, and says whether it was, for the right reason.
+const refused = (run, why) => run().then(() => "it ran", (e) => (why.test(e.message) ? true : e.message));
+const requests = (service, dir = project) => (fs.existsSync(path.join(dir, "requests.jsonl")) ? fs.readFileSync(path.join(dir, "requests.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []).filter((r) => !service || r.service === service);
+
+const approve = (what) => tool("approve.mjs", what, "--yes");
 
 // ---------------------------------------------------------------- results
 const failures = []; let passed = 0;
@@ -62,7 +66,7 @@ async function step(name, fn) {
 function cleanUp() {
   for (const c of running) stop(c);
   if (flag("keep")) return;
-  for (const d of [...made, tmp]) if (path.basename(d).startsWith("selftest-")) fs.rmSync(d, { recursive: true, force: true });
+  for (const d of [...made, tmp, `${tmp}-2`]) if (path.basename(d).startsWith("selftest-")) fs.rmSync(d, { recursive: true, force: true });
 }
 for (const s of ["SIGINT", "SIGTERM"]) process.on(s, () => { cleanUp(); process.exit(130); });
 
@@ -116,6 +120,12 @@ async function script() {
   is("a scene starting on words not spoken is moved", by["C1-S4"].starts_at, "So who had given");
   is("a board string to nowhere is dropped", by["C1-S4"].board?.links, [["hay", "q"]]);
   is("a 1900 warship is not staged in 1780", [by["C2-S4"].visual, by["C1-S1"].visual, by["C1-S1"].scene3d?.set], ["timeline", "scene3d", "study"]);
+  is("a wrong number on a card is corrected", by["C2-S3"].on_screen_text, ["10 miles wide", "The Canal Zone"]);
+  const screen = J(P("onscreen.json")), read = Object.values(screen.checked).flatMap((x) => x.items);
+  is("what was corrected is read again, and passes", [screen.fixes.length, read.filter((i) => i.verdict !== "supported").length, read.some((i) => i.text === "10 miles wide")], [1, 0, true]);
+  is("the checker cannot cite a fact that is not there", read.flatMap((i) => i.fact_ids).filter((f) => f === "F99"), []);
+  const { checkScript } = await import(path.join(root, "tools/lib/checks.mjs")), shows = checkScript(project).filter((c) => /on screen/.test(c.name) && c.level !== "ok");
+  is("a year on a card that no fact holds is pointed out", shows.map((c) => [c.step, /1913/.test(c.detail)]), [["C2-S4", true]]);
   is("cards get their backdrops", [by["C2-S3"].backdrop, by["C2-S8"].backdrop], ["C1-S2", "C2-S2"]);
   is("film is planned for a photo scene", by["C2-S6"].footage_query, "Panama Canal opening");
   const up = J(P("upload.json"));
@@ -126,14 +136,68 @@ async function script() {
   is("every request is in the spending log", [events.filter((e) => e.type === "cost").length, Math.round(spent * 1000)], [asked.length, asked.length * 24]); // 1,000 tokens in and out: $0.024
   is("the paused research was finished", fs.readFileSync(P("research.md"), "utf8").trim().endsWith("none"));
 
-  // Rebuilding the outputs must cost nothing, and a scene changed by hand must not be lost.
+  // Rebuilding the outputs must cost nothing, and a scene changed by hand must stay changed.
   const edited = J(P("scenes.json")); edited.scenes[0].description = "changed by hand"; W(P("scenes.json"), edited);
   await tool("script-agent/run.mjs", "--topic", TOPIC, "--minutes", "2", "--out", project, "--from", "report");
   is("a rebuild asks the model nothing", requests("claude").length, asked.length);
-  is("a rebuild gives the same scenes", J(P("scenes.json")).scenes, scenes);
-  const copy = fs.readdirSync(project).find((f) => f.startsWith("scenes.before-"));
-  is("scenes changed by hand are kept as a copy", copy && J(P(copy)).scenes[0].description, "changed by hand");
+  is("a rebuild keeps a scene changed by hand, and nothing else differs", J(P("scenes.json")).scenes, edited.scenes);
+  W(P("scenes.json"), { scenes }); await tool("overrides.mjs"); is("a change taken back is forgotten", fs.existsSync(P("overrides.json")), false);
   return `${asked.length} requests answered by the stand-in`;
+}
+
+// A second copy of the film: the spending limit, going on after it, and your own changes under a new plan.
+async function limits() {
+  const dir = `${tmp}-2`, D = (...a) => path.join(dir, ...a), count = (list) => Object.entries(Object.groupBy(list, (r) => r.stage)).map(([k, v]) => `${k} ${v.length}`).filter((x) => !x.startsWith("onscreen")).sort();
+  fs.mkdirSync(dir);
+  // Each request costs about $0.30 here, so a small limit is reached half-way.
+  const agent = (extra, more = {}) => sh("node", [path.join(root, "tools/script-agent/run.mjs"), "--topic", TOPIC, "--minutes", "2", "--out", dir, "--mix", MIX, ...extra], { env: { ...env, SELFTEST_DIR: dir, SELFTEST_TOKENS: "15000", ...more } });
+  const limit = /Stopped before [\w-]+: .*the limit is \$/;
+  is("a limit too small for the first request sends none", [await refused(() => agent(["--max-usd", "0.5"]), limit), requests("claude", dir).length], [true, 0]);
+  is("a run stops at its spending limit", await refused(() => agent(["--max-usd", "4"]), limit));
+  const first = requests("claude", dir).length, spent = () => fs.readFileSync(D("runs", "events.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.type === "cost").reduce((n, e) => n + e.cost_usd, 0);
+  is("and not after it", [first > 4, spent() <= 4], [true, true]);
+  await agent(["--max-usd", "50"]);
+  is("going on pays for nothing twice", count(requests("claude", dir)), count(requests("claude")));
+  is("and gives the same film", [J(D("lines.json")), J(D("scenes.json")).scenes], [J(P("lines.json")), J(P("scenes.json")).scenes]);
+
+  // Changes by hand: words on a card, another backdrop, a heading, a picture added and one taken out, a line reworded.
+  const s = J(D("scenes.json")), at = (id) => s.scenes.find((x) => x.id === id), lines = J(D("lines.json"));
+  at("C2-S3").on_screen_text = ["Ten miles, in my words"]; at("C2-S8").backdrop = "C2-S6"; at("C2-S5").org.title = "My heading";
+  s.scenes.splice(s.scenes.findIndex((x) => x.id === "C2-S7"), 1);
+  s.scenes.splice(s.scenes.findIndex((x) => x.id === "C2-S4") + 1, 0, { ...at("C2-S4"), id: "C2-S4a", starts_at: "and later 250,000 dollars", visual: "title_card", on_screen_text: ["And every year after"] });
+  lines.find((l) => l.id === "C2-L5").text = "The canal opened to ships in the August of 1914.";
+  W(D("scenes.json"), s); W(D("lines.json"), lines);
+  // Pictures that are already here, each with its own content: two downloads that keep their place in the story, one whose
+  // moment goes, and one of your own. And a Short that borrows two of the shots.
+  fs.mkdirSync(D("assets")); const downloaded = ["C1-S2", "C2-S2", "C2-S5"];
+  for (const id of downloaded) fs.writeFileSync(D("assets", `${id}.jpg`), `picture of ${id}`);
+  W(D("assets", "assets.json"), Object.fromEntries(downloaded.map((id) => [id, { images: [`${id}.jpg`], credit: id }]))); W(D("assets", "plan.json"), Object.fromEntries(downloaded.map((id) => [id, { pick: 0 }])));
+  fs.writeFileSync(D("assets", "CREDITS.md"), downloaded.map((id) => `- ${id}: picture of ${id}\n`).join(""));
+  const { ownPicture } = await import(path.join(root, "tools/lib/edit.mjs")); ownPicture(dir, "C2-S6", Buffer.from([0xff, 0xd8, 1, 2, 3]), "image/jpeg", { credit: "Me", licence: "Mine" });
+  W(D("shorts.json"), { shorts: [{ id: "S1", lines: [], scenes: [{ line_id: "S1-L1", from: "C2-S2" }, { line_id: "S1-L1", from: "C2-S5" }] }] });
+  const before = requests("claude", dir).length, again = { SELFTEST_REPLAN: "1" };
+  is("planning again can be stopped too", await refused(() => agent(["--from", "polish", "--max-usd", "2.2"], again), limit));
+  await agent(["--max-usd", "50"], again);
+  const late = ["polish", "polish-check", "scenes", "continuity", "board", "package"], only = (list) => count(list.filter((r) => late.includes(r.stage)));
+  is("and goes on without starting over", count(requests("claude", dir).slice(before)), only(requests("claude")));
+  const now = J(D("scenes.json")).scenes, on = (words) => now.find((x) => x.starts_at === words), kept = J(D("overrides.json"));
+  is("your words follow their moment to its new number", [on("a zone ten miles").id, on("a zone ten miles").on_screen_text], ["C2-S4", ["Ten miles, in my words"]]);
+  is("so does the picture behind a card", [on("One word had made").id, on("One word had made").backdrop, on("The canal opened to").id], ["C2-S9", "C2-S7", "C2-S7"]);
+  is("your picture is added again, and the other is out again", [now.findIndex((x) => x.on_screen_text?.[0] === "And every year after") - now.findIndex((x) => x.starts_at === "The United States would"), !!on("At the end of")], [1, false]);
+  is("your line is still yours", J(D("lines.json")).find((l) => l.id === "C2-L5").text, "The canal opened to ships in the August of 1914.");
+  is("a change with no place left is kept and explained", kept.unplaced.map((e) => [e.id, /no picture starts on/.test(e.why)]), [["C2-S5", true]]);
+  is("nothing else counts as changed by you", [kept.scenes.length, kept.lines.length], [5, 1]);
+  const pics = J(D("assets", "assets.json")), content = (id) => pics[id] && fs.readFileSync(D("assets", pics[id].images[0]), "latin1");
+  is("each picture goes with its shot, and none lands on another", [Object.keys(pics).sort(), content("C1-S2"), content("C2-S3"), content("C2-S7")], [["C1-S2", "C2-S3", "C2-S7"], "picture of C1-S2", "picture of C2-S2", "\xff\xd8\x01\x02\x03"]);
+  is("no file is left under a number that means another shot now", fs.readdirSync(D("assets")).filter((f) => f.endsWith(".jpg")).sort(), ["C1-S2.jpg", "C2-S3.jpg", "C2-S7.own1.jpg"]);
+  is("credits and picks go with them", [fs.readFileSync(D("assets", "CREDITS.md"), "utf8").match(/^- [^:]+/gm), J(D("assets", "plan.json"))["C2-S7"].manual], [["- C1-S2", "- C2-S3", "- C2-S7"], true]);
+  is("the old pictures are kept whole", fs.readdirSync(D(fs.readdirSync(dir).find((f) => f.startsWith("assets.before-")))).filter((f) => f.endsWith(".jpg")).length, 4);
+  is("a Short follows its shots, and says when one is gone", J(D("shorts.json")).shorts[0].scenes.map((c) => c.from), ["C2-S3", "gone:C2-S5"]);
+
+  const asked = requests("claude", dir).length; fs.rmSync(D("board.json")); fs.rmSync(D("continuity.json"));
+  await agent(["--from", "report"], again);
+  is("a rebuild asks nothing even when a stage is missing", requests("claude", dir).length, asked);
+  is("nothing here asked for the internet", requests("BLOCKED", dir), []);
 }
 
 async function assets() {
@@ -141,7 +205,10 @@ async function assets() {
   const found = J(P("assets", "candidates.json"));
   is("a photo that bars commercial use is never offered", Object.values(found).flatMap((c) => c.found).filter((f) => /NC/.test(f.licence)), []);
   is("both photo scenes have a pick", Object.entries(J(P("assets", "plan.json"))).filter(([, p]) => p.pick === 0).map(([id]) => id).sort(), ["C1-S2", "C2-S6"]);
-  is("searching downloads nothing", requests("download").length, 0);
+  is("pictures wait for your yes", await refused(() => tool("assets/search.mjs", "--download"), /2 of 2 downloads are not approved yet/));
+  is("which has to be typed", await refused(() => tool("approve.mjs", "pictures"), /needs you to type yes/));
+  is("until then nothing is downloaded", requests("download").length, 0);
+  await approve("pictures");
   await tool("assets/search.mjs", "--download");
   const a = J(P("assets", "assets.json"));
   is("downloads are credited", [a["C1-S2"].credit, /John Hay/.test(fs.readFileSync(P("assets", "CREDITS.md"), "utf8"))], ["Test artist. Public domain, via Wikimedia Commons", true]);
@@ -153,13 +220,17 @@ async function assets() {
 
 async function voice() {
   const args = ["--voice", "test"], lines = J(P("lines.json"));
+  is("the voice waits for your yes to the script", [await refused(() => tool("voice/run.mjs", ...args), /script is not approved yet/), requests("elevenlabs").length], [true, 0]);
+  await approve("script");
+  is("the voice keeps to its limit", [await refused(() => tool("voice/run.mjs", ...args, "--max-usd", "0.01"), /Not started/), requests("elevenlabs").length], [true, 0]);
   await tool("voice/run.mjs", ...args);
   is("every line is recorded once", requests("elevenlabs").length, lines.length);
   const cap = J(P("audio", "captions.json"));
   is("captions hold the script's words", cap.words.map((w) => w.text).join(" "), lines.map((l) => l.text).join(" "));
   is("padding is cut, so each line starts on its first word", cap.lines.map((l) => cap.words.find((w) => w.start >= l.start - 0.01).start - l.start).filter((d) => d > 0.12), []);
   const changed = lines.map((l) => (l.id === "C2-L7" ? { ...l, text: "One word did it." } : l)); W(P("lines.json"), changed);
-  await tool("voice/run.mjs", ...args);
+  is("an edit cancels that yes", [await refused(() => tool("voice/run.mjs", ...args), /script changed since you approved it/), requests("elevenlabs").length], [true, lines.length]);
+  await approve("script"); await tool("voice/run.mjs", ...args);
   is("an edited line is the only one paid for again", requests("elevenlabs").slice(lines.length).map((r) => r.chars), ["One word did it.".length]);
   W(P("lines.json"), lines); await tool("voice/run.mjs", ...args);
   is("a line recorded before is free", requests("elevenlabs").length, lines.length + 1);
@@ -232,11 +303,16 @@ async function render() {
 }
 
 async function correction() {
+  const { state } = await import(path.join(root, "tools/lib/approvals.mjs"));
+  is("the full-size film waits for your yes", await refused(() => tool("assemble/remotion.mjs", "--no-3d", "--out", P("final.mp4")), /cut is not approved yet/));
+  await approve("cut"); is("an approved cut may be rendered", state(project, "cut"), "approved");
   const list = async () => (await tool("assemble/remotion.mjs", "--draft", "--no-3d", "--list")).split("\n").filter((l) => /^  C\S+ +\w+ +[\d.]+ s$/.test(l)).map((l) => l.trim().split(/\s+/)[0]);
   is("a finished film has nothing left to render", await list(), []);
   const s = J(P("scenes.json")), before = JSON.stringify(s, null, 2); s.scenes.find((x) => x.id === "C2-S3").on_screen_text = ["Ten miles"]; W(P("scenes.json"), s);
   is("a corrected shot renews itself and the next one only", await list(), ["C2-S3", "C2-S4"]);
+  is("and cancels the yes to the cut", state(project, "cut"), "changed");
   fs.writeFileSync(P("scenes.json"), before); await tool("assemble/plan.mjs", "--remotion");
+  is("put back as it was, the yes holds", state(project, "cut"), "approved");
 }
 
 async function pack() {
@@ -263,7 +339,7 @@ try {
   const apart = Promise.all([step("Code is valid", code), step("Small parts", parts), step("Git holds no media or keys", gitClean)]);
   await ready;
   if (await step("Script agent", script)) {
-    const both = await Promise.all([step("Archive pictures", assets), step("Voice", voice)]);
+    const both = await Promise.all([step("Archive pictures", assets), step("Voice", voice), step("Limit, going on, own changes", limits)]);
     if (both.every(Boolean) && await step("Plan", plan)) {
       await apart; // the render gets the machine to itself
       if (!quick) { const drawn = await step("Render every kind of shot", render); if (drawn) { await step("Fix one shot", correction); await step("Upload package", pack); } }

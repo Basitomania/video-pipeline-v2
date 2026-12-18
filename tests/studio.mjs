@@ -45,4 +45,12 @@ for (const [what, id, x] of [["a kind it has nothing for", shot.id, { visual: "o
 is("a text file is not taken as a picture", (await ask("POST", `/api/projects/${P}/scenes/${shot.id}/picture?credit=a&licence=b`, { headers: { "content-type": "image/jpeg" }, body: Buffer.from("not a picture") })).code === 400);
 is("the shot is put back", (await post(`/projects/${P}/undo/${(await history())[0].n}`, {})).code === 200);
 const after = (await get(`/projects/${P}/board`)).json.scenes.find((s) => s.id === shot.id); is("exactly as it was", JSON.stringify(after) === JSON.stringify(shot), [after, shot]);
+// ---------------------------------------------------------------- your yes to the film, and what cancels it
+is("the full-size film does not start without a yes", (await job("render", {})).code === 409);
+is("a draft does not ask", (await post("/quote", { project: P, action: "render", params: { draft: true } })).json?.free === true);
+const cut = await post("/quote", { project: P, action: "render", params: {} });
+is("the yes is asked for the cut as it is", cut.code === 200 && /Approve/.test(cut.json.heading) && !!cut.json.token && !!cut.json.version, cut.json);
+const go = await job("render", {}, cut.json.token); is("with it the render starts", go.code === 200 && go.json.action === "render", go);
+await post(`/jobs/${go.json.id}/stop`, {});
+is("and is not asked for again", (await post("/quote", { project: P, action: "render", params: {} })).json?.free === true);
 console.log(bad ? `${bad} of ${n} checks failed` : `All ${n} checks passed. Nothing was billed.`); process.exit(bad ? 1 : 0);

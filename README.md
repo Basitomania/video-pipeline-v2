@@ -23,7 +23,8 @@ Runs the same tools as the commands below, on the same project files, so both ca
   **Runs**: live logs, stop, run again, and everything run from a terminal too.
 - **The strip** along the bottom is the film: a filled block is a shot rendered as it stands, a hollow one has changed since.
 - **Money and downloads** need your yes on a quote. The server checks it, not only the page: a quote is good for one
-  start, for 15 minutes, and only while what it describes has not changed (`studio/actions.mjs`).
+  start, for 15 minutes, and only while what it describes has not changed (`studio/actions.mjs`). Your yes is the same
+  approval the commands below ask for (see "Your approval").
 - **Jobs** run one at a time (`studio/jobs.mjs`). Closing the Studio does not stop the one that is running; waiting ones are
   dropped. Logs are in `projects/<slug>/runs/jobs/`.
 - **Edits** (`tools/lib/edit.mjs`) are saved to every file that holds the words, so `--from report` keeps a changed line, and
@@ -40,13 +41,65 @@ node tools/script-agent/run.mjs --topic "..." --minutes 35 --out projects/<slug>
 
 Research → fact sheet → outline (chapters) → top-up research for gaps → per chapter:
 write → fact-check at source → revise and re-check → polish and re-check → scene plan,
-then one continuity read of the whole script (do the setups pay off? repeats? contradictions?), and one evidence-board plan over the whole video (which text-card scenes become board shots).
-Everything is saved under `projects/<slug>/chapters/<id>/`, so a stopped run resumes. `--from <stage>` redoes a stage onward.
+then one continuity read of the whole script (do the setups pay off? repeats? contradictions?), one evidence-board plan over the whole video (which text-card scenes become board shots),
+and a fact-check of everything written on screen.
+Everything is saved under `projects/<slug>/chapters/<id>/`, so a stopped run goes on when you give the same command again: only
+what is missing is made. `--from <stage>` redoes a stage onward; what it replaces is kept in `stages.before-<time>/`.
+
+**Spending limit.** A run stops before any request that would pass `--max-usd` (by default the top of the estimate). Requests
+already running finish and are saved, so going on pays for nothing twice. The limit is for one run. A request's price is only
+known when it ends, so the last ones can go over by as much as they cost more than usual.
 
 Read `script.md` before recording: it lists every line the fact-checker rewrote and why, and any
 continuity problems with a suggested one-line fix (these are not applied automatically).
-To correct a line by hand, edit `chapters/<id>/polished.json` (and its entry in `polish-check.json`),
-then rebuild without model calls: `--from report`.
+To correct a line, change it in the Studio or in `lines.json`. `--from report` rebuilds the other files without any model call.
+
+### Your own changes
+
+Change pictures in the Studio or in `scenes.json`, and lines in the Studio or in `lines.json`. `scenes.plan.json` holds what the
+agent planned; the difference is kept in `overrides.json` and goes back on top after every new plan. A change is tied
+to the spoken words it was made on, so it finds its shot again when the numbers move. One that has no place left is not
+forced on: it is listed with the reason, also on the status page, and tried again on the next plan.
+
+```bash
+node tools/overrides.mjs --project projects/<slug>             # your changes, and the ones that did not fit
+node tools/overrides.mjs --project projects/<slug> --drop 2    # forget one that did not fit
+```
+
+Pictures, film, page scans, Blender clips, picks and credits are stored under their shot's number, so they move to its new one
+at the same time (`tools/lib/pictures.mjs`). A shot that now wants another picture starts without one and turns up in the next
+search. Shorts follow the shots they borrow; one that is gone is marked `gone:` and fails the Shorts check until you choose
+another. The folder from before is kept as `assets.before-<time>/`: delete it when the new plan is right.
+
+### What is on screen
+
+Every number, date, name, label, border and link a shot shows has to rest on facts. The planner names them for each scene
+(`fact_ids`), Claude reads each item against them, and a wrong one is corrected in the plan and read again. Words you wrote
+yourself are never changed, only reported. The answers (`onscreen.json`) hold for exactly the words that were read, so after
+changing pictures, read the changed ones:
+
+```bash
+node tools/script-agent/onscreen.mjs --project projects/<slug> --estimate    # what is unread, and the cost
+node tools/script-agent/onscreen.mjs --project projects/<slug>               # read it (paid); changes nothing itself
+```
+
+The status page also checks, for free, that the numbers on screen are in the facts behind them.
+
+## Your approval
+
+Paid and final steps refuse to run until you have approved exactly what there is now. Any edit cancels it.
+
+```bash
+node tools/approve.mjs --project projects/<slug>             # what is approved, changed or waiting
+node tools/approve.mjs script --project projects/<slug>      # before the voice is recorded
+node tools/approve.mjs pictures --project projects/<slug>    # before downloading; also: film, posts, maps
+node tools/approve.mjs cut --project projects/<slug>         # before the full-size film
+node tools/approve.mjs shorts --project projects/<slug>      # before a Short's voice and video
+```
+
+It shows what you are approving, with the checks worth a look, and waits for you to type yes. The Studio's dialogs do the same.
+Never asked for: searches, drafts, previews, single chapters or shots, and the free test voice. Kept in
+`projects/<slug>/approvals.json` (`tools/lib/approvals.mjs`).
 
 Outputs: `script.md`, `narration.txt`, `lines.json` (lines with chapters), `scenes.json`, `chapters.json`, `facts.json`.
 
@@ -65,15 +118,16 @@ node tools/script-agent/run.mjs --topic "..." --mix "corvid, quotes=5"    # or s
 Kinds: `3d` (Blender sets and city aerials), `photos`, `maps`, `documents`, `board`, `data`, `footage`, `quotes`.
 It is an aim, not a quota: the planner is told never to choose a picture that does not show what is being said, and
 3D only grows where a set fits the moment. Setting a mix on an existing video changes nothing until its pictures are
-planned again (`--from scenes`, or `--from board` for only 3D, board and film; paid). That replaces `scenes.json`,
-keeping the old one as `scenes.before-<time>.json`. With no mix set, pictures follow the narration alone.
+planned again (`--from scenes`, or `--from board` for only 3D, board and film; paid). Your own changes go back on top, and
+the old `scenes.json` is kept as `scenes.before-<time>.json`. With no mix set, pictures follow the narration alone.
 
 ## 2. Archive material (free, needs approval)
 
 ```bash
 node tools/assets/search.mjs --project projects/<slug>             # search only; opens nothing
 open projects/<slug>/assets/review.html                            # check the picks
-node tools/assets/search.mjs --project projects/<slug> --download  # after approval
+node tools/approve.mjs pictures --project projects/<slug>          # your yes to them
+node tools/assets/search.mjs --project projects/<slug> --download
 ```
 
 Photos: Wikimedia Commons (public domain and open licences only), ranked by how well the title matches
@@ -99,7 +153,8 @@ top left (`remotion/src/shots/Document.tsx`).
 
 ```bash
 node tools/assets/footage.mjs --project projects/<slug>                       # search; downloads nothing
-node tools/assets/footage.mjs --project projects/<slug> --download [--only C2-S28]   # after you approve the picks
+node tools/approve.mjs film --project projects/<slug>                         # your yes to the picks
+node tools/assets/footage.mjs --project projects/<slug> --download [--only C2-S28]
 ```
 
 The search looks in the Internet Archive (Prelinger Archives, newsreels, US government films) and Wikimedia Commons
@@ -122,7 +177,7 @@ contact sheet.
 
 **Social media posts.** A scene with a `"post_url"`, or a quote or document scene whose cited source is a post,
 can show the real post: `node tools/assets/social.mjs --project projects/<slug>` lists the posts with
-their author and words for you to approve, and `--capture [--only <scene>]` then renders each through
+their author and words; after `node tools/approve.mjs posts --project projects/<slug>`, `--capture [--only <scene>]` renders each through
 the platform's own public embed (X, Bluesky, Mastodon-style servers) in headless Chrome, screenshots it, finds the
 quoted words in it with on-device OCR (text in images too) and saves it as the scene's page, credited
 "Post by <name> on <platform>, <date>". It plays as a document shot that opens on the whole post (who, where, when)
@@ -145,7 +200,8 @@ captured image. A chapter shows at most one post, and until you capture it the s
 ## 3. Voice (ElevenLabs, about $3–6 for 35 minutes)
 
 ```bash
-node tools/voice/run.mjs --project projects/<slug> --voice <id>
+node tools/approve.mjs script --project projects/<slug>          # once you have read script.md
+node tools/voice/run.mjs --project projects/<slug> --voice <id>  # --max-usd 5 refuses if it would cost more
 ```
 
 Defaults: normal speed, 0.5s between lines, 1.4s between chapters, pauses inside a line capped at 0.7s.
@@ -157,6 +213,7 @@ Each line is cached, so re-running after an edit pays only for changed lines. `-
 node tools/assemble/remotion.mjs --project projects/<slug> --studio                # scrub in the browser
 node tools/assemble/remotion.mjs --project projects/<slug> --chapter C1 --draft    # watch one chapter, half size
 node tools/assemble/remotion.mjs --project projects/<slug> --only C2-S14           # watch one shot
+node tools/approve.mjs cut --project projects/<slug>                               # your yes to the cut as planned
 node tools/assemble/remotion.mjs --project projects/<slug>                         # the whole film: out/<slug>.mp4
 ```
 
@@ -207,7 +264,7 @@ Tiles are AWS Open Data Terrain Tiles, chosen per shot by scale:
 
 ```bash
 node tools/maps/terrain.mjs --project projects/<slug>          # list the tiles each map shot needs
-node tools/maps/terrain.mjs --project projects/<slug> --fetch  # download the missing ones (~0.1 MB each)
+node tools/maps/terrain.mjs --project projects/<slug> --fetch  # download the missing ones (~0.1 MB each), after approve.mjs maps
 ```
 
 `--flat-maps` on `plan.mjs` turns terrain off. The shot carries the credit "Elevation: Mapzen / AWS Terrain
@@ -229,7 +286,7 @@ Bridges are left out. The area comes from the public Overpass API (several serve
 
 ```bash
 node tools/maps/city.mjs --project projects/<slug>          # list each city shot and whether its area is here
-node tools/maps/city.mjs --project projects/<slug> --fetch  # download the missing areas (~1-5 MB each)
+node tools/maps/city.mjs --project projects/<slug> --fetch  # download the missing areas (~1-5 MB each), after approve.mjs maps
 ```
 
 Without its area a city shot falls back to the scene's `map` if it has one, else a title card. The shot carries
@@ -391,6 +448,7 @@ Nothing is uploaded.
 node tools/script-agent/shorts.mjs --project projects/<slug> --estimate   # what writing them costs; without --estimate it writes them (paid)
 node tools/shorts.mjs --project projects/<slug> --list                    # check the words, lengths and the voice cost (free)
 node tools/shorts.mjs --project projects/<slug> --mock --draft            # watch them with a free test voice
+node tools/approve.mjs shorts --project projects/<slug>                   # your yes to their words and pictures
 node tools/shorts.mjs --project projects/<slug> --voice --open            # real voice (paid), finished videos, review page
 ```
 
@@ -422,7 +480,7 @@ scene it names), every approved download with its licence, and the checks it ran
 
 | Stage | Checks |
 |---|---|
-| Script | outputs written, known visual types, every scene tied to a line, lines cite facts |
+| Script | outputs written, known visual types, every scene tied to a line, lines cite facts, what is on screen rests on facts and was read, your own changes that did not fit |
 | Assets | every photo scene has a picture, listed files exist, credits recorded |
 | Voice | every line has audio, audio matches the current script, no empty lines, lengths agree |
 | Plan | no black gaps, last shot runs to the end, no dropped scenes, fallbacks and placeholders, 3D rendered in Blender, mix length |
@@ -445,7 +503,8 @@ npm run test:blender     # also renders one small Blender draft
 Makes a one-minute test film in a temporary folder with the real tools, from script to upload package. It is free, works
 offline and leaves your projects alone: Claude, ElevenLabs and Wikimedia are replaced by stand-ins (`tests/stand-ins.mjs`),
 and any other address is refused. The stand-in model makes mistakes on purpose (a wrong fact, a map line with no source, a
-1900 warship in 1780), and the test checks that each is caught. Every kind of shot is drawn once and compared with the
+1900 warship in 1780, a wrong number on a card), and the test checks that each is caught. It also stops a run at its spending
+limit and goes on, tries every guarded step without your approval, and plans again under changes made by hand. Every kind of shot is drawn once and compared with the
 picture it should be.
 
 When you change how a shot looks, its comparison fails. Look at `out/selftest/shots.jpg`; if it is what you meant, run

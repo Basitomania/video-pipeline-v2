@@ -29,7 +29,7 @@ export type Approvals = { pictures: Wait[]; film: Wait[]; posts: { scene: string
 export type Publish = { words: { titles: { text: string; why: string }[]; thumbnails: { id: string; why?: string }[]; tags: string[]; hashtags: string[]; pinned_comment?: string } | null; description: string | null; sources: string | null; built: number | null; thumbnails: string[]; subtitles: boolean;
   shorts: { id: string; title: string; why?: string; lines: { id: string; text: string }[]; post: string; at: number | null; elsewhere: boolean; preview: boolean }[] };
 export type Job = { id: string; project: string; action: string; label: string; params: Record<string, unknown>; state: "queued" | "running" | "done" | "failed" | "stopped"; approved: { usd: number | null; mb: number | null; about: boolean } | null; queuedAt: string; startedAt?: string; endedAt?: string; progress: { done: number; of: number } | null; error?: string };
-export type Quote = { free?: boolean; token?: string; usd?: number; mb?: number; about?: boolean; pays?: string; detail?: string; items?: { scene?: string; title: string; from?: string; licence?: string; mb?: number | null }[] };
+export type Quote = { free?: boolean; token?: string; heading?: string; yes?: string; usd?: number; mb?: number; about?: boolean; pays?: string; detail?: string; items?: { scene?: string; title: string; from?: string; licence?: string; mb?: number | null }[] };
 export type Edit = { n: number; t: string; kind: "line" | "scene"; id: string; undoes?: number; before: any; after: any };
 
 export class ApiError extends Error { constructor(message: string, public status: number) { super(message); } }

@@ -7,7 +7,8 @@
 //   node tools/assemble/remotion.mjs --project projects/<p> --list [--draft]        what would be rendered, and stop
 //   node tools/assemble/remotion.mjs --project projects/<p> --studio                scrub the film in the browser
 //
-// Every shot is rendered once and kept (tools/assemble/segments.mjs): after a correction, only the shots it
+// The whole film at full size needs your yes to the cut as it is planned: node tools/approve.mjs cut --project projects/<p>.
+// Drafts, chapters and single shots do not ask. Every shot is rendered once and kept (tools/assemble/segments.mjs): after a correction, only the shots it
 // touches are rendered again, for a preview and for the whole film alike. --fresh renders the chosen shots anew.
 // Previews go to out/preview/<p>/ with the film's own sound; the whole film is checked when it is done.
 // 3D shots without a right Blender clip are rendered first: a draft in under a minute or two each with --draft,
@@ -20,6 +21,7 @@ import { root, chapterStamps } from "./plan.mjs";
 import { segmentsOf, renderSegments, joinSegments, pruneSegments } from "./segments.mjs";
 import { startRun } from "../lib/runlog.mjs";
 import { checkRender } from "../lib/checks.mjs";
+import { requireCut } from "../lib/approvals.mjs";
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) => {
   if (a.startsWith("--")) acc.push([a.slice(2), all[i + 1] && !all[i + 1].startsWith("--") ? all[i + 1] : true]);
@@ -49,6 +51,10 @@ if (unknown.length) {
 }
 const choose = () => (preview ? all.filter((s) => wantCh.includes(s.chapter) || wantShots.includes(s.id)) : all);
 let chosen = choose();
+if (!preview && !args.draft && !args.list) {
+  const flags = ["transition", "chapter-cards", "bgm"].flatMap((k) => (typeof args[k] === "string" ? [`--${k} ${args[k]}`] : [])).join(" ");
+  try { requireCut(project, { bgm: args.bgm ?? "auto", flags }); } catch (e) { console.error(`\n${e.message}\nOr watch it first: the same command with --draft`); process.exit(3); }
+}
 // A draft is happy with a draft clip; a finished film wants finished ones.
 const need3d = args["no-3d"] ? [] : chosen.filter((s) => s.visual === "scene3d" && !(args.draft ? ["final", "draft"] : ["final"]).includes(timeline.blender?.[s.id] ?? "final")).map((s) => s.id);
 if (need3d.length && args.list) console.log(`3D to render in Blender first: ${need3d.join(", ")}`);

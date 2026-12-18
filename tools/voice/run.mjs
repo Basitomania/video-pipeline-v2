@@ -15,11 +15,13 @@
 //   --no-trim                         keep the silence ElevenLabs leaves at the start and end of each clip
 //   --max-pause 0.7                   shorten pauses inside a line to at most this many seconds (0 = leave them)
 //   --stability 0.45 --similarity 0.8 --style 0.15 --speed 1.0
+//   --max-usd 5                       refuse to start if the lines still to record would cost more than this
 //   --dry-run                         count characters and stop (no API call)
 //   --mock                            use macOS `say` instead of the API, to test the plumbing for free
 //
 // The API key comes from ELEVENLABS_API_KEY or video-pipeline/.env. It is never printed.
-// Each line's audio is cached by its text and voice settings, so a re-run only pays for changed lines.
+// A project's voice is paid for only once its script is approved: node tools/approve.mjs script --project projects/<slug>
+// (--mock, --dry-run and --audition do not ask). Each line's audio is cached by its text and voice settings, so a re-run only pays for changed lines.
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -27,6 +29,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { startRun } from "../lib/runlog.mjs";
 import { checkVoice } from "../lib/checks.mjs";
+import { requireScript } from "../lib/approvals.mjs";
+import { parseLimit } from "../lib/budget.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const API = "https://api.elevenlabs.io";
@@ -111,11 +115,11 @@ const money = (n) => `~$${((n / 1000) * PRICE_PER_1K).toFixed(2)} at API rates`;
 
 // A line's recording is kept under its words, its voice and the settings.
 const keyOf = (voiceId, text) => crypto.createHash("sha256").update(JSON.stringify([args.mock ? "mock" : "el", voiceId, settings, text])).digest("hex").slice(0, 16);
+function unrecorded(dir, id) { const kept = (t) => ["mp3", "json"].every((x) => fs.existsSync(path.join(dir, ".cache", `${keyOf(id, t)}.${x}`))); return lines.map((text, i) => ({ id: meta[i].id, text })).filter((l) => !kept(l.text)); }
 if (args["dry-run"]) {
   // What is still to pay for, given what is kept: --dry-run --json --voice <id>
   if (args.json) {
-    const id = args.voice ?? env("ELEVENLABS_VOICE_ID"), kept = (t) => ["mp3", "json"].every((x) => fs.existsSync(path.join(project, "audio", ".cache", `${keyOf(id, t)}.${x}`)));
-    const todo = lines.map((text, i) => ({ id: meta[i].id, text })).filter((l) => !kept(l.text)), n = chars(todo.map((l) => l.text));
+    const id = args.voice ?? env("ELEVENLABS_VOICE_ID"), todo = unrecorded(path.join(project, "audio"), id), n = chars(todo.map((l) => l.text));
     console.log(JSON.stringify({ voice: id ?? null, lines: lines.length, todo: todo.map((l) => l.id), chars: n, usd: +((n / 1000) * PRICE_PER_1K).toFixed(3) }));
     process.exit(0);
   }
@@ -334,6 +338,11 @@ const outDir = args.out ? path.resolve(args.out) : path.join(project ?? path.dir
 fs.mkdirSync(outDir, { recursive: true });
 console.log(`${lines.length} lines, ${chars(lines)} characters, voice ${voiceId}, model ${settings.model_id}${args.mock ? " (mock)" : ""}`);
 const log = project ? startRun(project, "voice", { tool: args.mock ? "voice-mock" : "voice" }) : null;
+if (!args.mock) {
+  const todo = unrecorded(outDir, voiceId), n = chars(todo.map((l) => l.text)), usd = (n / 1000) * PRICE_PER_1K;
+  if (todo.length && project) requireScript(project);
+  if (args["max-usd"] && usd > parseLimit(args["max-usd"])) throw new Error(`Not started: ${todo.length} lines are still to record, ${n} characters, ${money(n)}. The limit is $${args["max-usd"]}.`);
+}
 const r = await render(voiceId, lines, outDir);
 
 const payload = { engine: args.mock ? "mock-say" : "elevenlabs", voice: voiceId, model: settings.model_id,

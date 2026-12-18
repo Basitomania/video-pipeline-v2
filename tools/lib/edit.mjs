@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { numbersIn, quotesIn } from "./shorts.mjs";
 import { SETS } from "../render3d/clips.mjs";
+import { capture, ensurePlan } from "./overrides.mjs";
 
 const J = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
 // Whole or not at all: a half-written scenes.json would lose the film's plan.
@@ -52,7 +53,7 @@ export function editLine(project, id, { text, fact_ids }) {
   if (!Array.isArray(next.fact_ids) || next.fact_ids.some((x) => !/^F\d+$/.test(x))) throw new EditError("Facts are named F1, F2, ...");
   const before = { text: line.text, fact_ids: line.fact_ids ?? [] };
   if (JSON.stringify(before) === JSON.stringify(next)) return false;
-  writeLine(project, id, next); note(project, { kind: "line", id, before, after: next }); return true;
+  ensurePlan(project); writeLine(project, id, next); note(project, { kind: "line", id, before, after: next }); return true;
 }
 
 // ---------------------------------------------------------------- one scene
@@ -104,7 +105,7 @@ export function editScene(project, id, patch) {
   }
   const beforeAsset = assets[id] ?? null;
   if (JSON.stringify(s) === JSON.stringify(was) && !nextAsset) return false;
-  doc.scenes[i] = s; save(sf, doc);
+  ensurePlan(project); doc.scenes[i] = s; save(sf, doc);
   if (nextAsset) { assets[id] = nextAsset; save(af, assets); }
   note(project, { kind: "scene", id, before: { scene: was, ...(nextAsset ? { asset: beforeAsset } : {}) }, after: { scene: s, ...(nextAsset ? { asset: nextAsset } : {}) } });
   return true;
@@ -124,7 +125,7 @@ export function ownPicture(project, id, bytes, type, { credit, licence }) {
   const name = `${id}.own${n}.${ext}`; fs.writeFileSync(path.join(dir, name), bytes);
   const assets = fs.existsSync(af) ? J(af) : {}, was = doc.scenes[i], before = assets[id] ?? null, line = `${credit.trim()}. ${licence.trim()}`.slice(0, 300);
   const s = { ...was, visual: was.visual === "document" ? "document" : "archive_photo" };
-  assets[id] = { images: [name], credit: line }; doc.scenes[i] = s; save(af, assets); save(sf, doc);
+  assets[id] = { images: [name], credit: line }; ensurePlan(project); doc.scenes[i] = s; save(af, assets); save(sf, doc);
   fs.appendFileSync(path.join(dir, "CREDITS.md"), `- ${id}: ${line} (${name})\n`);
   // A later archive search leaves a hand-chosen picture alone.
   const pf = path.join(dir, "plan.json"), plan = fs.existsSync(pf) ? J(pf) : {}; plan[id] = { pick: null, manual: true, note: `Own picture: ${name}` }; save(pf, plan);
@@ -133,7 +134,8 @@ export function ownPicture(project, id, bytes, type, { credit, licence }) {
 
 // ---------------------------------------------------------------- history
 const logFile = (project) => path.join(project, "edits.jsonl");
-const note = (project, e) => fs.appendFileSync(logFile(project), JSON.stringify({ n: history(project).length + 1, t: new Date().toISOString(), ...e }) + "\n");
+// Every change is also compared with the plan, so that it goes back on after a new one (overrides.mjs).
+const note = (project, e) => { fs.appendFileSync(logFile(project), JSON.stringify({ n: history(project).length + 1, t: new Date().toISOString(), ...e }) + "\n"); capture(project); };
 export const history = (project) => (fs.existsSync(logFile(project)) ? fs.readFileSync(logFile(project), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 // Puts back what an edit replaced, unless something has changed it since. The undo is an edit too, so it can be undone.
 export function undo(project, n) {

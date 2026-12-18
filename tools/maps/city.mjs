@@ -152,6 +152,9 @@ export function buildCity(osmFile, spec) {
   return { center: [lon0, lat0], credit: CITY_CREDIT, buildings, land, islands, greens, roads };
 }
 
+// The city shots whose streets are not here yet.
+export const missingCities = (scenes) => scenes.filter((s) => s.visual === "city" && s.city && !findOsm(s.city));
+
 // ---------------------------------------------------------------- CLI
 if (import.meta.url === `file://${process.argv[1]}`) {
   const args = process.argv.slice(2);
@@ -170,7 +173,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     if (!have) missing.push(s);
   }
   if (!missing.length) { console.log("All city areas are here."); process.exit(0); }
-  if (!args.includes("--fetch")) { console.log(`${missing.length} area(s) missing: about 1-5 MB each from the public Overpass API. Fetch with --fetch.`); process.exit(0); }
+  if (!args.includes("--fetch")) { console.log(`${missing.length} area(s) missing: about 1-5 MB each from the public Overpass API. If that is fine: node tools/approve.mjs maps --project ${args[pi + 1]}, then run with --fetch.`); process.exit(0); }
+  const { cityKey, requireDownloads } = await import("../lib/approvals.mjs");
+  requireDownloads(project, missing.map((s) => ({ key: cityKey(s.city), scene: s.id, title: "streets from OpenStreetMap" })), "maps");
   for (const s of missing) {
     if (findOsm(s.city)) continue; // an earlier fetch in this run covered it
     const r = await fetchOsm(s.city, `${slug}-${s.id}`.toLowerCase());
