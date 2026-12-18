@@ -1,9 +1,12 @@
 import { AbsoluteFill, Img } from "remotion";
 import type { ShotProps } from "./Cards";
 import { GOLD, HEAVY, INK, MONO, PAPER, RED, SANS, clamp, ease } from "../theme";
+import { TALL } from "../size";
+import { TallPhoto } from "./Tall";
 
 // One photo, or several cross-fading in turn; each drifts slowly in a dark mount.
 export const PhotoShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
+  if (TALL) return <TallPhoto clip={clip} t={t} D={D} src={src} />;
   const n = clip.images.length, per = D / n;
   return (
     <AbsoluteFill>
@@ -46,7 +49,7 @@ export const NameCard: React.FC<{ text: string[]; label?: string; t: number }> =
 // Until the real photo is sourced: a framed plate naming exactly what is needed.
 export const Placeholder: React.FC<ShotProps> = ({ clip, t }) => (
   <AbsoluteFill>
-    <div style={{ position: "absolute", left: 340, top: 106, width: 1240, height: 760, background: "linear-gradient(135deg, #5b4c38, #2a231b)",
+    <div style={{ position: "absolute", left: TALL ? 60 : 340, top: TALL ? 330 : 106, width: TALL ? 960 : 1240, height: 760, background: "linear-gradient(135deg, #5b4c38, #2a231b)",
       boxShadow: "0 0 0 16px #1d1a15", opacity: ease(0, 0.5, t), padding: "40px 60px" }}>
       <div style={{ display: "inline-block", background: INK, borderLeft: `6px solid ${RED}`, padding: "8px 20px",
         fontFamily: MONO, fontWeight: 700, fontSize: 22, letterSpacing: 3, color: PAPER }}>ARCHIVE PHOTO TO SOURCE</div>

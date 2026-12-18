@@ -15,7 +15,16 @@ def args():
     ap.add_argument("--still", type=float, default=None); ap.add_argument("--samples", type=int, default=48)
     ap.add_argument("--percent", type=int, default=100)  # of 1920x1080; drafts are smaller
     a = ap.parse_args(argv)
-    return a, json.load(open(a.spec))
+    spec = json.load(open(a.spec))
+    global TALL
+    TALL = bool(spec.get("tall"))   # a Short: 1080x1920
+    return a, spec
+
+
+TALL = False
+def lens_for(fov_deg, tall):
+    """The vertical angle of view: wider in a tall frame, so the sides of the scene are not all lost."""
+    return 2 * math.atan(math.tan(math.radians(fov_deg) / 2) * 1.5) if tall else math.radians(fov_deg)
 
 
 def V(x, y, z):  # three.js (x, y up, z) -> Blender (x, y, z up)
@@ -146,7 +155,7 @@ def instance(objs, at, rot_three_y):
 
 def camera_move(scene, path, fov_deg, seconds, fps, fstop=5.6, lens_shift=0.0):
     bpy.ops.object.camera_add(); cam = bpy.context.object; scene.camera = cam
-    cam.data.sensor_fit = "VERTICAL"; cam.data.angle_y = math.radians(fov_deg); cam.data.clip_end = 8000
+    cam.data.sensor_fit = "VERTICAL"; cam.data.angle_y = lens_for(fov_deg, TALL); cam.data.clip_end = 8000
     cam.data.shift_y = lens_shift
     bpy.ops.object.empty_add(location=path[0][1]); aim = bpy.context.object
     t = cam.constraints.new("TRACK_TO"); t.target = aim; t.track_axis = "TRACK_NEGATIVE_Z"; t.up_axis = "UP_Y"
@@ -168,7 +177,7 @@ def render(scene, a, frames, exposure=1.0, raytracing=False):
                  "shadow_step_count": 8, "use_gtao": True, "gtao_distance": 0.8}.items():
         try: setattr(scene.eevee, k, v)
         except Exception: pass
-    scene.render.resolution_x, scene.render.resolution_y, scene.render.resolution_percentage = 1920, 1080, a.percent
+    scene.render.resolution_x, scene.render.resolution_y, scene.render.resolution_percentage = (*((1080, 1920) if TALL else (1920, 1080)), a.percent)
     scene.render.use_motion_blur = True
     scene.view_settings.view_transform = "AgX"
     try: scene.view_settings.look = scene.get("_look", "AgX - Medium High Contrast")   # cinematic() asks for more contrast

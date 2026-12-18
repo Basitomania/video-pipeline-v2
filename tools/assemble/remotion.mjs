@@ -35,7 +35,7 @@ const run = (cmd, a, cwd) => { const r = spawnSync(cmd, a, { cwd, stdio: "inheri
 const plan = () => run("node", [path.join(root, "tools/assemble/plan.mjs"), "--project", project, "--remotion", "--transition", String(args.transition ?? 10),
   "--chapter-cards", String(args["chapter-cards"] ?? "all"), ...(args.bgm ? ["--bgm", String(args.bgm)] : [])], root);
 plan();
-if (args.studio) { run("npx", ["remotion", "studio", "src/index.ts", `--props=${JSON.stringify({ project: slug })}`], path.join(root, "remotion")); process.exit(0); }
+if (args.studio) { run("npx", ["remotion", "studio", "src/index.ts", `--props=${JSON.stringify({ project: slug, ...(fs.existsSync(path.join(project, "short.json")) ? { format: "tall" } : {}) })}`], path.join(root, "remotion")); process.exit(0); }
 
 const readTimeline = () => JSON.parse(fs.readFileSync(path.join(root, "remotion", "public", slug, "timeline.json"), "utf8"));
 let timeline = readTimeline(), all = segmentsOf(project, timeline, quality);

@@ -48,7 +48,8 @@ export const scriptFor = (set) => path.join(here, `${set}.py`);
 export function specFor(project, scene3d, assets) {
   const page = scene3d.paper && assets[scene3d.paper]?.images?.[0];
   const { date, place, figure, lines, ...drawn } = scene3d;
-  return { ...drawn, paper: page ? path.join(project, "assets", page) : undefined };
+  // A Short (tools/shorts.mjs leaves a short.json in its folder) is drawn upright.
+  return { ...drawn, ...(fs.existsSync(path.join(project, "short.json")) ? { tall: true } : {}), paper: page ? path.join(project, "assets", page) : undefined };
 }
 export function fingerprint(spec, quality, samples = QUALITY[quality].samples) {
   const src = fs.readFileSync(scriptFor(spec.set), "utf8");

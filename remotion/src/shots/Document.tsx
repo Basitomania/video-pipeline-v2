@@ -1,6 +1,7 @@
 import { AbsoluteFill, Img } from "remotion";
 import type { ShotProps } from "./Cards";
 import { GOLD, INK, MONO, PAPER, SANS, SERIF, clamp, ease } from "../theme";
+import { H, SAFE_TOP, TALL, W, fs } from "../size";
 
 const isQuote = (s: string) => /^["“]/.test(s.trim());
 const unquote = (s: string) => s.trim().replace(/^["“]|["”]$/g, "");
@@ -9,7 +10,6 @@ const unquote = (s: string) => s.trim().replace(/^["“]|["”]$/g, "");
 // the quoted lines the whole time, and a yellow highlighter sweeping each one as the narrator reaches it (the
 // fifth number of a highlight box, in seconds). The source sits in a small black strip at the top left.
 
-const W = 1920, H = 1080;
 const TILT = "rotateX(11deg) rotateY(-3deg) rotateZ(-1.6deg)";
 const GROUND = "radial-gradient(ellipse 80% 70% at 52% 42%, #2a2620 0%, #12110e 60%, #080807 100%)";
 type Box = number[];
@@ -26,15 +26,15 @@ export const DocumentShot: React.FC<ShotProps> = (props) => {
   // lines' height; drift in until they span about two thirds of the frame. The drift never stops.
   // A social post opens on the whole post (who posted it, where and when is the evidence), then pushes in.
   const post = !!clip.post;
-  const k0 = post ? Math.min((H * 0.86) / ih, (W * 0.6) / iw) : (W * 0.74) / iw;
-  const k1 = clamp((W * 0.64) / (box[2] - box[0]), k0 * 1.2, k0 * (post ? 3.2 : 2.6));
+  const k0 = TALL ? (post ? Math.min((H * 0.5) / ih, (W * 0.92) / iw) : Math.min((W * 1.25) / iw, (W * 0.92) / (box[2] - box[0]))) : post ? Math.min((H * 0.86) / ih, (W * 0.6) / iw) : (W * 0.74) / iw;
+  const k1 = clamp((W * (TALL ? 0.94 : 0.64)) / (box[2] - box[0]), k0 * (TALL ? 1.02 : 1.2), k0 * (post ? 3.2 : 2.6)); // upright, a whole marked line stays in frame
   const u = ease(post ? 0.6 : 0, Math.max(D, 3), t);
   const k = k0 * Math.pow(k1 / k0, u);
   const cxBox = (box[0] + box[2]) / 2, cyBox = (box[1] + box[3]) / 2;
   const fx = post ? iw / 2 + (cxBox - iw / 2) * u : iw / 2 + (cxBox - iw / 2) * (0.35 + 0.65 * u);
   const fy = post ? ih / 2 + (cyBox - ih / 2) * u : cyBox + (ih * 0.03) * (1 - u);
   // The quoted lines sit a little above the middle, clear of the captions.
-  const ox = W / 2 - fx * k, oy = (post ? H * (0.47 - 0.03 * u) : H * 0.44) - fy * k;
+  const ox = W / 2 - fx * k, oy = (TALL ? H * (post ? 0.42 : 0.4) : post ? H * (0.47 - 0.03 * u) : H * 0.44) - fy * k;
 
   let prev: number | null = null;
   const marks = hl.map((b, i) => {
@@ -56,7 +56,7 @@ export const DocumentShot: React.FC<ShotProps> = (props) => {
           </div>
         </div>
       </div>
-      <AbsoluteFill style={{ background: "radial-gradient(ellipse 75% 70% at 50% 44%, transparent 45%, #000000a8 100%)" }} />
+      <AbsoluteFill style={{ background: TALL ? "linear-gradient(180deg, #00000066 0%, transparent 22%, transparent 56%, #000000d9 68%, #000000f2 100%)" : "radial-gradient(ellipse 75% 70% at 50% 44%, transparent 45%, #000000a8 100%)" }} />
       <Stamp credit={clip.credit} text={clip.text.filter((s) => !isQuote(s))} t={t} />
     </AbsoluteFill>
   );
@@ -76,15 +76,15 @@ const Highlight: React.FC<{ b: Box; q: number; seed: number }> = ({ b, q, seed }
 // Top left: the source in a black strip, and the scene's labels beneath it in black strips of their own
 // (they sit over the page, so they need their own ground).
 const Stamp: React.FC<{ credit: string; text: string[]; t: number }> = ({ credit, text, t }) => (
-  <div style={{ position: "absolute", left: 64, top: 52, maxWidth: 900, opacity: ease(0.3, 1, t) }}>
+  <div style={{ position: "absolute", left: TALL ? 60 : 64, top: TALL ? SAFE_TOP : 52, maxWidth: 900, opacity: ease(0.3, 1, t) }}>
     {credit && (
-      <div style={{ display: "inline-block", maxWidth: 900, background: "#0b0b0af0", padding: "7px 12px", fontFamily: MONO, fontSize: 12.5, letterSpacing: 1.4,
+      <div style={{ display: "inline-block", maxWidth: 900, background: "#0b0b0af0", padding: "7px 12px", fontFamily: MONO, fontSize: TALL ? 19 : 12.5, letterSpacing: 1.4,
         color: "#d9d4c8", textTransform: "uppercase", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{credit.replace(/&amp;/g, "&")}</div>
     )}
     {text.map((s, i) => (
       <div key={i} style={{ marginTop: i ? 4 : 10, opacity: ease(0.6 + i * 0.3, 1.1 + i * 0.3, t) }}>
         <div style={{ display: "inline-block", background: "#0b0b0af0", padding: i ? "6px 12px" : "8px 14px 8px 12px", borderLeft: i ? "none" : `4px solid ${GOLD}`,
-          fontFamily: SANS, fontWeight: i ? 500 : 700, fontSize: i ? 15 : 19, letterSpacing: 2.5, color: i ? "#e6dfd2" : "#fff7ee", textTransform: "uppercase" }}>{s}</div>
+          fontFamily: SANS, fontWeight: i ? 500 : 700, fontSize: fs(i ? 15 : 19), letterSpacing: TALL ? 1 : 2.5, color: i ? "#e6dfd2" : "#fff7ee", textTransform: "uppercase" }}>{s}</div>
       </div>
     ))}
   </div>
@@ -100,7 +100,7 @@ const TypesetPage: React.FC<ShotProps> = ({ clip, t, D }) => {
     <AbsoluteFill style={{ background: GROUND, overflow: "hidden" }}>
       <div style={{ position: "absolute", inset: 0, perspective: 1900, opacity: ease(0.05, 0.6, t) }}>
         <div style={{ position: "absolute", inset: 0, transform: TILT, transformOrigin: "50% 45%" }}>
-          <div style={{ position: "absolute", left: 460, top: 70, width: 1000, minHeight: 1100, background: PAPER, boxShadow: "0 30px 90px #000000e0, 0 6px 18px #00000099",
+          <div style={{ position: "absolute", left: TALL ? 90 : 460, top: TALL ? 300 : 70, width: TALL ? 900 : 1000, minHeight: 1100, background: PAPER, boxShadow: "0 30px 90px #000000e0, 0 6px 18px #00000099",
             transform: `scale(${1 + 0.08 * u})`, transformOrigin: "50% 40%", padding: "80px 96px", boxSizing: "border-box" }}>
             <div style={{ fontFamily: SERIF, fontWeight: 700, fontSize: 26, textAlign: "center", color: INK, textTransform: "uppercase", lineHeight: 1.35 }}>{title}</div>
             {[...Array(4)].map((_, r) => <div key={r} style={{ height: 10, background: "#14242a22", width: `${72 + ((r * 37) % 28)}%`, marginTop: 26 }} />)}
@@ -120,7 +120,7 @@ const TypesetPage: React.FC<ShotProps> = ({ clip, t, D }) => {
           </div>
         </div>
       </div>
-      <AbsoluteFill style={{ background: "radial-gradient(ellipse 75% 70% at 50% 44%, transparent 45%, #000000a8 100%)" }} />
+      <AbsoluteFill style={{ background: TALL ? "linear-gradient(180deg, #00000066 0%, transparent 22%, transparent 56%, #000000d9 68%, #000000f2 100%)" : "radial-gradient(ellipse 75% 70% at 50% 44%, transparent 45%, #000000a8 100%)" }} />
       <Stamp credit="" text={clip.text.filter((s) => !isQuote(s))} t={t} />
     </AbsoluteFill>
   );

@@ -12,7 +12,7 @@ import argparse, json, math, os, sys
 import bpy
 from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import cinematic
+from common import cinematic, lens_for
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 ap = argparse.ArgumentParser()
@@ -207,7 +207,7 @@ VIEWS = {
 }
 path, lens, stop = (([V(0.55, 1.55, 0.95), V(0.02, 0.8, 0.06)], [V(0.2, 1.12, 0.42), V(0.02, 0.8, 0.04)]), 35, 11.0) if close else VIEWS.get(spec.get("view"), VIEWS["wide"])
 bpy.ops.object.camera_add(); cam = bpy.context.object; scene.camera = cam
-cam.data.sensor_fit = "VERTICAL"; cam.data.angle_y = math.radians(lens)
+cam.data.sensor_fit = "VERTICAL"; cam.data.angle_y = lens_for(lens, spec.get("tall"))
 bpy.ops.object.empty_add(location=path[0][1]); aim = bpy.context.object
 track = cam.constraints.new("TRACK_TO"); track.target = aim; track.track_axis = "TRACK_NEGATIVE_Z"; track.up_axis = "UP_Y"
 # A page must stay readable: deep focus close up; a little depth of field on the wide room.
@@ -232,7 +232,7 @@ for k, v in {"taa_render_samples": a.samples, "use_raytracing": False, "use_shad
     except Exception: pass
 try: ee.ray_tracing_options.resolution_scale = "1"
 except Exception: pass
-scene.render.resolution_x, scene.render.resolution_y, scene.render.resolution_percentage = 1920, 1080, a.percent
+scene.render.resolution_x, scene.render.resolution_y, scene.render.resolution_percentage = (*((1080, 1920) if spec.get("tall") else (1920, 1080)), a.percent)
 scene.render.use_motion_blur = True
 # Cinematic look: a warm haze that swallows the back of the room (light on the page shot, so the text stays sharp).
 cine = cinematic(scene, spec, fog=srgb("#120d09"), near=2.5, far=9.0, density=0.08 if close else 0.2,

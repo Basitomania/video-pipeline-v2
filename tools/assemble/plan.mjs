@@ -325,6 +325,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const project = path.resolve(args.project);
   const slug = path.basename(project);
   const log = startRun(project, "plan", { tool: "plan" });
+  // A Short: 9:16, captions word by word, no chapters (tools/shorts.mjs).
+  const tall = fs.existsSync(path.join(project, "short.json")), [W, H] = tall ? [1080, 1920] : [1920, 1080];
   const pub = path.join(root, "remotion", "public", slug);
   // A plan that comes out the same keeps the timeline's date, so a finished render does not look out of date.
   const tlFile = path.join(pub, "timeline.json");
@@ -417,10 +419,12 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     }
     if (visual === "map" && c.sc.map) {
       const fills = mapFills(c.sc, (say) => timeSay(say, c));
-      fs.writeFileSync(path.join(pub, "maps", `${c.sc.id}.json`), JSON.stringify({ ...cropWorld(c.sc.map), fills: fills.rings }));
+      fs.writeFileSync(path.join(pub, "maps", `${c.sc.id}.json`), JSON.stringify({ ...cropWorld(c.sc.map, W, H), fills: fills.rings }));
       map = { ...c.sc.map, world: `maps/${c.sc.id}.json`, fills: fills.spec };
       const span = fitSpan(c.sc.map);
-      if (!args["flat-maps"] && span <= MAX_TERRAIN_SPAN) {
+      // Upright, the relief shows about a third of its width: only for a map whose places all fit in that.
+      const near = (m) => !(m.fills ?? []).length && (m.places ?? []).length > 0 && m.places.every((p) => Math.abs(p.lon - m.center[0]) < span * 0.13);
+      if (!args["flat-maps"] && span <= MAX_TERRAIN_SPAN && (!tall || near(c.sc.map))) {
         const t = terrainTiles(c.sc.map.center, span);
         const missing = t.tiles.filter((q) => !q.exists).length;
         if (missing) console.warn(`  ${c.sc.id}: ${missing} terrain tiles missing, flat map (node tools/maps/terrain.mjs --project ${path.relative(root, project)})`);
@@ -460,7 +464,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   });
   log.step("music-mix", { ms: Date.now() - tMix, cached: mixed, out: `remotion/public/${slug}/mix.wav` });
   const timeline = {
-    project: slug, fps: FPS, width: 1920, height: 1080, durationInFrames: Math.round(total * FPS), transitionFrames: T,
+    project: slug, fps: FPS, width: W, height: H, ...(tall ? { format: "tall", words: cap.words.map((w) => ({ text: w.text, start: +(frames(w.start) / FPS).toFixed(4), end: +(frames(w.end) / FPS).toFixed(4) })) } : {}), durationInFrames: Math.round(total * FPS), transitionFrames: T,
     audio: "mix.wav", clips: out, chapters: chapterList, blender,
     captions: cap.cues.map((q) => ({ start: +(frames(q.start) / FPS).toFixed(4), end: +(frames(q.end) / FPS).toFixed(4), text: q.text })),
   };

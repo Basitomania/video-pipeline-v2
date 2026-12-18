@@ -3,6 +3,7 @@ import { AbsoluteFill, continueRender, delayRender } from "remotion";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { GOLD, MONO, SANS, clamp, ease } from "../theme";
+import { H, SAFE_TOP, TALL, W, fs } from "../size";
 import type { CitySpec } from "../types";
 
 // An illustrative aerial of a real street plan, in the "architect's model" style: OpenStreetMap footprints
@@ -10,7 +11,6 @@ import type { CitySpec } from "../types";
 // clumps of trees in the parks, low warm sun with shadows, and heavy haze. The camera drifts and pushes in
 // on the focus point (the city file's origin), which can carry a red glow and a label.
 
-const W = 1920, H = 1080;
 const FLOOR = 3.4;
 
 type CityData = {
@@ -201,7 +201,7 @@ export const CityShot: React.FC<{ spec: CitySpec; t: number; D: number; src: (f:
   const place = (cam: THREE.PerspectiveCamera, f: THREE.Vector3) => {
     cam.position.set(f.x + dist * Math.cos(elev) * Math.sin(az), dist * Math.sin(elev), f.z + dist * Math.cos(elev) * Math.cos(az));
     cam.lookAt(f);
-    cam.setViewOffset(W, H, 0, -H * 0.04, W, H);
+    cam.setViewOffset(W, H, 0, H * (TALL ? 0.06 : -0.04), W, H);
     cam.updateMatrixWorld();
   };
 
@@ -224,7 +224,7 @@ export const CityShot: React.FC<{ spec: CitySpec; t: number; D: number; src: (f:
   place(cam, city.scene.focus);
   const fp = city.scene.focus.clone().add(new THREE.Vector3(0, 10, 0)).project(cam);
   const fx = ((fp.x + 1) / 2) * W, fy = ((1 - fp.y) / 2) * H;
-  const small = { fontFamily: SANS, fontSize: 13, letterSpacing: 2.5, textTransform: "uppercase" as const, color: "#f3eadacc", textShadow: "0 1px 4px #0006" };
+  const small = { fontFamily: SANS, fontSize: fs(13), letterSpacing: TALL ? 1 : 2.5, textTransform: "uppercase" as const, color: "#f3eadacc", textShadow: "0 1px 4px #0006" };
 
   return (
     <AbsoluteFill style={{ background: HAZE, opacity: ease(0, 0.6, t) }}>
@@ -236,20 +236,20 @@ export const CityShot: React.FC<{ spec: CitySpec; t: number; D: number; src: (f:
       </svg>
       {spec.label && (
         <div style={{ position: "absolute", left: fx, top: fy, transform: "translate(-50%, -100%)", textAlign: "center", opacity: ease(1.6, 2.4, t) }}>
-          <div style={{ ...small, fontSize: 17, fontWeight: 700, color: "#fff7ee", letterSpacing: 4, whiteSpace: "nowrap" }}>{spec.label}</div>
+          <div style={{ ...small, fontSize: fs(17), fontWeight: 700, color: "#fff7ee", letterSpacing: TALL ? 2 : 4, whiteSpace: "nowrap" }}>{spec.label}</div>
           <div style={{ width: 2, height: 46, margin: "10px auto 0", background: "linear-gradient(#fff7ee, #fff7ee55)" }} />
         </div>
       )}
       {/* Stamp and notes sit at the top: the bottom of the frame belongs to the captions. */}
-      <div style={{ position: "absolute", left: 64, top, opacity: ease(0.4, 1.2, t) }}>
+      <div style={{ position: "absolute", left: TALL ? 60 : 64, top: TALL ? SAFE_TOP : top, maxWidth: TALL ? 900 : undefined, opacity: ease(0.4, 1.2, t) }}>
         <div style={{ width: 36, height: 3, background: GOLD, marginBottom: 12 }} />
-        {spec.date && <div style={{ fontFamily: SANS, fontWeight: 700, fontSize: 22, letterSpacing: 3.5, color: "#fff7ee", textTransform: "uppercase", textShadow: "0 1px 6px #0007" }}>{spec.date}</div>}
+        {spec.date && <div style={{ fontFamily: SANS, fontWeight: 700, fontSize: fs(22), letterSpacing: TALL ? 2 : 3.5, color: "#fff7ee", textTransform: "uppercase", textShadow: "0 1px 6px #0007" }}>{spec.date}</div>}
         {spec.place && <div style={{ ...small, marginTop: 6 }}>{spec.place}</div>}
-        <div style={{ ...small, fontSize: 11, color: "#f3eada99", marginTop: 14 }}>
+        <div style={{ ...small, fontSize: TALL ? 22 : 11, color: "#f3eada99", marginTop: 14 }}>
           {spec.caption ?? (spec.year && spec.year < 1990 ? "Illustrative · today's street plan · heights simplified" : "Illustrative · street plan")}
         </div>
       </div>
-      <div style={{ position: "absolute", right: 46, top: 34, padding: "6px 12px", background: "#071419c0", fontFamily: MONO, fontSize: 13,
+      <div style={{ position: "absolute", ...(TALL ? { left: 60, top: SAFE_TOP - 50 } : { right: 46, top: 34 }), padding: "6px 12px", background: "#071419c0", fontFamily: MONO, fontSize: TALL ? 18 : 13,
         letterSpacing: 1.5, color: "#c9d6d6", textTransform: "uppercase" }}>{city.data.credit}</div>
     </AbsoluteFill>
   );

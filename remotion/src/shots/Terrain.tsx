@@ -4,13 +4,13 @@ import * as THREE from "three";
 import type { ShotProps } from "./Cards";
 import type { MapSpec } from "../types";
 import { GOLD, MONO, RED, SANS, clamp, ease } from "../theme";
+import { H, SAFE_TOP, TALL, W, fs } from "../size";
 import { FILL, FillLabel, MapStamp, STYLE, Tag, fillAlpha, fitSpan } from "./Map";
 
 // A map shot as 3D relief: elevation tiles (plan.mjs copies them in) become a lit mesh, tinted in the
 // map palette, and the camera tilts down and pushes in over the shot. Places, arrows, sourced lines,
 // labels and the on-screen text follow the flat map's rules, placed by projecting onto the terrain.
 
-const W = 1920, H = 1080;
 const COAST = 3; // metres treated as sea level: the source has a mesh of 0-1 m values in shallow water
 const MAX_VERTS = 1.6e6;
 const BG = "#080909";
@@ -158,7 +158,7 @@ export const TerrainShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
 
   // Camera: the flat map's framing (fitted span, 1.35x push-in), seen from 60 degrees tilting to 42,
   // with a slight orbit. Visible width at the target is 0.953 x distance for a 30-degree lens at 16:9.
-  const span = fitSpan(m);
+  const span = fitSpan(m, 1920, 1080); // the elevation tiles are cut for this
   const u = ease(0, D, t);
   const spanUnits = (span / 360) * N * (1.35 - 0.35 * u);
   const dist = spanUnits / 0.953;
@@ -168,7 +168,7 @@ export const TerrainShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
     cam.position.set(target.x + dist * Math.cos(tilt) * Math.sin(az), target.y + dist * Math.sin(tilt), target.z + dist * Math.cos(tilt) * Math.cos(az));
     cam.lookAt(target);
     // The target sits a little above the middle of the frame, as on the flat map.
-    cam.setViewOffset(W, H, 0, H * 0.03, W, H);
+    cam.setViewOffset(W, H, 0, H * (TALL ? 0.09 : 0.03), W, H);
     cam.updateMatrixWorld();
   };
   const proj = (v: THREE.Vector3, cam: THREE.PerspectiveCamera) => { const p = v.clone().project(cam); return [(p.x + 1) / 2 * W, (1 - p.y) / 2 * H, p.z]; };
@@ -293,17 +293,17 @@ export const TerrainShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
       })}
       {labels.regions.map((r, i) => (
         <div key={`r${i}`} style={{ position: "absolute", left: r.x, top: r.y, transform: "translate(-50%, -50%)", whiteSpace: "nowrap", opacity: r.a * (r.water ? 0.7 : 0.82),
-          fontFamily: SANS, fontWeight: r.water ? 500 : 600, fontSize: r.water ? 17 : 22, letterSpacing: r.water ? 5 : 9, textTransform: "uppercase",
+          fontFamily: SANS, fontWeight: r.water ? 500 : 600, fontSize: fs(r.water ? 17 : 22), letterSpacing: r.water ? 5 : 9, textTransform: "uppercase",
           color: r.water ? "#a9a8a2" : "#ece6da", textShadow: "0 1px 8px #000000cc" }}>{r.name}</div>
       ))}
       {labels.places.map((p, i) => (
-        <div key={`p${i}`} style={{ position: "absolute", top: p.y - 15, ...(p.left ? { right: W - p.x + 20 } : { left: p.x + 20 }), opacity: p.a, whiteSpace: "nowrap",
-          fontFamily: SANS, fontWeight: 600, fontSize: 22, letterSpacing: 3, textTransform: "uppercase", color: "#f4efe6", textShadow: "0 0 8px #000, 0 1px 3px #000" }}>{p.name}</div>
+        <div key={`p${i}`} style={{ position: "absolute", top: p.y - fs(22) * 0.68, ...(p.left ? { right: W - p.x + 20 } : { left: p.x + 20 }), opacity: p.a, whiteSpace: "nowrap",
+          fontFamily: SANS, fontWeight: TALL ? 700 : 600, fontSize: fs(22), letterSpacing: TALL ? 1 : 3, textTransform: "uppercase", color: "#f4efe6", textShadow: "0 0 8px #000, 0 1px 3px #000" }}>{p.name}</div>
       ))}
       {labels.lines.map((l, i) => <Tag key={`l${i}`} text={l.text} x={l.x} y={l.y} bar={l.color} opacity={l.a} />)}
       <MapStamp label={m.label} text={clip.text.slice(0, 2)} top={ty} t={t} />
-      <div style={{ position: "absolute", right: 46, top: clip.credit ? 80 : 34, padding: "6px 12px", background: "#0b0b0ac0", fontFamily: MONO, fontSize: 13,
-        letterSpacing: 1.5, color: "#c9d6d6", textTransform: "uppercase" }}>{T.credit}</div>
+      <div style={{ position: "absolute", ...(TALL ? { left: 60, top: SAFE_TOP - 50 } : { right: 46, top: clip.credit ? 80 : 34 }), padding: "6px 12px", background: "#0b0b0ac0", fontFamily: MONO, fontSize: TALL ? 17 : 13,
+        letterSpacing: TALL ? 0 : 1.5, color: "#c9d6d6", textTransform: "uppercase" }}>{T.credit}</div>
     </AbsoluteFill>
   );
 };
@@ -313,7 +313,7 @@ export const TerrainShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
 function layout(m: MapSpec, t: number, P: (lon: number, lat: number, lift?: number) => number[]) {
   const places = (m.places ?? []).map((p, i) => {
     const [x, y, z] = P(p.lon, p.lat, 0.5);
-    return { name: p.name, x, y, left: x > W * 0.72, a: z < 1 ? ease(0.3 + i * 0.25, 0.7 + i * 0.25, t) : 0 };
+    return { name: p.name, x, y, left: x > W * (TALL ? 0.55 : 0.72), a: z < 1 ? ease(0.3 + i * 0.25, 0.7 + i * 0.25, t) : 0 };
   });
   const boxes = places.map((p) => ({ x0: p.left ? p.x - 30 - p.name.length * 17 : p.x - 15, x1: p.left ? p.x + 15 : p.x + 30 + p.name.length * 17, y0: p.y - 26, y1: p.y + 20 }));
   const regions = (m.regions ?? []).map((r, i) => {
@@ -322,7 +322,7 @@ function layout(m: MapSpec, t: number, P: (lon: number, lat: number, lift?: numb
     let y = y0;
     const half = r.name.length * (water ? 8 : 11.5);
     for (let k = 0; k < 3 && boxes.some((b) => x + half > b.x0 && x - half < b.x1 && y + 20 > b.y0 && y - 20 < b.y1); k++) y += 48;
-    const edge = Math.min(x - half - 40, W - 40 - half - x, y - 150, H - 230 - y) / 60;
+    const edge = Math.min(x - half - 40, W - 40 - half - x, y - (TALL ? 400 : 150), H - (TALL ? 680 : 230) - y) / 60;
     return { name: r.name, x, y, water, a: z < 1 ? ease(0.2 + i * 0.2, 0.9 + i * 0.2, t) * clamp(edge, 0, 1) : 0 };
   });
   const lines = (m.lines ?? []).flatMap((ln, i) => {
@@ -333,10 +333,10 @@ function layout(m: MapSpec, t: number, P: (lon: number, lat: number, lift?: numb
     const tw = ln.label.length * 17 + 60, th = 44;
     // First spot beside the line's middle that is in frame and clear of town names.
     const spots = [[x + 60, y], [x - 60 - tw, y], [x - tw / 2, y - 80], [x - tw / 2, y + 80], [x + 60, y + 70], [x - 60 - tw, y - 70]];
-    const clear = ([sx, sy]: number[]) => sx > 40 && sx + tw < W - 40 && sy - th / 2 > 140 && sy + th / 2 < H - 230
+    const clear = ([sx, sy]: number[]) => sx > 40 && sx + tw < W - 40 && sy - th / 2 > (TALL ? 400 : 140) && sy + th / 2 < H - (TALL ? 680 : 230)
       && !boxes.some((b) => sx + tw > b.x0 && sx < b.x1 && sy + th / 2 > b.y0 && sy - th / 2 < b.y1);
     const [sx, sy] = spots.find(clear) ?? spots[0];
-    return [{ text: ln.label, x: sx, y: clamp(sy, 140, H - 240), color: (STYLE[ln.style] ?? STYLE.border).color, a: ease(0.6, 1, p) }];
+    return [{ text: ln.label, x: sx, y: clamp(sy, TALL ? 400 : 140, H - (TALL ? 690 : 240)), color: (STYLE[ln.style] ?? STYLE.border).color, a: ease(0.6, 1, p) }];
   });
   return { regions, places, lines };
 }

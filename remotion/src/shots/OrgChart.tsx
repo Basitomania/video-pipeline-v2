@@ -1,13 +1,13 @@
 import { AbsoluteFill } from "remotion";
 import type { OrgSpec } from "../types";
 import { GOLD, INK, MONO, PAPER, RED, SANS, clamp, ease } from "../theme";
+import { H, TALL, W } from "../size";
 import { MapStamp } from "./Map";
 
 // Who answered to whom: a tree of typed paper tags on the dark ground, built level by level (each link draws down
 // from its parent, then the tag drops in). A dashed red link is a contested or irregular one, with its label on the
 // line. A node lights up red when the narrator names it (highlights, timed by plan.mjs). Several roots sit side by side.
-const W = 1920, H = 1080;
-const TOP = 300, BOTTOM = 820, BOX_H = 104;
+const TOP = TALL ? 430 : 300, BOTTOM = TALL ? 1180 : 820, BOX_H = TALL ? 132 : 104;
 
 type Placed = { id: string; label: string; sub: string; x: number; y: number; w: number; level: number; parent: string | null; link: string; linkLabel: string };
 
@@ -19,8 +19,8 @@ function layout(org: OrgSpec): Placed[] {
   const depth = (id: string): number => { const k = kids(id); return 1 + (k.length ? Math.max(...k.map((c) => depth(c.id))) : 0); };
   const levels = Math.max(1, ...roots.map((r) => depth(r.id)));
   const totalLeaves = roots.reduce((a, r) => a + leaves(r.id), 0);
-  const slot = Math.min(460, (W - 240) / totalLeaves);
-  const boxW = clamp(slot - 40, 240, 400);
+  const slot = Math.min(460, (W - (TALL ? 70 : 240)) / totalLeaves);
+  const boxW = clamp(slot - (TALL ? 34 : 40), 240, TALL ? 470 : 400);
   const gapY = levels > 1 ? (BOTTOM - TOP - BOX_H) / (levels - 1) : 0;
   const out: Placed[] = [];
   let cursor = W / 2 - (totalLeaves * slot) / 2;
@@ -75,7 +75,7 @@ export const OrgChartShot: React.FC<{ org: OrgSpec; t: number; D: number; top: n
           const y = (p.y + BOX_H + n.y) / 2;
           return (
             <div key={`l${n.id}`} style={{ position: "absolute", left: n.x, top: y + (n.x === p.x ? 0 : 20), transform: "translate(-50%, -50%)", opacity: a, whiteSpace: "nowrap",
-              background: "#0b0b0ae6", border: `1.5px solid ${n.link === "dashed" ? RED : "#cfc6b4"}`, padding: "6px 14px", fontFamily: MONO, fontSize: 17, letterSpacing: 2,
+              background: "#0b0b0ae6", border: `1.5px solid ${n.link === "dashed" ? RED : "#cfc6b4"}`, padding: "6px 14px", fontFamily: MONO, fontSize: TALL ? 30 : 17, letterSpacing: TALL ? 1 : 2,
               color: n.link === "dashed" ? "#ffb3a6" : "#e9e2d4", textTransform: "uppercase" }}>{n.linkLabel}</div>
           );
         })}
@@ -88,8 +88,8 @@ export const OrgChartShot: React.FC<{ org: OrgSpec; t: number; D: number; top: n
               display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", textAlign: "center", padding: "0 18px",
               transform: `rotate(${((n.x * 7 + n.y * 3) % 5 - 2) * 0.25}deg) scale(${1 + 0.03 * h})` }}>
               <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 8, background: h ? RED : n.level === 0 ? GOLD : "#8c8273" }} />
-              <div style={{ fontFamily: MONO, fontWeight: 700, fontSize: n.label.length > 22 ? 22 : 26, letterSpacing: 1.5, color: "#1b1915", textTransform: "uppercase", lineHeight: 1.15 }}>{n.label}</div>
-              {n.sub && <div style={{ marginTop: 8, fontFamily: SANS, fontWeight: 500, fontSize: 17, letterSpacing: 1.5, color: h ? "#b3261e" : "#5d564b", textTransform: "uppercase" }}>{n.sub}</div>}
+              <div style={{ fontFamily: MONO, fontWeight: 700, fontSize: TALL ? Math.min(40, Math.floor((n.w - 50) / (Math.max(...n.label.split(" ").map((w) => w.length), n.label.length / 2) * 0.64))) : n.label.length > 22 ? 22 : 26, letterSpacing: TALL ? 0 : 1.5, color: "#1b1915", textTransform: "uppercase", lineHeight: 1.15 }}>{n.label}</div>
+              {n.sub && <div style={{ marginTop: 8, fontFamily: SANS, fontWeight: TALL ? 600 : 500, fontSize: TALL ? 24 : 17, letterSpacing: TALL ? 0 : 1.5, color: h ? "#b3261e" : "#5d564b", textTransform: "uppercase" }}>{n.sub}</div>}
             </div>
           );
         })}

@@ -64,7 +64,7 @@ export function segmentsOf(project, timeline, quality = "final") {
   const versions = JSON.parse(fs.readFileSync(path.join(remotionDir, "package.json"), "utf8")).dependencies;
   const hashes = {}, fileHash = (f) => (hashes[f] ??= sha(fs.readFileSync(path.join(pub, f))));
   const bare = (c) => { if (!c) return null; const { from, ...rest } = c; return rest; };
-  const { fps, width, height, transitionFrames, clips, captions, chapters } = timeline;
+  const { fps, width, height, transitionFrames, clips, chapters } = timeline, captions = timeline.words ?? timeline.captions;
   const ms = (x) => Math.round(x * 1000);
   return clips.map((c, i) => {
     const prev = clips[i - 1] ?? null, a = c.from / fps, b = (c.from + c.frames) / fps;
@@ -74,7 +74,7 @@ export function segmentsOf(project, timeline, quality = "final") {
       codeHash(c.visual), prev && codeHash(prev.visual), i === clips.length - 1])).slice(0, 24);
     const mid = a + (b - a) / 2, ch = (chapters ?? []).filter((x) => x.start <= mid).at(-1);
     const file = path.join(dir, `${key}.mp4`);
-    return { i, id: c.id, chapter: ch?.id ?? null, visual: c.visual, from: c.from, frames: c.frames, key, file, cached: fs.existsSync(file) };
+    return { i, id: c.id, chapter: ch?.id ?? null, visual: c.visual, from: c.from, frames: c.frames, key, file, cached: fs.existsSync(file), format: timeline.format };
   });
 }
 
@@ -102,7 +102,7 @@ export async function renderSegments(project, segments, { quality = "final", onD
   const serveUrl = await bundle({ entryPoint: path.join(src, "index.ts"), publicDir: path.join(remotionDir, "public"), symlinkPublicDir: true });
   const browser = await openBrowser("chrome", { browserExecutable, chromiumOptions });
   try {
-    const inputProps = { project: path.basename(project) };
+    const inputProps = { project: path.basename(project), ...(segments[0]?.format ? { format: segments[0].format } : {}) };
     const common = { serveUrl, inputProps, puppeteerInstance: browser, browserExecutable, chromiumOptions, logLevel: "error" };
     const composition = await selectComposition({ ...common, id: "Documentary" });
     const stretches = [];

@@ -1,13 +1,13 @@
 import { AbsoluteFill, Img } from "remotion";
 import type { BoardItem, BoardShot as Board } from "../types";
 import { SANS, clamp, ease } from "../theme";
+import { H, TALL, W } from "../size";
 
 // The evidence board (tools/assemble/board.mjs lays it out): polaroids, index cards, sticky notes and red tape
 // labels pinned to a dark board, joined by red string. The board is seen at a slight tilt under a spotlight;
 // the camera drifts in on the items this shot adds, which drop in one by one before their strings draw on,
 // or pulls back to show the whole board.
 
-const W = 1920, H = 1080;
 const HAND = '"Bradley Hand", "Noteworthy", "Marker Felt", cursive';
 const PAD = 2400; // board surface beyond the layout, so its edge never shows
 
@@ -17,7 +17,7 @@ const bbox = (items: BoardItem[]): Box => items.length
   : [0, 0, W, H];
 // The camera for a box: centre and scale so the box (with a margin) fills the frame above the captions.
 // TILT_ZOOM is the stage's own zoom (it hides the tilted board's edges), so the fit allows for it.
-const TILT_ZOOM = 1.16, CAPTIONS = 150;
+const TILT_ZOOM = 1.16, CAPTIONS = TALL ? 560 : 150;
 const frame = ([x0, y0, x1, y1]: Box, margin: number) => {
   const w = (x1 - x0) * margin, h = (y1 - y0) * margin;
   const s = clamp(Math.min(W / w, (H - CAPTIONS) / h) / TILT_ZOOM, 0.2, 1.3);

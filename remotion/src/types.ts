@@ -56,6 +56,7 @@ export type Timeline = {
   project: string; fps: number; width: number; height: number; durationInFrames: number; transitionFrames: number;
   audio: string; clips: Clip[]; chapters: { id: string; title: string; start: number }[];
   captions: { start: number; end: number; text: string }[];
+  format?: "tall"; words?: { text: string; start: number; end: number }[];   // a Short: 9:16, captioned word by word
 };
 
 // An org chart: nodes with their parent (none for a root); "dashed" marks a contested or irregular link.

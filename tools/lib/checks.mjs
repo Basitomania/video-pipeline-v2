@@ -110,6 +110,11 @@ export function checkRender(project, file) {
     out.push(Math.abs(d - want) < 0.2 ? ok("Length matches the timeline", `${d.toFixed(1)} s`) : fail("Length matches the timeline", `${name}: ${d.toFixed(1)} s vs ${want.toFixed(1)} s planned (render is older than the plan?)`));
     if (fs.statSync(file).mtimeMs < fs.statSync(tf).mtimeMs) out.push(warn("Render is newer than the plan", "the timeline changed after this render"));
   }
+  if (fs.existsSync(path.join(project, "short.json"))) {
+    const size = execFileSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x", file]).toString().trim(), d = probe(file);
+    out.push(size === "1080x1920" ? ok("Upright, full size", size) : fail("Upright, full size", `${size}, not 1080x1920`));
+    out.push(d > 180 ? fail("Short enough for YouTube Shorts", `${d.toFixed(0)} s, over 180`) : d < 60 || d > 90 ? warn("60 to 90 seconds", `${d.toFixed(0)} s`) : ok("60 to 90 seconds", `${d.toFixed(0)} s`));
+  }
   const ebur = run("ffmpeg", ["-nostats", "-i", file, "-vn", "-af", "ebur128=peak=true", "-f", "null", "-"]);
   const I = +(ebur.match(/I:\s+(-?[\d.]+) LUFS/g)?.at(-1)?.match(/-?[\d.]+/)?.[0] ?? NaN);
   const peak = +(ebur.match(/Peak:\s+(-?[\d.]+) dBFS/g)?.at(-1)?.match(/-?[\d.]+/)?.[0] ?? NaN);

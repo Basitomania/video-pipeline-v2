@@ -4,6 +4,8 @@ import { fade } from "@remotion/transitions/fade";
 import type { Timeline } from "./types";
 import { Shot } from "./shots/Shot";
 import { SANS, ease } from "./theme";
+import { TALL } from "./size";
+import { TallCaptions } from "./shots/Tall";
 
 // Shots play in a TransitionSeries with crossfades. A transition overlaps two shots and would
 // shorten the film, pulling every later picture ahead of its words; so each shot except the last
@@ -35,6 +37,7 @@ export const Documentary: React.FC<{ project: string; timeline: Timeline | null 
 // Captions run on the narration's clock across the whole film, so they never jump at a cut.
 const Captions: React.FC<{ timeline: Timeline }> = ({ timeline }) => {
   const t = useCurrentFrame() / timeline.fps;
+  if (TALL) return <TallCaptions words={timeline.words ?? []} t={t} />;
   const cue = timeline.captions.find((c) => t >= c.start && t < c.end);
   return (
     <AbsoluteFill style={{ pointerEvents: "none" }}>

@@ -17,7 +17,7 @@ import path from "node:path";
 let current = null;
 export const currentRun = () => current;
 
-const SCENE = /^\s*(C\d+-S\d+)\b/;
+const SCENE = /^\s*(C\d+-S\d+|S\d+-\d+)\b/;
 
 // Command arguments are logged without secrets: a flag that names one (--key, --api-token, --secret=...) keeps its
 // name but its value becomes "***", whether it is given as "--key=value" or as the next argument; and any argument

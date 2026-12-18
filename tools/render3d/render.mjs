@@ -48,7 +48,7 @@ for (const s of J(path.join(project, "scenes.json")).scenes) {
   execFileSync(BLENDER, ["-b", "--factory-startup", "--python", scriptFor(spec.set), "--", "--spec", specFile, "--out", work, "--seconds", String(dur), "--fps", String(timeline.fps),
     "--samples", String(samples), "--percent", String(QUALITY[quality].percent)], { stdio: ["ignore", "ignore", "pipe"], maxBuffer: 1 << 26 });
   // Always full size on disk, so a shot looks the same size whichever clip it plays.
-  execFileSync("ffmpeg", ["-v", "error", "-y", "-framerate", String(timeline.fps), "-i", path.join(work, "frame_%04d.png"), "-vf", "scale=1920:1080", "-c:v", "libx264",
+  execFileSync("ffmpeg", ["-v", "error", "-y", "-framerate", String(timeline.fps), "-i", path.join(work, "frame_%04d.png"), "-vf", spec.tall ? "scale=1080:1920" : "scale=1920:1080", "-c:v", "libx264",
     "-crf", quality === "draft" ? "22" : "16", "-pix_fmt", "yuv420p", `${file}.tmp.mp4`]);
   fs.renameSync(`${file}.tmp.mp4`, file);
   fs.rmSync(work, { recursive: true, force: true });

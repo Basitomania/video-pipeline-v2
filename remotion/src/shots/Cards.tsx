@@ -1,6 +1,8 @@
 import { AbsoluteFill } from "remotion";
 import type { Clip } from "../types";
 import { DIM, GOLD, HEAVY, INK, MONO, PAPER, RED, SERIF, ease } from "../theme";
+import { TALL, fitWord } from "../size";
+import { TallTimeline } from "./Tall";
 
 export type ShotProps = { clip: Clip; t: number; D: number; src: (f: string) => string };
 
@@ -13,9 +15,9 @@ const unquote = (s: string) => s.trim().replace(/^["“'‘]|["”'’]$/g, "");
 export const TitleCard: React.FC<ShotProps> = ({ clip, t }) => {
   const a = ease(0.1, 0.7, t);
   return (
-    <AbsoluteFill style={{ alignItems: "center", justifyContent: "center", paddingBottom: 120 }}>
-      <div style={{ opacity: a, transform: `scale(${0.96 + 0.04 * ease(0, 1.2, t)})`, textAlign: "center", maxWidth: 1400 }}>
-        <div style={{ fontFamily: HEAVY, fontWeight: 900, fontSize: 108, lineHeight: 1.1, color: PAPER, textWrap: "balance", textShadow: "0 8px 30px #0008" }}>
+    <AbsoluteFill style={{ alignItems: "center", justifyContent: "center", paddingBottom: TALL ? 420 : 120 }}>
+      <div style={{ opacity: a, transform: `scale(${0.96 + 0.04 * ease(0, 1.2, t)})`, textAlign: "center", maxWidth: TALL ? 940 : 1400 }}>
+        <div style={{ fontFamily: HEAVY, fontWeight: 900, fontSize: TALL ? fitWord(clip.text[0] ?? clip.asset, 108, 920) : 108, lineHeight: 1.1, color: PAPER, textWrap: "balance", textShadow: "0 8px 30px #0008" }}>
           {clip.text[0] ?? clip.asset}
         </div>
         <div style={{ height: 6, background: GOLD, width: 420 * ease(0.4, 1.2, t), margin: "40px auto 0" }} />
@@ -25,13 +27,13 @@ export const TitleCard: React.FC<ShotProps> = ({ clip, t }) => {
 };
 
 export const DataCard: React.FC<ShotProps> = ({ clip, t }) => (
-  <AbsoluteFill style={{ alignItems: "center", justifyContent: "center", paddingBottom: 100 }}>
-    <div style={{ fontFamily: HEAVY, fontWeight: 900, fontSize: 150, color: GOLD, opacity: ease(0.1, 0.6, t),
-      transform: `translateY(${20 * (1 - ease(0.1, 0.7, t))}px)`, textShadow: "0 8px 30px #0008", textAlign: "center", maxWidth: 1700 }}>
+  <AbsoluteFill style={{ alignItems: "center", justifyContent: "center", paddingBottom: TALL ? 440 : 100 }}>
+    <div style={{ fontFamily: HEAVY, fontWeight: 900, fontSize: TALL ? fitWord(clip.text[0], 190, 960) : 150, ...(TALL ? { lineHeight: 1.04 } : {}), color: GOLD, opacity: ease(0.1, 0.6, t),
+      transform: `translateY(${20 * (1 - ease(0.1, 0.7, t))}px)`, textShadow: "0 8px 30px #0008", textAlign: "center", maxWidth: TALL ? 980 : 1700 }}>
       {clip.text[0]}
     </div>
     {clip.text.slice(1).map((s, i) => (
-      <div key={i} style={{ fontFamily: MONO, fontWeight: 700, fontSize: 30, letterSpacing: 3, color: PAPER, textTransform: "uppercase",
+      <div key={i} style={{ fontFamily: MONO, fontWeight: 700, fontSize: TALL ? 40 : 30, letterSpacing: TALL ? 1 : 3, color: PAPER, textTransform: "uppercase", ...(TALL ? { maxWidth: 900, textAlign: "center" as const, lineHeight: 1.25 } : {}),
         marginTop: i ? 14 : 34, opacity: ease(0.6 + i * 0.3, 1.1 + i * 0.3, t) }}>{s}</div>
     ))}
   </AbsoluteFill>
@@ -57,19 +59,19 @@ export const QuoteCard: React.FC<ShotProps> = ({ clip, t, D }) => {
   const span = punch.length ? D * 0.62 : D;
   const many = quotes.length > 1;
   return (
-    <AbsoluteFill style={{ alignItems: "center", justifyContent: "center", gap: 36, paddingBottom: punch.length ? 220 : 120 }}>
+    <AbsoluteFill style={{ alignItems: "center", justifyContent: "center", gap: 36, paddingBottom: TALL ? 440 : punch.length ? 220 : 120 }}>
       {quotes.map((q, i) => {
         const [body, by] = q.split(/\s[—–]\s/);
         const appear = 0.15 + i * (span / Math.max(quotes.length, 1)) * 0.5;
         const a = ease(appear, appear + 0.5, t) * (punch.length ? 1 - 0.55 * ease(span, span + 0.6, t) : 1);
         return (
           <div key={i} style={{ opacity: a, transform: `translateY(${30 * (1 - ease(appear, appear + 0.6, t))}px) rotate(${i % 2 ? 0.7 : -0.7}deg)`,
-            width: 1260, background: PAPER, boxShadow: "0 18px 40px #0009", padding: many ? "40px 64px" : "64px 72px" }}>
+            width: TALL ? 920 : 1260, background: PAPER, boxShadow: "0 18px 40px #0009", padding: TALL ? "48px 52px" : many ? "40px 64px" : "64px 72px" }}>
             <div style={{ fontFamily: SERIF, fontStyle: "italic", fontSize: many ? 46 : 58, lineHeight: 1.32, color: INK, textWrap: "pretty" }}>
               <Highlight p={ease(appear + 0.6, appear + 2.2, t)}>{paraphrase ? body : `“${unquote(body)}”`}</Highlight>
             </div>
             {(by || attrib[i] || (quotes.length === 1 && attrib.length)) && (
-              <div style={{ fontFamily: MONO, fontWeight: 700, fontSize: 24, color: "#5d5140", letterSpacing: 1, marginTop: 24 }}>
+              <div style={{ fontFamily: MONO, fontWeight: 700, fontSize: TALL ? 30 : 24, color: "#5d5140", letterSpacing: TALL ? 0 : 1, marginTop: 24 }}>
                 — {(by ?? (quotes.length === 1 ? attrib.join(", ") : attrib[i])).replace(/^[—–-]\s*/, "")}
               </div>
             )}
@@ -77,14 +79,15 @@ export const QuoteCard: React.FC<ShotProps> = ({ clip, t, D }) => {
         );
       })}
       {punch.map((p, i) => (
-        <div key={i} style={{ position: "absolute", bottom: 250 + (punch.length - 1 - i) * 90, fontFamily: HEAVY, fontWeight: 900, fontSize: 72, color: GOLD,
+        <div key={i} style={{ position: "absolute", bottom: (TALL ? 660 : 250) + (punch.length - 1 - i) * 90, fontFamily: HEAVY, fontWeight: 900, fontSize: 72, color: GOLD,
           opacity: ease(span, span + 0.5, t), textShadow: "0 6px 24px #000a" }}>{p}</div>
       ))}
     </AbsoluteFill>
   );
 };
 
-export const TimelineCard: React.FC<ShotProps> = ({ clip, t, D }) => {
+export const TimelineCard: React.FC<ShotProps> = ({ clip, t, D, src }) => {
+  if (TALL) return <TallTimeline clip={clip} t={t} D={D} src={src} />;
   const items = clip.text.filter((s) => !isSource(s));
   const source = clip.text.find(isSource);
   const x0 = 270, x1 = 1650, y = 500;

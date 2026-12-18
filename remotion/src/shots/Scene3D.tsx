@@ -3,6 +3,8 @@ import { AbsoluteFill, OffthreadVideo, continueRender, delayRender } from "remot
 import * as THREE from "three";
 import type { Scene3DSpec } from "../types";
 import { GOLD, MONO, SANS, clamp, ease } from "../theme";
+import { H, SAFE_TOP, TALL, W, fs } from "../size";
+import { Shade } from "./Tall";
 
 // Illustrative 3D reconstructions in the "architect's model" style: simple shapes, faceless mannequin figures,
 // warm low light, haze and grain, the camera always moving. The sets (tools/render3d/clips.mjs lists them all):
@@ -11,7 +13,6 @@ import { GOLD, MONO, SANS, clamp, ease } from "../theme";
 //   chamber  a legislative chamber: tiers of seated figures around a rostrum
 // Each shot is labelled "Illustrative reconstruction"; any text on it comes from the narration.
 
-const W = 1920, H = 1080;
 const SUIT = "#2b2926", SKIN = "#cdb8a0";
 
 // ---------------------------------------------------------------- shared pieces
@@ -251,8 +252,8 @@ export const Scene3DShot: React.FC<{ spec: Scene3DSpec; t: number; D: number; sr
     renderer.render(rig.scene, camera);
   });
 
-  const cine = spec.look !== "clean", BAR = Math.round((H - W / 2.39) / 2);
-  const small = { fontFamily: SANS, fontSize: 13, letterSpacing: 2.5, textTransform: "uppercase" as const, color: "#f3eadacc", textShadow: "0 1px 4px #0008" };
+  const cine = !TALL && spec.look !== "clean", BAR = Math.round((H - W / 2.39) / 2);
+  const small = { fontFamily: SANS, fontSize: fs(13), letterSpacing: TALL ? 1 : 2.5, textTransform: "uppercase" as const, color: "#f3eadacc", textShadow: "0 1px 4px #0008" };
   return (
     <AbsoluteFill style={{ background: "#0b0908", opacity: ease(0, 0.6, t) }}>
       {rendered
@@ -263,22 +264,23 @@ export const Scene3DShot: React.FC<{ spec: Scene3DSpec; t: number; D: number; sr
         <filter id="sgrain"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" stitchTiles="stitch" /></filter>
         <rect width="100%" height="100%" filter="url(#sgrain)" />
       </svg>
+      {TALL && <Shade />}
       {/* Cinematic look: 2.39:1 letterbox bars slide in; the stamp sits in the top bar, the captions in the bottom one. */}
       {cine && <>
         <div style={{ position: "absolute", left: 0, right: 0, top: 0, height: BAR * ease(0, 0.7, t), background: "#000" }} />
         <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: BAR * ease(0, 0.7, t), background: "#000" }} />
       </>}
-      <div style={{ position: "absolute", left: 64, top: cine && top < 100 ? 20 : top, opacity: ease(0.4, 1.2, t) }}>
+      <div style={{ position: "absolute", left: TALL ? 60 : 64, top: TALL ? SAFE_TOP : cine && top < 100 ? 20 : top, maxWidth: TALL ? 900 : undefined, opacity: ease(0.4, 1.2, t) }}>
         <div style={{ width: 36, height: 3, background: GOLD, marginBottom: 12 }} />
-        {spec.date && <div style={{ fontFamily: SANS, fontWeight: 700, fontSize: 22, letterSpacing: 3.5, color: "#fff7ee", textTransform: "uppercase", textShadow: "0 1px 6px #0009" }}>{spec.date}</div>}
+        {spec.date && <div style={{ fontFamily: SANS, fontWeight: 700, fontSize: fs(22), letterSpacing: TALL ? 2 : 3.5, color: "#fff7ee", textTransform: "uppercase", textShadow: "0 1px 6px #0009" }}>{spec.date}</div>}
         {spec.place && <div style={{ ...small, marginTop: 6 }}>{spec.place}</div>}
-        <div style={{ ...small, fontSize: 11, color: "#f3eada99", marginTop: 14 }}>Illustrative reconstruction</div>
+        <div style={{ ...small, fontSize: TALL ? 22 : 11, color: "#f3eada99", marginTop: 14 }}>Illustrative reconstruction</div>
       </div>
       {spec.figure && (
-        <div style={{ position: "absolute", left: 64, bottom: cine ? BAR + 34 : 170, opacity: ease(0.8, 1.5, t), transform: `translateY(${16 * (1 - ease(0.8, 1.5, t))}px)` }}>
-          <div style={{ fontFamily: SANS, fontWeight: 800, fontSize: 66, color: "#fff7ee", letterSpacing: 1, textShadow: "0 4px 24px #000c" }}>{spec.figure}</div>
+        <div style={{ position: "absolute", left: TALL ? 60 : 64, bottom: TALL ? H - 1270 : cine ? BAR + 34 : 170, opacity: ease(0.8, 1.5, t), transform: `translateY(${16 * (1 - ease(0.8, 1.5, t))}px)` }}>
+          <div style={{ fontFamily: SANS, fontWeight: 800, fontSize: TALL ? 118 : 66, ...(TALL ? { lineHeight: 1 } : {}), color: "#fff7ee", letterSpacing: 1, textShadow: "0 4px 24px #000c" }}>{spec.figure}</div>
           {(spec.lines ?? []).map((l, i) => (
-            <div key={i} style={{ fontFamily: MONO, fontSize: 17, letterSpacing: 2.5, color: "#efe6d6", textTransform: "uppercase", marginTop: i ? 6 : 12, textShadow: "0 1px 8px #000",
+            <div key={i} style={{ fontFamily: MONO, fontSize: fs(17), letterSpacing: TALL ? 1 : 2.5, color: "#efe6d6", textTransform: "uppercase", marginTop: i ? 6 : 12, textShadow: "0 1px 8px #000",
               opacity: ease(1.4 + i * 0.4, 2 + i * 0.4, t) }}>{l}</div>
           ))}
         </div>

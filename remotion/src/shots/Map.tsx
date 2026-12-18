@@ -3,13 +3,14 @@ import { AbsoluteFill, continueRender, delayRender, staticFile } from "remotion"
 import type { ShotProps } from "./Cards";
 import type { MapSpec } from "../types";
 import { GOLD, RED, SANS, clamp, ease } from "../theme";
+import { H as FH, SAFE_TOP, TALL, W as FW, fs } from "../size";
 
 type World = { land: number[][][]; lakes: number[][][]; lake_years?: number[]; borders: number[][][]; fills?: number[][][][] };
-const W = 1920, H = 1080;
+const W = FW, H = FH;
 const cache: Record<string, Promise<World>> = {};
 
 // Shared with tools/assemble/plan.mjs fitSpan: widen to fit every place, and labels up to twofold.
-export function fitSpan(m: MapSpec) {
+export function fitSpan(m: MapSpec, W = FW, H = FH) {
   const [lon0, lat0] = m.center;
   const cos0 = Math.cos((clamp(lat0, -60, 60) * Math.PI) / 180);
   const wrap0 = (lon: number) => ((lon - lon0 + 540) % 360) - 180;
@@ -24,7 +25,7 @@ function projection(m: MapSpec, t: number, D: number) {
   const span = fitSpan(m) * (1.35 - 0.35 * ease(0, Math.min(D, 6), t)); // slow push-in to the fitted span
   const K = W / (span * cos0);
   const wrap = (lon: number) => ((lon - lon0 + 540) % 360) - 180;
-  const P = (lon: number, lat: number): [number, number] => [W / 2 + wrap(lon) * cos0 * K, H * 0.47 - (lat - lat0) * K];
+  const P = (lon: number, lat: number): [number, number] => [W / 2 + wrap(lon) * cos0 * K, H * (TALL ? 0.41 : 0.47) - (lat - lat0) * K];
   return { P, wrap, span, K, cos0, lon0, lat0 };
 }
 
@@ -161,8 +162,8 @@ export const MapShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
           color: r.water ? "#a9a8a2" : "#ece6da", textTransform: "uppercase", textShadow: "0 1px 8px #000000cc" }}>{r.name}</div>
       ))}
       {labels.places.map((p, i) => (
-        <div key={`p${i}`} style={{ position: "absolute", top: p.y - 15, ...(p.left ? { right: W - p.x + 20 } : { left: p.x + 20 }), opacity: p.a, whiteSpace: "nowrap",
-          fontFamily: SANS, fontWeight: 600, fontSize: 22, letterSpacing: 3, textTransform: "uppercase", color: "#f4efe6", textShadow: "0 0 8px #000, 0 1px 3px #000" }}>{p.name}</div>
+        <div key={`p${i}`} style={{ position: "absolute", top: p.y - fs(22) * 0.68, ...(p.left ? { right: W - p.x + 20 } : { left: p.x + 20 }), opacity: p.a, whiteSpace: "nowrap",
+          fontFamily: SANS, fontWeight: TALL ? 700 : 600, fontSize: fs(22), letterSpacing: TALL ? 1 : 3, textTransform: "uppercase", color: "#f4efe6", textShadow: "0 0 8px #000, 0 1px 3px #000" }}>{p.name}</div>
       ))}
       {labels.lines.map((l, i) => (
         <Tag key={`l${i}`} text={l.text} x={l.x} y={l.y} bar={l.color} opacity={l.a} />
@@ -197,11 +198,11 @@ function mottle(ctx: CanvasRenderingContext2D) {
 
 // Top left, in the style of a date stamp: a short gold rule, the map's title in capitals, the scene's notes beneath.
 export const MapStamp: React.FC<{ label: string; text: string[]; top: number; t: number }> = ({ label, text, top, t }) => (
-  <div style={{ position: "absolute", left: 72, top: top - 30, opacity: ease(0.2, 0.9, t) }}>
+  <div style={{ position: "absolute", left: TALL ? 60 : 72, top: TALL ? SAFE_TOP : top - 30, maxWidth: TALL ? 940 : undefined, opacity: ease(0.2, 0.9, t) }}>
     <div style={{ width: 36, height: 3, background: GOLD, marginBottom: 12 }} />
-    {label && <div style={{ fontFamily: SANS, fontWeight: 700, fontSize: 22, letterSpacing: 3.5, color: "#fff7ee", textTransform: "uppercase", textShadow: "0 1px 8px #000" }}>{label}</div>}
+    {label && <div style={{ fontFamily: SANS, fontWeight: 700, fontSize: fs(22), letterSpacing: TALL ? 2 : 3.5, color: "#fff7ee", textTransform: "uppercase", textShadow: "0 1px 8px #000" }}>{label}</div>}
     {text.map((s, i) => (
-      <div key={i} style={{ marginTop: i || !label ? 6 : 8, fontFamily: SANS, fontWeight: 500, fontSize: 15, letterSpacing: 2.5, color: "#e6dfd2cc", textTransform: "uppercase",
+      <div key={i} style={{ marginTop: i || !label ? 6 : 8, fontFamily: SANS, fontWeight: 500, fontSize: fs(15), letterSpacing: TALL ? 1 : 2.5, color: "#e6dfd2cc", textTransform: "uppercase",
         textShadow: "0 1px 6px #000", opacity: ease(0.6 + i * 0.3, 1 + i * 0.3, t) }}>{s}</div>
     ))}
   </div>
@@ -209,25 +210,31 @@ export const MapStamp: React.FC<{ label: string; text: string[]; top: number; t:
 
 // A label beside a drawn line: small capitals on a dark strip, with the line's colour as a bar.
 export const Tag: React.FC<{ text: string; x: number; y: number; bar: string; opacity: number }> = ({ text, x, y, bar, opacity }) => (
-  <div style={{ position: "absolute", left: x, top: y - 18, opacity, background: "#0b0b0ad9", borderLeft: `3px solid ${bar}`, padding: "8px 14px 8px 12px",
-    fontFamily: SANS, fontWeight: 600, fontSize: 17, letterSpacing: 2.5, color: "#f1ece2", textTransform: "uppercase", whiteSpace: "nowrap" }}>{text}</div>
+  <div style={{ position: "absolute", left: x, top: y - fs(17) - 1, opacity, background: "#0b0b0ad9", borderLeft: `3px solid ${bar}`, padding: "8px 14px 8px 12px",
+    fontFamily: SANS, fontWeight: 600, fontSize: fs(17), letterSpacing: TALL ? 1 : 2.5, color: "#f1ece2", textTransform: "uppercase", whiteSpace: "nowrap" }}>{text}</div>
 );
 
 // Where every label goes: region names kept in frame and off town names and each other;
 // line tags at the spot beside their line with the most room.
 function layoutLabels(m: MapSpec, pr: ReturnType<typeof projection>, t: number) {
   const { P, span } = pr;
-  const size = clamp(Math.round(W / (span * 1.1)), 20, 40);
+  const size = TALL ? 38 : clamp(Math.round(W / (span * 1.1)), 20, 40), big = TALL ? 1.35 : 1, floor = TALL ? H - 680 : H - 200, roof = TALL ? 420 : 0;
   const charW = (n: number, s: number) => n * s * 0.95;
-  const places = (m.places ?? []).map((p, i) => { const [x, y] = P(p.lon, p.lat); return { name: p.name, x, y, left: x > W * 0.72, a: ease(0.3 + i * 0.25, 0.7 + i * 0.25, t) }; });
-  const placeBoxes = places.map((p) => ({ x0: p.left ? p.x - 30 - p.name.length * 19 : p.x - 15, x1: p.left ? p.x + 15 : p.x + 30 + p.name.length * 19, y0: p.y - 28, y1: p.y + 22 }));
+  const places = (m.places ?? []).map((p, i) => { const [x, y] = P(p.lon, p.lat); return { name: p.name, x, y, left: x > W * (TALL ? 0.55 : 0.72), a: ease(0.3 + i * 0.25, 0.7 + i * 0.25, t) }; });
+  // Two towns close together on a small upright map: the western one's name goes to its left.
+  // Judged once, at the shot's widest, so a name never changes sides as the camera moves in.
+  if (TALL) {
+    const k = W / (fitSpan(m) * 1.35), list = m.places ?? [];
+    list.forEach((p, i) => list.forEach((q, j) => { if (j > i && Math.abs(p.lat - q.lat) * k < 46 && Math.abs(p.lon - q.lon) * k < 300) { const w = p.lon <= q.lon ? i : j; places[w].left = true; places[w === i ? j : i].left = false; } }));
+  }
+  const placeBoxes = places.map((p) => ({ x0: p.left ? p.x - 30 - p.name.length * 19 * big : p.x - 15, x1: p.left ? p.x + 15 : p.x + 30 + p.name.length * 19 * big, y0: p.y - 28, y1: p.y + 22 }));
   const regions: { name: string; x: number; y: number; size: number; water: boolean; a: number; half: number }[] = [];
   (m.regions ?? []).forEach((r, i) => {
     const water = /\b(sea|ocean|gulf|bay|strait|channel)\b/i.test(r.name);
     const half = charW(r.name.length, water ? size * 0.8 : size * 1.3) / 2 + 30;
     const [x, y] = P(r.lon, r.lat);
     const lx = clamp(x, half, W - half);
-    let ly = clamp(y, size + 60, H - 200);
+    let ly = clamp(y, Math.max(size + 60, roof), floor);
     const hits = (yy: number) => regions.some((b) => Math.abs(b.x - lx) < b.half + half - 40 && Math.abs(b.y - yy) < size * 1.3)
       || placeBoxes.some((b) => lx + half > b.x0 && lx - half < b.x1 && yy > b.y0 - size * 0.4 && yy - size < b.y1);
     for (const dy of [0, 1.6, -1.6, 3.2, -3.2, 4.8].map((k) => k * size)) { if (!hits(ly + dy) || dy === 4.8 * size) { ly += dy; break; } }
@@ -239,7 +246,7 @@ function layoutLabels(m: MapSpec, pr: ReturnType<typeof projection>, t: number) 
     const p = ease(0.6 + i * 0.9, 1.9 + i * 0.9, t);
     if (p < 0.6) return [];
     const pts = ln.points.map((q) => P(q.lon, q.lat));
-    const tw = charW(ln.label.length, 17) + 60, th = 44;
+    const tw = charW(ln.label.length, fs(17)) * (TALL ? 0.8 : 1) + 60, th = TALL ? 60 : 44;
     const spots: number[][] = [];
     for (let k = 0; k + 1 < pts.length; k++) {
       const [x1, y1] = pts[k], [x2, y2] = pts[k + 1], len = Math.hypot(x2 - x1, y2 - y1) || 1, nx = -(y2 - y1) / len, ny = (x2 - x1) / len;
@@ -248,7 +255,7 @@ function layoutLabels(m: MapSpec, pr: ReturnType<typeof projection>, t: number) 
     }
     const gap = ([x, y]: number[]) => {
       const b = { x0: x, x1: x + tw, y0: y - th / 2, y1: y + th / 2 };
-      if (b.x0 < 40 || b.x1 > W - 40 || b.y0 < 110 || b.y1 > H - 200) return -1e6;
+      if (b.x0 < 40 || b.x1 > W - 40 || b.y0 < Math.max(110, roof) || b.y1 > floor) return -1e6;
       return Math.min(1e6, ...others.map((o) => Math.max(o.x0 - b.x1, b.x0 - o.x1, o.y0 - b.y1, b.y0 - o.y1)));
     };
     const best = spots.reduce((b, q) => (gap(q) > gap(b) ? q : b), spots[0]);

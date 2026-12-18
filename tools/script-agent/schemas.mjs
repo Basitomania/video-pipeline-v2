@@ -267,3 +267,30 @@ export const UploadPackage = z.object({
   extra_chapters: z.array(z.object({ line_id: z.string(), title: z.string().describe("2 to 6 words") }))
     .describe("Only if the video has fewer than 3 chapters (YouTube needs 3 stamps): 2 to 4 more stops at turning points; else empty"),
 });
+
+// Shorts from a finished film (tools/script-agent/shorts.mjs), and the check of their lines.
+export const ShortsPlan = z.object({
+  shorts: z.array(z.object({
+    title: z.string().describe("At most 60 characters, the odd true thing in plain words; no emoji, no all caps"),
+    why: z.string().describe("One sentence: what this one tells that the others do not"),
+    caption: z.string().describe("1 or 2 sentences to go with the post; no links, no 'link in bio'"),
+    hashtags: z.array(z.string()).describe("3, like #Panama"),
+    lines: z.array(z.object({ id: z.string().describe("L1, L2, ..."), text: z.string(), fact_ids: z.array(z.string()) })),
+    scenes: z.array(z.object({
+      line_id: z.string(),
+      starts_at: z.string().describe("The 3 to 5 words where the picture changes, copied exactly from the line; empty for its start"),
+      visual: z.enum(["same", "data_card", "timeline", "title_card"]).describe("same: the film picture named in 'from', as it is; else a new card"),
+      from: z.string().describe("For 'same': a picture's id; else empty"),
+      backdrop: z.string().describe("For a card: the id of an archive_photo or document picture to show darkened behind it; else empty"),
+      on_screen_text: z.array(z.string()).describe("Up to 3 short items in this Short's own terms. A photo: the name, then who they are. data_card: the figure first, at most 12 characters, then what it counts. timeline: 'Nov 3: what happened'. A 3D scene or org chart: empty"),
+    })),
+  })),
+});
+export const ShortsCheck = z.object({
+  lines: z.array(z.object({
+    line_id: z.string(), ok: z.boolean(),
+    issue: z.string().describe("What the line says that its facts do not; empty if ok"),
+    rewrite: z.string().describe("The line as the facts allow it; empty if ok"),
+  })).describe("Every line, in order"),
+  titles: z.array(z.object({ short_id: z.string(), ok: z.boolean(), issue: z.string(), rewrite: z.string().describe("Empty if ok") })).describe("Every Short's title, judged the same way"),
+});

@@ -1,6 +1,8 @@
 import { AbsoluteFill, Img, OffthreadVideo, staticFile, useCurrentFrame } from "remotion";
 import type { Clip } from "../types";
 import { GOLD, HEAVY, INK, MONO, PAPER, ease } from "../theme";
+import { TALL } from "../size";
+import { TallCredit } from "./Tall";
 import { TitleCard, DataCard, QuoteCard, TimelineCard } from "./Cards";
 import { PhotoShot, Placeholder } from "./Photo";
 import { DocumentShot } from "./Document";
@@ -15,7 +17,8 @@ import { OrgChartShot } from "./OrgChart";
 
 // One shot: the backdrop, the picture for its kind, then its chapter banner and credit.
 export const Shot: React.FC<{ clip: Clip; project: string; fps: number }> = ({ clip, project, fps }) => {
-  const t = useCurrentFrame() / fps;
+  // A Short opens with its picture already there: no fade from black on the frame that has to stop a thumb.
+  const t = useCurrentFrame() / fps + (TALL && clip.from === 0 ? 0.65 : 0);
   const D = clip.frames / fps;
   const src = (f: string) => staticFile(`${project}/${f}`);
   const props = { clip, t, D, src };
@@ -46,7 +49,7 @@ export const Shot: React.FC<{ clip: Clip; project: string; fps: number }> = ({ c
       {body}
       {clip.chapter && <ChapterBanner chapter={clip.chapter} t={t} />}
       {/* A document page carries its source in its own strip. */}
-      {clip.credit && !(clip.visual === "document" && clip.images.length) && <Credit text={clip.credit} />}
+      {clip.credit && !(clip.visual === "document" && clip.images.length) && (TALL ? <TallCredit text={clip.credit} /> : <Credit text={clip.credit} />)}
     </AbsoluteFill>
   );
 };
