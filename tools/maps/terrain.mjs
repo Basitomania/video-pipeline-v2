@@ -54,7 +54,8 @@ async function fetchTile(t) {
   return false;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// In a function, not awaited here: plan.mjs imports this file, so waiting for it at the top level would never end.
+async function main() {
   const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) => {
     if (a.startsWith("--")) acc.push([a.slice(2), all[i + 1] && !all[i + 1].startsWith("--") ? all[i + 1] : true]);
     return acc;
@@ -80,3 +81,4 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.log(`fetched ${ok}/${list.length}`);
   } else if (missing.size) console.log("Run again with --fetch to download them.");
 }
+if (import.meta.url === `file://${process.argv[1]}`) main().catch((e) => { console.error(e); process.exit(1); });

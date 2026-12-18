@@ -1,0 +1,77 @@
+import { useEffect, useSyncExternalStore } from "react";
+import { QueryClient, useQuery } from "@tanstack/react-query";
+
+export type Level = "ok" | "warn" | "fail" | "info";
+export type Setup = { elevenlabs: boolean; claude: boolean; blender: boolean; ffmpeg: boolean; python: boolean };
+export type Summary = { slug: string; topic: string | null; minutes: number | null; title: string; seconds: number | null; at: number; stages: { id: string; state: string }[] | null; frame: string | null };
+export type Last = { t: string; ms: number; status: string; error: string | null } | null;
+export type Stage = { id: string; name: string; state: string; stale: string | null; when: string | null; fails: number; warns: number; spent: number | null; last: Last };
+export type ShotInfo = { id: string; visual: string; chapter: string | null; from: number; frames: number; rendered: boolean; draft: boolean; three: string | null };
+export type Note = { level: Level; text: string; tool?: string; step?: string | null };
+export type Run = { run: string; tool: string; stage: string; t: string; status: string; ms?: number; cost: number; argv: string[]; notes: Note[] };
+export type Project = Omit<Summary, "stages"> & {
+  todo: { level: Level; text: string }[]; checks: Record<string, { name: string; level: Level; detail: string; step?: string }[]>; stages: Stage[]; voiceReady: boolean;
+  side: { id: string; name: string; parent: string; state: string; needed: number; spent: number; failedSteps: number; last: Last }[];
+  spent: { total: number; since: string | null; notCounted: string[] }; film: { seconds: number; fps: number; frames: number; chapters: { id: string; title: string; start: number; seconds: number; shots: number; final: number; draft: number; look: string[]; unfinished3d: string[]; preview: string | null }[] } | null;
+  video: { file: string; at: string; mb: number; old: boolean } | null; shots: ShotInfo[]; scenes: { id: string; level: Level; source: string; notes: Note[]; onScreen: boolean }[]; thumbs: Record<string, string>;
+  mix: { target: Record<string, number> | null; preset: string | null; now: Record<string, number> | null; kinds: Record<string, string> }; pack: { written: boolean; built: boolean; stale: boolean };
+  shorts: { id: string; title: string; voice: "real" | "old" | "test" | "none"; seconds?: number; stale: boolean; file: string | null }[]; runs: Run[];
+};
+export type Fact = { id: string; claim: string; evidence: string; source_ids: string[]; when: string; confidence: string; disputed: boolean; note: string };
+export type Line = { id: string; chapter: string | null; chapter_title?: string; text: string; fact_ids: string[]; notes: (Note & { scene?: string })[]; recorded: boolean; at: [number, number] | null };
+export type ScriptData = { lines: Line[]; facts: Fact[]; sources: { id: string; title: string; url: string; publisher: string }[]; voice: "real" | "test" | null; audio: string | null; sceneLines: Record<string, string> } | null;
+export type Scene3D = { set: string; view?: string; people?: boolean; crowd?: string; time?: string; style?: string; ship?: string; ships?: number; shot?: string; paper?: string; date?: string; place?: string; figure?: string; lines?: string[] };
+export type Scene = { id: string; line_id: string; starts_at: string; visual: string; description: string; on_screen_text: string[]; backdrop?: string; scene3d?: Scene3D; asset_needed?: string; visuals: string[]; asset: { images?: string[]; video?: string; credit?: string } | null };
+export type Board = { scenes: Scene[]; lines: Record<string, string>; pictures: { id: string; file: string; credit: string }[]; assetsAt: number; sets: Record<string, { views: Record<string, string>; options: Record<string, string[]>; page: boolean }> } | null;
+export type Found = { title: string; source: string; page?: string; thumb?: string; licence?: string; by?: string; date?: string | number; mb?: number | null; seconds?: number };
+export type Wait = { scene: string; line: string; wanted: string; pick: number | null; found: Found[] };
+export type Approvals = { pictures: Wait[]; film: Wait[]; posts: { scene: string; line: string; url: string; quote: string }[]; maps: { tiles: number; mb: number; cities: string[] } };
+export type Publish = { words: { titles: { text: string; why: string }[]; thumbnails: { id: string; why?: string }[]; tags: string[]; hashtags: string[]; pinned_comment?: string } | null; description: string | null; sources: string | null; built: number | null; thumbnails: string[]; subtitles: boolean;
+  shorts: { id: string; title: string; why?: string; lines: { id: string; text: string }[]; post: string; at: number | null; elsewhere: boolean; preview: boolean }[] };
+export type Job = { id: string; project: string; action: string; label: string; params: Record<string, unknown>; state: "queued" | "running" | "done" | "failed" | "stopped"; approved: { usd: number | null; mb: number | null; about: boolean } | null; queuedAt: string; startedAt?: string; endedAt?: string; progress: { done: number; of: number } | null; error?: string };
+export type Quote = { free?: boolean; token?: string; usd?: number; mb?: number; about?: boolean; pays?: string; detail?: string; items?: { scene?: string; title: string; from?: string; licence?: string; mb?: number | null }[] };
+export type Edit = { n: number; t: string; kind: "line" | "scene"; id: string; undoes?: number; before: any; after: any };
+
+export class ApiError extends Error { constructor(message: string, public status: number) { super(message); } }
+export async function api<T>(url: string, method = "GET", data?: unknown): Promise<T> {
+  const raw = data instanceof Blob;
+  const r = await fetch(`/api${url}`, { method, headers: { ...(method === "GET" ? {} : { "x-studio": "1" }), ...(raw ? { "content-type": data.type } : data !== undefined ? { "content-type": "application/json" } : {}) }, body: raw ? data : data !== undefined ? JSON.stringify(data) : undefined })
+    .catch(() => { throw new ApiError("The Studio is not answering. Is it still running in the terminal?", 0); });
+  const body = await r.json().catch(() => null);
+  if (!r.ok) throw new ApiError(body?.error ?? "Something went wrong", r.status);
+  return body as T;
+}
+export const qc = new QueryClient({ defaultOptions: { queries: { retry: 1, staleTime: 30_000, refetchOnWindowFocus: false } } });
+const q = <T,>(key: unknown[], url: string, on = true) => useQuery<T, ApiError>({ queryKey: key, queryFn: () => api<T>(url), enabled: on });
+export const useProjects = () => q<{ projects: Summary[]; setup: Setup }>(["projects"], "/projects");
+export const useProject = (p: string) => q<Project>(["p", p, "state"], `/projects/${p}`);
+export const useScript = (p: string) => q<ScriptData>(["p", p, "script"], `/projects/${p}/script`);
+export const useBoard = (p: string) => q<Board>(["p", p, "board"], `/projects/${p}/board`);
+export const useApprovals = (p: string) => q<Approvals>(["p", p, "approvals"], `/projects/${p}/approvals`);
+export const usePublish = (p: string) => q<Publish>(["p", p, "publish"], `/projects/${p}/publish`);
+export const useEdits = (p: string, on: boolean) => q<Edit[]>(["p", p, "history"], `/projects/${p}/history`, on);
+export const useJobs = () => q<Job[]>(["jobs"], "/jobs");
+export const refresh = (p: string) => Promise.all([qc.invalidateQueries({ queryKey: ["p", p] }), qc.invalidateQueries({ queryKey: ["projects"] })]);
+
+// ---------------------------------------------------------------- live updates
+type LogPart = { id: string; from: number; end: number; text: string };
+const logs = new Set<(l: LogPart) => void>(); let online = true; const watchers = new Set<() => void>();
+const setOnline = (v: boolean) => { if (v !== online) { online = v; watchers.forEach((w) => w()); } };
+export const onLog = (fn: (l: LogPart) => void) => { logs.add(fn); return () => { logs.delete(fn); }; };
+export const useOnline = () => useSyncExternalStore((w) => { watchers.add(w); return () => watchers.delete(w); }, () => online);
+export const onJobEnd = new Set<(j: Job) => void>();
+export function useLive() {
+  useEffect(() => {
+    const es = new EventSource("/api/events"); let first = true;
+    es.onopen = () => { setOnline(true); if (!first) void qc.invalidateQueries(); first = false; }; // after a break, everything may have moved
+    es.onerror = () => setOnline(false);
+    es.addEventListener("job", (e) => {
+      const j: Job = JSON.parse((e as MessageEvent).data), was = qc.getQueryData<Job[]>(["jobs"])?.find((x) => x.id === j.id);
+      qc.setQueryData<Job[]>(["jobs"], (l) => (l ? (l.some((x) => x.id === j.id) ? l.map((x) => (x.id === j.id ? j : x)) : [j, ...l]) : l));
+      if (j.endedAt && !was?.endedAt) onJobEnd.forEach((f) => f(j));
+    });
+    es.addEventListener("log", (e) => { const l = JSON.parse((e as MessageEvent).data); logs.forEach((f) => f(l)); });
+    es.addEventListener("changed", (e) => void refresh(JSON.parse((e as MessageEvent).data).project));
+    return () => es.close();
+  }, []);
+}

@@ -1,0 +1,191 @@
+#!/usr/bin/env node
+// The Studio: a control app for the pipeline, on this Mac only.
+//
+//   npm run studio                  builds the app if its code changed, then opens http://localhost:4600
+//   npm run studio -- --port 4700   another port;  --no-open  do not open the browser
+//
+// It runs the same tools as the command line (actions.mjs lists them) and reads and writes the same project files, so both
+// can be used on one project. Nothing paid and no download starts without a quote you approved on screen: the server
+// itself checks that, not only the page. It answers only to this Mac.
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import crypto from "node:crypto";
+import { spawn, execFileSync } from "node:child_process";
+import { ACTIONS, REWRITES, ROOT, Refused, mapsMissing, projectDir, setup, voiceOf, waiting } from "./actions.mjs";
+import * as jobs from "./jobs.mjs";
+import { EditError, checkLine, editLine, editScene, history, ownPicture, save, undo, visualsFor } from "../tools/lib/edit.mjs";
+import { SETS } from "../tools/render3d/clips.mjs";
+
+const argv = process.argv.slice(2), opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; }, PORT = Number(opt("--port") ?? process.env.PORT ?? 4600);
+const here = path.join(ROOT, "studio"), dist = path.join(here, "dist"), J = (f) => JSON.parse(fs.readFileSync(f, "utf8")), has = (f) => fs.existsSync(f), mtime = (f) => (has(f) ? fs.statSync(f).mtimeMs : 0);
+
+// ---------------------------------------------------------------- the page, built when its code or the shots' code changed
+function newest(dir) { let t = 0; for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const f = path.join(dir, e.name); t = Math.max(t, e.isDirectory() ? newest(f) : mtime(f)); } return t; }
+if (!has(path.join(here, "node_modules"))) { console.error("Install the app first: npm install --prefix studio"); process.exit(1); }
+if (mtime(path.join(dist, "index.html")) < Math.max(newest(path.join(here, "web")), newest(path.join(ROOT, "remotion", "src")), mtime(path.join(here, "vite.config.mjs")))) {
+  console.log("Building the app..."); execFileSync("npx", ["vite", "build", "--logLevel", "warn"], { cwd: here, stdio: "inherit" });
+}
+
+// ---------------------------------------------------------------- a project's state (tools/status.mjs --json), worked out again only when its files changed
+const states = new Map(), good = new Map();
+const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
+// A preview update takes its folder apart for a second. Asked in that moment, the last whole answer is given instead.
+async function state(slug) {
+  const tl = path.join(ROOT, "remotion", "public", slug, "timeline.json"), last = good.get(slug);
+  if (jobs.busy(slug) && !has(tl) && last) return last;
+  for (let i = 0; ; i++) {
+    try { const v = await readState(slug); if (!v.film && last?.film && jobs.busy(slug)) return last; good.set(slug, v); return v; }
+    catch (e) { if (i < 4 && jobs.busy(slug)) { await pause(400); continue; } if (last && jobs.busy(slug)) return last; throw e; }
+  }
+}
+function readState(slug) {
+  const P = (...a) => path.join(projectDir(slug), ...a), tl = path.join(ROOT, "remotion", "public", slug, "timeline.json"), pack = path.join(ROOT, "out", "package", slug);
+  const key = [P("scenes.json"), P("lines.json"), P("facts.json"), P("assets", "assets.json"), P("assets", "plan.json"), P("assets", "footage.json"), P("audio", "captions.json"), P("assets", "render3d", "render3d.json"), P("runs", "events.jsonl"), P("upload.json"), P("shorts.json"), P("visual-mix.json"), P("music"), tl, path.join(pack, "index.html"), path.join(pack, "shorts", "index.html"), path.join(ROOT, "tools", "status.mjs")].map(mtime).join();
+  const kept = states.get(slug); if (kept?.key === key) return kept.value;
+  const value = new Promise((ok, no) => {
+    const c = spawn("node", [path.join(ROOT, "tools/status.mjs"), "--project", `projects/${slug}`, "--json"], { cwd: ROOT, stdio: ["ignore", "ignore", "pipe"] }); let err = "";
+    c.stderr.on("data", (d) => { err += d; }); c.on("error", no);
+    c.on("close", (code) => (code === 0 ? ok(J(P("runs", "state.json"))) : no(new Error(`The project could not be read: ${err.trim().split("\n").slice(-3).join(" ")}`))));
+  });
+  states.set(slug, { key, value }); value.catch(() => states.delete(slug)); return value;
+}
+const slugs = () => fs.readdirSync(path.join(ROOT, "projects"), { withFileTypes: true }).filter((e) => e.isDirectory() && /^[\w][\w-]*$/.test(e.name)).map((e) => e.name);
+const must = (slug) => { const d = projectDir(slug); if (!has(d)) throw new Refused(`There is no project ${slug}`); return d; };
+const summary = (slug) => {
+  const P = (...a) => path.join(projectDir(slug), ...a), run = has(P("run.json")) ? J(P("run.json")) : {}, pack = has(P("upload.json")) ? J(P("upload.json")) : null, st = has(P("runs", "state.json")) ? J(P("runs", "state.json")) : null;
+  return { slug, topic: run.topic ?? null, minutes: run.minutes ?? null, title: pack?.titles?.[0]?.text ?? (has(P("script.json")) ? J(P("script.json")).title_options?.[0] : null) ?? run.topic ?? slug, seconds: st?.film?.seconds ?? null, at: Math.max(mtime(P("scenes.json")), mtime(P("lines.json")), mtime(P("runs", "events.jsonl"))),
+    stages: st?.stages?.map((s) => ({ id: s.id, state: s.state })) ?? null, frame: st ? Object.values(st.thumbs)[2] ?? Object.values(st.thumbs)[0] ?? null : null };
+};
+
+// ---------------------------------------------------------------- quotes: what a job costs or downloads, good for one start
+const quotes = new Map(), same = (x) => crypto.createHash("sha256").update(JSON.stringify(x)).digest("hex");
+async function quote(slug, action, params) {
+  if (!ACTIONS[action]?.quote) return null;
+  const q = await ACTIONS[action].quote(slug, params); if (!q) return null; // nothing left to pay for
+  if (q.usd !== undefined && !Number.isFinite(q.usd)) throw new Refused("The cost could not be worked out, so this was not offered");
+  return q;
+}
+async function start({ project, action, params = {}, token }) {
+  if (!ACTIONS[action]) throw new Refused("The Studio has no such action");
+  if (action !== "script") must(project); else projectDir(project);
+  const q = await quote(project, action, params);
+  if (q) {
+    const t = quotes.get(token); quotes.delete(token);
+    if (!t || t.until < Date.now() || t.sum !== same([project, action, params, q])) throw Object.assign(new Refused(t ? "This changed since you approved it. Have another look." : "This needs your approval first"), { status: 409 });
+  }
+  if (action === "script") fs.mkdirSync(projectDir(project), { recursive: true });
+  return jobs.add(project, action, params, q && { usd: q.usd ?? null, mb: q.mb ?? null, about: !!q.about, at: new Date().toISOString() });
+}
+
+// ---------------------------------------------------------------- reading a project for the script, storyboard and publish pages
+function script(slug) {
+  const P = (...a) => path.join(must(slug), ...a); if (!has(P("lines.json"))) return null;
+  const lines = J(P("lines.json")), { facts, sources } = J(P("facts.json")), scenes = has(P("scenes.json")) ? J(P("scenes.json")).scenes : [], cap = has(P("audio", "captions.json")) ? J(P("audio", "captions.json")) : null, said = Object.fromEntries((cap?.lines ?? []).map((l) => [l.id, l]));
+  return { lines: lines.map((l) => ({ ...l, notes: checkLine(l, facts, scenes), recorded: said[l.id] ? said[l.id].text.trim() === l.text.trim() : false, at: said[l.id] ? [said[l.id].start, said[l.id].end] : null })), facts, sources, sceneLines: Object.fromEntries(scenes.map((s) => [s.id, s.line_id])), voice: cap ? (cap.engine === "elevenlabs" ? "real" : "test") : null, audio: cap ? `/media/project/${slug}/audio/voice.wav?${Math.round(mtime(P("audio", "voice.wav")))}` : null };
+}
+function board(slug) {
+  const P = (...a) => path.join(must(slug), ...a); if (!has(P("scenes.json"))) return null;
+  const assets = has(P("assets", "assets.json")) ? J(P("assets", "assets.json")) : {}, lines = J(P("lines.json"));
+  return { scenes: J(P("scenes.json")).scenes.map((s) => ({ ...s, asset: assets[s.id] ?? null, visuals: visualsFor(s, assets[s.id]) })), lines: Object.fromEntries(lines.map((l) => [l.id, l.text])),
+    pictures: Object.entries(assets).filter(([, a]) => a.images?.length).map(([id, a]) => ({ id, file: a.images[0], credit: a.credit ?? "" })), assetsAt: Math.round(mtime(P("assets", "assets.json"))),
+    sets: Object.fromEntries(Object.entries(SETS).map(([k, v]) => [k, { views: v.views, options: v.options ?? {}, page: !!v.page }])) };
+}
+function publish(slug) {
+  const P = (...a) => path.join(must(slug), ...a), dir = path.join(ROOT, "out", "package", slug), read = (f) => (has(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), "utf8") : null), shorts = has(P("shorts.json")) ? J(P("shorts.json")).shorts : [];
+  return { words: has(P("upload.json")) ? J(P("upload.json")) : null, description: read("description.txt"), sources: read("sources.txt"), built: Math.round(mtime(path.join(dir, "index.html"))) || null, thumbnails: ["A", "B", "C"].filter((x) => has(path.join(dir, `thumbnail-${x}.jpg`))), subtitles: has(path.join(dir, "subtitles.srt")),
+    shorts: shorts.map((s) => ({ id: s.id, title: s.title, why: s.why, lines: s.lines, post: read(`shorts/${s.id}.txt`)?.split("\n").slice(2).join("\n").trim() ?? s.caption, at: Math.round(mtime(path.join(dir, "shorts", `${s.id}.mp4`))) || null, elsewhere: has(path.join(dir, "shorts", `${s.id}.reels-tiktok.mp4`)), preview: has(path.join(ROOT, "remotion", "public", `${slug}-${s.id}`, "timeline.json")) })) };
+}
+
+// ---------------------------------------------------------------- files: only pictures, sound, film and timelines, from three folders
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".mp4": "video/mp4", ".wav": "audio/wav", ".mp3": "audio/mpeg", ".bin": "application/octet-stream" };
+function sendFile(req, res, root, name, cache = "no-cache") {
+  const f = path.resolve(root, `.${path.sep}${name}`), type = TYPES[path.extname(f).toLowerCase()];
+  const real = has(f) && fs.statSync(f).isFile() ? fs.realpathSync(f) : null;
+  if (!real || !type || !f.startsWith(root + path.sep) || !real.startsWith(fs.realpathSync(root) + path.sep) || name.split("/").some((x) => x.startsWith("."))) { res.writeHead(404).end("Not found"); return; }
+  const { size, mtime: at } = fs.statSync(real), tag = `"${size.toString(36)}-${at.getTime().toString(36)}"`, head = { "content-type": type, "cache-control": cache, etag: tag, "accept-ranges": "bytes" };
+  if (req.headers["if-none-match"] === tag) { res.writeHead(304, head).end(); return; }
+  const r = req.headers.range?.match(/^bytes=(\d*)-(\d*)$/);
+  if (r && (r[1] || r[2])) {
+    const a = r[1] ? +r[1] : Math.max(0, size - +r[2]), b = r[1] && r[2] ? Math.min(+r[2], size - 1) : size - 1;
+    if (a >= size || a > b) { res.writeHead(416, { "content-range": `bytes */${size}` }).end(); return; }
+    res.writeHead(206, { ...head, "content-range": `bytes ${a}-${b}/${size}`, "content-length": b - a + 1 });
+    return void fs.createReadStream(real, { start: a, end: b }).on("error", () => res.destroy()).pipe(res);
+  }
+  res.writeHead(200, { ...head, "content-length": size }); if (req.method === "HEAD") res.end(); else fs.createReadStream(real).on("error", () => res.destroy()).pipe(res);
+}
+
+// ---------------------------------------------------------------- live updates
+const open = new Set();
+const send = (type, data) => { const m = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`; for (const r of open) r.write(m); };
+jobs.bus.on("job", (j) => send("job", j)); jobs.bus.on("log", (l) => send("log", l)); jobs.bus.on("changed", (p) => send("changed", { project: p }));
+setInterval(() => { for (const r of open) r.write(": still here\n\n"); }, 20000).unref();
+const soon = new Map(); // a change made outside the app (an editor, the command line) shows up too
+fs.watch(path.join(ROOT, "projects"), { recursive: true }, (_, f) => {
+  if (!f || /(^|\/)(cache|\.cache)\/|runs\/(jobs|thumbs|state|render-check)|\.tmp/.test(f)) return;
+  const slug = f.split(path.sep)[0]; clearTimeout(soon.get(slug)); soon.set(slug, setTimeout(() => send("changed", { project: slug }), 500));
+});
+
+// ---------------------------------------------------------------- the API
+const body = (req, max = 1e6) => new Promise((ok, no) => { const b = []; let n = 0; req.on("data", (d) => { n += d.length; if (n > max) { no(new Refused(`That is too large (over ${Math.round(max / 1e6)} MB)`)); req.destroy(); } else b.push(d); }); req.on("end", () => ok(Buffer.concat(b))); req.on("error", no); });
+const json = async (req) => { const t = (await body(req)).toString("utf8"); try { return t ? JSON.parse(t) : {}; } catch { throw new Refused("That request could not be read"); } };
+// The words can be changed while a render runs (it has its own copy), but not while a tool is writing them.
+const editable = (slug) => { must(slug); const j = jobs.busy(slug); if (j && REWRITES.has(j.action)) throw Object.assign(new Refused(`Wait until “${j.label}” is done: it is writing these files`), { status: 409 }); };
+const replan = (slug) => (has(path.join(projectDir(slug), "audio", "captions.json")) ? jobs.add(slug, "plan", {}) : null); // a second of work, so the preview keeps up
+const routes = [
+  ["GET", "/api/projects", () => ({ projects: slugs().map(summary).sort((a, b) => b.at - a.at), setup: setup() })],
+  ["GET", "/api/projects/:p", ({ p }) => { must(p); return state(p).then((s) => ({ ...summary(p), ...s, voiceReady: !!voiceOf(p).id })); }],
+  ["GET", "/api/projects/:p/script", ({ p }) => script(p)],
+  ["PUT", "/api/projects/:p/lines/:id", async ({ p, id }, req) => { editable(p); return { changed: editLine(must(p), id, await json(req)) }; }],
+  ["GET", "/api/projects/:p/board", ({ p }) => board(p)],
+  ["PUT", "/api/projects/:p/scenes/:id", async ({ p, id }, req) => { editable(p); const changed = editScene(must(p), id, await json(req)); return { changed, job: changed ? replan(p) : null }; }],
+  ["POST", "/api/projects/:p/scenes/:id/picture", async ({ p, id }, req, url) => { editable(p); ownPicture(must(p), id, await body(req, 40e6), req.headers["content-type"], { credit: url.searchParams.get("credit"), licence: url.searchParams.get("licence") }); return { changed: true, job: replan(p) }; }],
+  ["GET", "/api/projects/:p/history", ({ p }) => history(must(p)).reverse().slice(0, 200)],
+  ["POST", "/api/projects/:p/undo/:n", ({ p, n }) => { editable(p); const e = undo(must(p), Number(n)); if (e.kind === "scene") replan(p); return { ok: true }; }],
+  ["GET", "/api/projects/:p/approvals", async ({ p }) => { must(p); return { ...waiting(p), maps: await mapsMissing(p) }; }],
+  ["PUT", "/api/projects/:p/picks", async ({ p }, req) => {
+    editable(p); const { kind, scene, pick } = await json(req), film = kind === "film", f = path.join(must(p), "assets", film ? "footage.json" : "plan.json"), it = waiting(p)[film ? "film" : "pictures"].find((x) => x.scene === scene);
+    if (!it || !(pick === null || it.found[pick])) throw new Refused("That picture is not on the list");
+    const d = J(f); d[scene] = { ...d[scene], pick, manual: true }; save(f, d); return { ok: true };
+  }],
+  ["GET", "/api/projects/:p/publish", ({ p }) => publish(p)],
+  ["PUT", "/api/projects/:p/titles", async ({ p }, req) => {
+    editable(p); const { titles } = await json(req), f = path.join(must(p), "upload.json"); if (!has(f)) throw new Refused("There is no upload package yet");
+    const d = J(f); if (!Array.isArray(titles) || titles.length !== d.titles.length || titles.some((t) => typeof t !== "string" || !t.trim() || t.length > 100 || /[<>]/.test(t))) throw new Refused("A title is 1 to 100 characters, without < or >");
+    d.titles.forEach((t, i) => { t.text = titles[i].trim(); }); save(f, d); return { ok: true };
+  }],
+  ["POST", "/api/quote", async (_, req) => { const { project, action, params = {} } = await json(req); if (!ACTIONS[action]) throw new Refused("The Studio has no such action"); if (action !== "script") must(project); const q = await quote(project, action, params); if (!q) return { free: true }; const token = crypto.randomUUID(); quotes.set(token, { sum: same([project, action, params, q]), until: Date.now() + 15 * 60000 }); return { ...q, token }; }],
+  ["GET", "/api/jobs", () => jobs.list().slice(0, 200)],
+  ["POST", "/api/jobs", async (_, req) => start(await json(req))],
+  ["GET", "/api/jobs/:id/log", ({ id }, _, url) => { const j = jobs.get(id); if (!j) throw new Refused("That job is gone"); return jobs.readLog(j, Number(url.searchParams.get("from") ?? 0)); }],
+  ["POST", "/api/jobs/:id/stop", ({ id }) => { const j = jobs.stop(id); if (!j) throw new Refused("That job is gone"); return j; }],
+  ["POST", "/api/reveal", async (_, req) => { const { file } = await json(req), f = path.resolve(ROOT, String(file)); if (!f.startsWith(path.join(ROOT, "out") + path.sep) || !has(f)) throw new Refused("That file is not there"); spawn("open", ["-R", f], { stdio: "ignore" }); return { ok: true }; }],
+].map(([m, p, fn]) => ({ m, fn, re: new RegExp(`^${p.replace(/:(\w+)/g, "(?<$1>[^/]+)")}$`) }));
+
+const LOCAL = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
+const server = http.createServer(async (req, res) => {
+  const say = (code, x) => { if (!res.headersSent) res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(x ?? null)); };
+  try {
+    res.setHeader("x-content-type-options", "nosniff"); res.setHeader("referrer-policy", "no-referrer"); res.setHeader("x-frame-options", "SAMEORIGIN");
+    // Another website open in this browser must not be able to reach the Studio, by name or by address.
+    if (!LOCAL.has(req.headers.host)) return say(403, { error: "The Studio only answers on this Mac" });
+    const url = new URL(req.url, `http://${req.headers.host}`), name = decodeURIComponent(url.pathname);
+    if (req.method !== "GET" && req.method !== "HEAD" && (req.headers["x-studio"] !== "1" || (req.headers.origin && !LOCAL.has(req.headers.origin.replace(/^http:\/\//, ""))))) return say(403, { error: "That request did not come from the Studio" });
+    if (name === "/api/events") { res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" }); res.write("retry: 1500\n\n"); open.add(res); req.on("close", () => open.delete(res)); return; }
+    if (name.startsWith("/api/")) {
+      for (const r of routes) { const m = r.m === req.method && name.match(r.re); if (m) return say(200, await r.fn(m.groups ?? {}, req, url)); }
+      return say(404, { error: "Not found" });
+    }
+    if (req.method !== "GET" && req.method !== "HEAD") return say(405, { error: "Not allowed" });
+    const media = name.match(/^\/media\/(project|out|public)\/(.+)$/);
+    if (media) { const root = { out: path.join(ROOT, "out"), public: path.join(ROOT, "remotion", "public"), project: path.join(ROOT, "projects") }[media[1]]; if (media[1] === "project" && /\.json$/.test(media[2])) return say(404, { error: "Not found" }); return sendFile(req, res, root, media[2]); }
+    if (name.startsWith("/assets/")) return sendFile(req, res, dist, name.slice(1), "public, max-age=31536000, immutable");
+    return sendFile(req, res, dist, name === "/player.html" ? "player.html" : "index.html");
+  } catch (e) {
+    if (e instanceof Refused || e instanceof EditError) return say(e.status ?? 400, { error: e.message });
+    console.error(e); say(500, { error: e.message ?? "Something went wrong" });
+  }
+});
+jobs.restore();
+server.on("error", (e) => { console.error(e.code === "EADDRINUSE" ? `Port ${PORT} is taken. The Studio may already be open at http://localhost:${PORT}; or use --port.` : e.message); process.exit(1); });
+server.listen(PORT, "127.0.0.1", () => { console.log(`Studio: http://localhost:${PORT}   (Ctrl-C closes it; a running job carries on)`); if (!argv.includes("--no-open") && process.platform === "darwin") spawn("open", [`http://localhost:${PORT}`], { stdio: "ignore" }); });

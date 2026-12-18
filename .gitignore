@@ -14,6 +14,8 @@ remotion/public/
 projects/*/cache/
 projects/*/build/
 projects/*/runs/
+projects/*/shorts/*/runs/
+projects/*/shorts/*/cache/
 projects/*/assets/review.html
 projects/*/assets/render3d/
 *.ocr.json
@@ -52,3 +54,6 @@ tools/maps/terrain/
 *.v1.*
 
 .DS_Store
+
+# The Studio's built page
+studio/dist/

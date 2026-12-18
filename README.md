@@ -7,6 +7,30 @@ Setup: `npm ci`, `npm ci --prefix remotion`, `python3 -m venv .venv && .venv/bin
 `.env.example` to `.env` and add your ElevenLabs key. Also needs ffmpeg, Blender and Playwright's headless Chrome
 (`npx playwright-core install chromium-headless-shell`).
 
+## The Studio (control app)
+
+```bash
+npm install --prefix studio     # once
+npm run studio                  # builds it when its code changed, then opens http://localhost:4600
+```
+
+Runs the same tools as the commands below, on the same project files, so both can be used on one film.
+
+- **Overview**: the next thing to do, every stage, chapters, checks, screen time. **Script**: each line beside its facts,
+  its recording, and what to check. **Storyboard**: every shot; change its picture, words, 3D set or starting word, and draft
+  only that shot. **Preview**: the film or a Short played live from its timeline, before any rendering. **Approvals**:
+  pictures, film, posts and map data, with licence, source and size. **Publish**: thumbnails, titles, description, Shorts.
+  **Runs**: live logs, stop, run again, and everything run from a terminal too.
+- **The strip** along the bottom is the film: a filled block is a shot rendered as it stands, a hollow one has changed since.
+- **Money and downloads** need your yes on a quote. The server checks it, not only the page: a quote is good for one
+  start, for 15 minutes, and only while what it describes has not changed (`studio/actions.mjs`).
+- **Jobs** run one at a time (`studio/jobs.mjs`). Closing the Studio does not stop the one that is running; waiting ones are
+  dropped. Logs are in `projects/<slug>/runs/jobs/`.
+- **Edits** (`tools/lib/edit.mjs`) are saved to every file that holds the words, so `--from report` keeps a changed line, and
+  noted in `projects/<slug>/edits.jsonl`, so each can be undone.
+- It answers only to this Mac, and never shows or sends a key. `npm run test:studio -- --project _some-copy` checks
+  that, on a copy of a project, while the Studio runs.
+
 ## 1. Script (Claude API, about $25–45 for 35 minutes)
 
 ```bash
@@ -361,6 +385,31 @@ Nothing is uploaded.
   need credit are always named; when sources do not fit, the most used stay and `sources.txt` holds the full list for
   the first comment.
 
+## 6. Shorts (9:16, for YouTube Shorts, Reels and TikTok)
+
+```bash
+node tools/script-agent/shorts.mjs --project projects/<slug> --estimate   # what writing them costs; without --estimate it writes them (paid)
+node tools/shorts.mjs --project projects/<slug> --list                    # check the words, lengths and the voice cost (free)
+node tools/shorts.mjs --project projects/<slug> --mock --draft            # watch them with a free test voice
+node tools/shorts.mjs --project projects/<slug> --voice --open            # real voice (paid), finished videos, review page
+```
+
+A Short is not cut out of the film. Each tells one story of its own in 60 to 90 seconds, using only the film's
+`facts.json`, in a layout made for a phone. Three to five a film is plenty.
+
+- **The words and pictures** are in `projects/<slug>/shorts.json`, from the script agent (one call writes, a second checks
+  every line against the facts) or by hand. A scene with `"from": "C1-S3"` takes that film scene whole: its photo, page,
+  map, film or 3D set. `--list` flags a number or quotation that the cited facts do not hold.
+- **Each Short is a small project**, `projects/<slug>/shorts/<slug>-S1/`, rebuilt from `shorts.json` every time, so do not
+  edit it. Voice, plan, kept shots, 3D and checks work as for a film. A line said as in the film reuses its recording.
+- **The tall layout** (`remotion/src/size.ts`, `shots/Tall.tsx`): photos fill the screen, pages open on their marked lines,
+  maps and text are larger, 3D is rendered again in 9:16, captions come two or three words at a time, and nothing
+  that matters sits where the apps put their buttons. The film's own layout is untouched.
+- **Music**: YouTube Audio Library tracks may not be licensed outside YouTube, so such a Short also gets
+  `S1.reels-tiktok.mp4`: the same picture and voice over music generated here.
+- **Output**: `out/package/<slug>/shorts/`, with a page to review them, titles and captions. Links in a Short cannot be
+  clicked, so set YouTube's "Related video" to the film.
+
 ## Status page and run log
 
 ```bash
@@ -427,6 +476,7 @@ Commit after each approved step (script, pictures, cut), so any version can be b
 
 ## Folders
 
+- `studio/`: the control app (`server.mjs`, `actions.mjs`, `jobs.mjs`, and the page in `web/`)
 - `tools/script-agent/`: research and script
 - `tools/assets/`: archive search and download
 - `tools/voice/`: ElevenLabs narration

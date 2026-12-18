@@ -11,8 +11,10 @@
 //   - every chapter: how many of its shots are rendered (finished and draft), and the command to watch it
 //   - the visual mix: target and actual share of screen time (tools/mix.mjs)
 //   - the upload package (tools/package.mjs): thumbnails and titles, and whether it still matches the film
+//   - the Shorts (tools/shorts.mjs): voice, length and video of each
 //   - what needs you: failed checks, picks waiting for a download, 3D shots drawn live, continuity notes
 //   - run history and total spend
+// With --json it writes runs/state.json instead, the same facts as data, for the Studio app (studio/).
 // Fast checks run every time; the check of the finished video (about 15 s) is cached until the file changes
 // (--recheck runs it again).
 import fs from "node:fs";
@@ -164,14 +166,14 @@ for (const [stage, list] of Object.entries(checks)) for (const c of list) if (c.
 // A frame from the middle of each shot in the latest render (cached per render).
 const thumbs = {};
 if (video && tl) {
-  const key = String(Math.round(mtime(video))), tdir = path.join(runsDir, "thumbs", key);
+  const key = String(Math.round(mtime(video))), tdir = path.join(runsDir, "thumbs", `${key}-480`);
   if (!exists(tdir)) {
     fs.rmSync(path.join(runsDir, "thumbs"), { recursive: true, force: true }); fs.mkdirSync(tdir, { recursive: true });
     console.log(`Grabbing ${tl.clips.length} frames from ${path.basename(video)}...`);
   }
   for (const c of tl.clips) {
     const f = path.join(tdir, `${c.id}.jpg`);
-    if (!exists(f)) spawnSync("ffmpeg", ["-v", "error", "-y", "-ss", ((c.from + c.frames / 2) / tl.fps).toFixed(2), "-i", video, "-frames:v", "1", "-vf", "scale=240:-2", "-q:v", "5", f]);
+    if (!exists(f)) spawnSync("ffmpeg", ["-v", "error", "-y", "-ss", ((c.from + c.frames / 2) / tl.fps).toFixed(2), "-i", video, "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "5", f]);
     if (exists(f)) thumbs[c.id] = path.relative(runsDir, f);
   }
 }
@@ -233,6 +235,37 @@ const packFile = P("upload.json"), packDir = path.join(outDir, "package", slug),
 const pack = exists(packFile) ? J(packFile) : null, packStale = exists(packPage) && mtime(packPage) < Math.max(mtime(tlFile), mtime(packFile));
 if (video && pack && !exists(packPage)) todo.push({ level: "info", text: `The upload package is written but not built: node tools/package.mjs --project projects/${slug}` });
 if (packStale) todo.push({ level: "warn", text: `The upload package is older than the cut or its words, so chapters and subtitles may be off: node tools/package.mjs --project projects/${slug}` });
+
+// ---------------------------------------------------------------- Shorts (tools/shorts.mjs)
+const shortsFile = P("shorts.json"), shortsDir = path.join(packDir, "shorts"), shortsPage = path.join(shortsDir, "index.html");
+const shorts = (exists(shortsFile) ? J(shortsFile).shorts : []).map((s) => {
+  const cf = P("shorts", `${slug}-${s.id}`, "audio", "captions.json"), cap = exists(cf) ? J(cf) : null, file = path.join(shortsDir, `${s.id}.mp4`);
+  const said = cap && cap.lines.length === s.lines.length && s.lines.every((l, i) => cap.lines[i].text.trim() === l.text.replace(/\s+/g, " ").trim());
+  return { ...s, voice: !cap ? "none" : !said ? "old" : cap.engine === "mock-say" ? "test" : "real", seconds: cap?.duration, file: exists(file) ? file : null, stale: exists(file) && cap && mtime(file) < mtime(cf) };
+});
+const unvoiced = shorts.filter((s) => s.voice !== "real");
+if (unvoiced.length) todo.push({ level: "info", text: `${unvoiced.map((s) => s.id).join(", ")}: no real voice yet. Cost and lengths: node tools/shorts.mjs --project projects/${slug} --list` });
+
+// ---------------------------------------------------------------- the same, as data
+if (argv.includes("--json")) {
+  const pick = (o, keys) => Object.fromEntries(keys.map((k) => [k, o[k]])), last = (r) => (r ? { t: r.t, ms: r.ms, status: r.status, error: r.events.find((e) => e.type === "error")?.msg ?? null } : null);
+  const state = {
+    slug, at: new Date().toISOString(), todo, checks,
+    stages: stageInfo.map((s) => ({ ...pick(s, ["id", "name", "state", "stale", "when", "fails", "warns", "spent", "logged"]), last: last(s.last) })),
+    side: sideInfo.map((x) => ({ ...pick(x, ["id", "name", "parent", "state", "needed", "spent", "made", "failedSteps"]), last: last(x.last) })),
+    spent: { total: totalSpent, since: logStart, notCounted },
+    film: tl ? { seconds: tl.durationInFrames / tl.fps, fps: tl.fps, frames: tl.durationInFrames, chapters: chapterRows } : null,
+    video: video ? { file: path.relative(ROOT, video), at: new Date(mtime(video)).toISOString(), mb: +(fs.statSync(video).size / 1e6).toFixed(1), old: !!(tl && mtime(tlFile) > mtime(video)) } : null,
+    shots: (kept?.final ?? []).map((s, i) => ({ id: s.id, visual: s.visual, chapter: s.chapter, from: s.from, frames: s.frames, rendered: s.cached, draft: kept.draft[i].cached, three: tl.blender?.[s.id] ?? null })),
+    scenes: sceneRows.map((r) => ({ id: r.s.id, level: r.level, source: r.source, notes: r.notes, onScreen: !!r.c })), thumbs,
+    mix: { target: mix?.shares ?? null, preset: mix?.preset ?? null, now: mixNow?.shares ?? null, kinds: Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, v.name])) },
+    pack: { written: !!pack, built: exists(packPage), stale: packStale }, shorts: shorts.map((s) => ({ ...pick(s, ["id", "title", "voice", "seconds", "stale"]), file: s.file ? path.relative(ROOT, s.file) : null })),
+    runs: runList.slice(-80).reverse().map((r) => ({ ...pick(r, ["run", "tool", "stage", "t", "status", "ms", "cost"]), argv: r.events.find((e) => e.type === "start")?.argv ?? [],
+      notes: r.events.filter((e) => ["warn", "error"].includes(e.type) || (e.type === "check" && e.level !== "ok")).slice(0, 40).map((e) => ({ level: e.type === "error" || e.level === "fail" ? "fail" : "warn", step: e.step ?? null, text: e.type === "check" ? `${e.name}: ${e.detail}` : e.msg })) })),
+  };
+  const f = path.join(runsDir, "state.json"); fs.writeFileSync(`${f}.tmp`, JSON.stringify(state)); fs.renameSync(`${f}.tmp`, f);
+  process.exit(0);
+}
 
 // ---------------------------------------------------------------- page
 const STATE = { done: ["ok", "Done"], "before log": ["ok", "Done, not logged"], stale: ["warn", "Stale"], failed: ["fail", "Failed"], "check failed": ["fail", "Check failed"], "not run": ["idle", "Not run"] };
@@ -303,6 +336,11 @@ ${Object.entries(KINDS).map(([k, v]) => { const n = mixNow.shares[k], t = mix?.s
 ${exists(packPage) ? `<div class="pk">${pack.thumbnails.map((t, i) => `<figure><img src="${esc(path.relative(runsDir, path.join(packDir, `thumbnail-${t.id}.jpg`)))}?${Math.round(mtime(packPage))}"><figcaption>${esc(pack.titles[i]?.text ?? "")}</figcaption></figure>`).join("")}</div>
 <p><a href="${esc(path.relative(runsDir, packPage))}">Open the package</a> ${packStale ? badge("warn", "Out of date") : badge("ok", "Matches the cut")} <span class="dim">description, chapters, subtitles, tags and sources, ready to paste</span></p>`
     : `<p class="dim">${pack ? "Written, not built yet" : "Not written yet (the script agent's package stage writes it)"}: <code>node tools/package.mjs --project projects/${esc(slug)}</code></p>`}
+
+<h2>Shorts${shorts.length ? ` (${shorts.length})` : ""}</h2>
+${shorts.length ? `<table><thead><tr><th>Short</th><th>Length</th><th>Voice</th><th>Video</th></tr></thead><tbody>${shorts.map((s) => `<tr><td><b>${esc(s.id)}</b> ${esc(s.title)}</td><td>${s.seconds ? `${Math.round(s.seconds)} s` : "–"}</td>
+<td>${badge(s.voice === "real" ? "ok" : s.voice === "old" ? "warn" : "idle", { real: "Recorded", old: "Script changed since", test: "Test voice", none: "Not recorded" }[s.voice])}</td><td>${s.file ? `<a href="${esc(path.relative(runsDir, s.file))}">watch</a>${s.stale ? ` ${badge("warn", "Older than its voice")}` : ""}` : '<span class="dim">not rendered</span>'}</td></tr>`).join("")}</tbody></table>${exists(shortsPage) ? `<p><a href="${esc(path.relative(runsDir, shortsPage))}">Open the Shorts page</a> <span class="dim">titles and captions, ready to paste</span></p>` : ""}`
+    : `<p class="dim">None written yet: <code>node tools/script-agent/shorts.mjs --project projects/${esc(slug)} --estimate</code></p>`}
 
 <h2>Scenes (${scenes.length}: ${counts.ok ?? 0} fine, ${counts.warn ?? 0} to look at, ${counts.fail ?? 0} broken)</h2>
 <div class="filters"><button class="on" data-f="all">All</button><button data-f="warn">To look at</button><button data-f="fail">Broken</button></div>

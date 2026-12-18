@@ -5,7 +5,9 @@
   "scripts": {
     "test": "node tests/run.mjs",
     "test:quick": "node tests/run.mjs --quick",
-    "test:blender": "node tests/run.mjs --blender"
+    "test:blender": "node tests/run.mjs --blender",
+    "studio": "node studio/server.mjs",
+    "test:studio": "node tests/studio.mjs"
   },
   "keywords": [],
   "author": "",

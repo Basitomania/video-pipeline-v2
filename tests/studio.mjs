@@ -1,0 +1,48 @@
+#!/usr/bin/env node
+// Checks the Studio's server: who may ask, which files it hands out, what it agrees to run, and that edits save and undo.
+//
+//   npm run test:studio -- --project _some-copy      while the Studio is running (npm run studio)
+//
+// It edits the project it is given (and undoes it), so give it a copy, whose name starts with "_". Nothing is paid for.
+import http from "node:http";
+
+const opt = (k, d) => { const i = process.argv.indexOf(k); return i >= 0 ? process.argv[i + 1] : d; }, port = Number(opt("--port", 4600)), P = opt("--project");
+if (!P?.startsWith("_")) { console.error("Give it a copy of a project, named with a leading underscore: --project _test-copy"); process.exit(1); }
+const ask = (method, path, { body, headers = {}, ours = true } = {}) => new Promise((ok, no) => {
+  const data = body === undefined ? null : Buffer.isBuffer(body) ? body : JSON.stringify(body);
+  const r = http.request({ host: "127.0.0.1", port, method, path, headers: { host: `localhost:${port}`, ...(ours && method !== "GET" ? { "x-studio": "1", "content-type": "application/json" } : {}), ...(data ? { "content-length": Buffer.byteLength(data) } : {}), ...headers } }, (res) => { const b = []; res.on("data", (d) => b.push(d)); res.on("end", () => { const t = Buffer.concat(b).toString(); let j = null; try { j = JSON.parse(t); } catch { /* a file */ } ok({ code: res.statusCode, json: j, text: t }); }); });
+  r.setTimeout(30000, () => { r.destroy(new Error(`${method} ${path}: no answer in 30 s`)); }); r.on("error", no); r.end(data ?? undefined);
+});
+const get = (p) => ask("GET", `/api${p}`), post = (p, body) => ask("POST", `/api${p}`, { body }), put = (p, body) => ask("PUT", `/api${p}`, { body });
+let bad = 0, n = 0; const is = (what, ok, got) => { n++; if (!ok) { bad++; console.log(`FAIL  ${what}: ${JSON.stringify(got)?.slice(0, 300)}`); } };
+const job = (action, params, token) => post("/jobs", { project: P, action, params, token });
+
+// ---------------------------------------------------------------- who may ask
+is("another host name is refused", (await ask("GET", "/api/projects", { headers: { host: `evil.example:${port}` } })).code === 403);
+is("a form on another site cannot start work", (await ask("POST", "/api/jobs", { ours: false, body: { project: P, action: "plan" } })).code === 403);
+is("a script on another site cannot either", (await ask("POST", "/api/jobs", { headers: { origin: "https://evil.example" }, body: { project: P, action: "plan" } })).code === 403);
+// ---------------------------------------------------------------- files
+for (const u of ["/media/project/../.env", "/media/project/%2e%2e/%2e%2e/.env", `/media/project/${P}/facts.json`, `/media/project/${P}/audio/.cache/x.json`, "/media/out/../package.json", "/media/public/..%2f..%2fpackage.json", "/assets/../../server.mjs", `/media/project/${P}/script.md`]) { const r = await ask("GET", u); is(`${u} is not handed out`, r.code === 404 || /<title>Studio/.test(r.text), [r.code, r.text.slice(0, 80)]); }
+const part = await ask("GET", `/media/project/${P}/audio/voice.wav`, { headers: { range: "bytes=0-3" } }); is("part of a sound file can be fetched", part.code === 206 && part.text === "RIFF", [part.code, part.text.slice(0, 8)]);
+is("a range past the end is refused", (await ask("GET", `/media/project/${P}/audio/voice.wav`, { headers: { range: "bytes=99999999999-" } })).code === 416);
+// ---------------------------------------------------------------- what may run
+for (const [what, project, action, params] of [["an unknown action", P, "rm", {}], ["a project outside the folder", "../x", "plan", {}], ["a project that is not there", "_nowhere", "plan", {}], ["a shot name with a command in it", P, "render", { only: "C1-S1; rm -rf x" }], ["a shot name that is a flag", P, "render", { only: "--fresh" }], ["too many Shorts", P, "write-shorts", { count: 50 }], ["a topic that is a flag", P, "script", { topic: "--from report now", minutes: 5 }], ["a three-hour film", P, "script", { topic: "A long enough topic", minutes: 180 }]]) { const r = await post("/jobs", { project, action, params }); is(`${what} is refused`, r.code === 400, r); }
+const free = await job("write-shorts", { count: 3 }); is("paid work without approval is refused", [400, 409].includes(free.code) && !free.json.id, free);
+is("a made-up approval is refused", [400, 409].includes((await job("write-shorts", { count: 3 }, "00000000-0000-4000-8000-000000000000")).code));
+const q = await post("/quote", { project: P, action: "write-shorts", params: { count: 2 } });
+if (q.code === 200) { is("a quote has a price", q.json.usd > 0 && q.json.token, q.json); is("approval for 2 does not buy 5", (await job("write-shorts", { count: 5 }, q.json.token)).code === 409); is("an approval is used up by one try", (await job("write-shorts", { count: 2 }, q.json.token)).code === 409); }
+is("the test voice cannot replace a real one", (await job("test-voice", {})).code === 400);
+is("nothing was started by any of this", !(await get("/jobs")).json.some((j) => j.project === P && ["script", "write-shorts", "voice", "test-voice"].includes(j.action)));
+// ---------------------------------------------------------------- editing, and back again
+const before = (await get(`/projects/${P}/script`)).json, line = before.lines[5], words = `${line.text} Word 77.`, history = () => get(`/projects/${P}/history`).then((r) => r.json);
+is("a line is saved", (await put(`/projects/${P}/lines/${line.id}`, { text: words, fact_ids: line.fact_ids })).json?.changed === true);
+let now = (await get(`/projects/${P}/script`)).json.lines[5]; is("the new words are there, unrecorded, with a warning about 77", now.text === words && !now.recorded && now.notes.some((x) => /77/.test(x.text)), now);
+is("an empty line is refused", (await put(`/projects/${P}/lines/${line.id}`, { text: "  " })).code === 400); is("a line that is not there is refused", (await put(`/projects/${P}/lines/C9-L9`, { text: "x" })).code === 400);
+is("the edit is undone", (await post(`/projects/${P}/undo/${(await history())[0].n}`, {})).code === 200); now = (await get(`/projects/${P}/script`)).json.lines[5]; is("the old words are back and recorded", now.text === line.text && now.recorded, now);
+const b = (await get(`/projects/${P}/board`)).json, shot = b.scenes.find((s) => s.on_screen_text.length && ["data_card", "archive_photo"].includes(s.visual)), three = b.scenes.find((s) => s.scene3d?.set === "harbour") ?? b.scenes.find((s) => s.visual === "scene3d"), scene = (id, x) => put(`/projects/${P}/scenes/${id}`, x);
+is("a shot is saved", (await scene(shot.id, { on_screen_text: ["Changed words"] })).json?.changed === true);
+for (const [what, id, x] of [["a kind it has nothing for", shot.id, { visual: "org_chart" }], ["a field that is not for editing", shot.id, { description: "x" }], ["a start the line does not say", shot.id, { starts_at: "zebra crossing" }], ["someone else's missing picture", shot.id, { picture: "C9-S9" }], ...(three ? [["a 3D set that is not there", three.id, { scene3d: { set: "castle" } }], ["a camera that is not there", three.id, { scene3d: { set: three.scene3d.set, view: "moon" } }]] : [])]) is(`${what} is refused`, (await scene(id, x)).code === 400);
+is("a text file is not taken as a picture", (await ask("POST", `/api/projects/${P}/scenes/${shot.id}/picture?credit=a&licence=b`, { headers: { "content-type": "image/jpeg" }, body: Buffer.from("not a picture") })).code === 400);
+is("the shot is put back", (await post(`/projects/${P}/undo/${(await history())[0].n}`, {})).code === 200);
+const after = (await get(`/projects/${P}/board`)).json.scenes.find((s) => s.id === shot.id); is("exactly as it was", JSON.stringify(after) === JSON.stringify(shot), [after, shot]);
+console.log(bad ? `${bad} of ${n} checks failed` : `All ${n} checks passed. Nothing was billed.`); process.exit(bad ? 1 : 0);

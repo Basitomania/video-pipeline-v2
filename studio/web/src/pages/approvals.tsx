@@ -1,0 +1,40 @@
+import { ExternalLink } from "lucide-react";
+import { cn } from "cn";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { api, qc, useApprovals, type Approvals as A, type Project, type Wait } from "@/lib/api";
+import { many, size } from "@/lib/format";
+import { Empty, Loading, Oops, Page } from "@/parts/bits";
+import { RunButton } from "@/parts/run";
+
+const got = (l: Wait[]) => l.filter((x) => x.pick != null && x.found[x.pick]);
+export const waitingCount = (a: A) => got(a.pictures).length + got(a.film).length + a.posts.length + (a.maps.tiles || a.maps.cities.length ? 1 : 0);
+
+function Picks({ p, kind, list }: { p: Project; kind: "pictures" | "film"; list: Wait[] }) {
+  const pick = async (scene: string, i: number | null) => {
+    const key = ["p", p.slug, "approvals"], was = qc.getQueryData<A>(key);
+    qc.setQueryData<A>(key, (a) => a && { ...a, [kind]: a[kind].map((x) => (x.scene === scene ? { ...x, pick: i } : x)) });
+    try { await api(`/projects/${p.slug}/picks`, "PUT", { kind, scene, pick: i }); } catch (e) { qc.setQueryData(key, was); toast.error((e as Error).message); }
+  };
+  return <div className="divide-y border-y">{list.map((w) => (
+    <article key={w.scene} className="grid gap-4 py-5 lg:grid-cols-[16rem_1fr]"><div><h3 className="font-medium">{w.scene}</h3><p className="text-[13px]">{w.wanted}</p><p className="mt-1.5 line-clamp-3 text-[13px] text-muted-foreground">{w.line}</p>{w.pick != null && <Button variant="ghost" size="xs" className="mt-2 -ml-2 text-muted-foreground" onClick={() => void pick(w.scene, null)}>Use none of these</Button>}</div>
+      {w.found.length ? <div className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3">{w.found.slice(0, 8).map((f, i) => (
+        <div key={i} className="min-w-0"><button onClick={() => void pick(w.scene, i)} aria-pressed={w.pick === i} className={cn("block w-full overflow-hidden rounded-md bg-well ring-offset-2 ring-offset-background transition-shadow", w.pick === i ? "ring-2 ring-primary" : "hover:ring-1 hover:ring-foreground/40")}>{f.thumb ? <img src={f.thumb} alt={f.title} loading="lazy" referrerPolicy="no-referrer" className="h-32 w-full object-contain" /> : <span className="grid h-20 place-items-center px-3 text-center text-[13px]">{f.title}</span>}</button>
+          <p className="mt-1.5 line-clamp-2 text-[13px] leading-snug">{f.title}</p><p className="text-[13px] text-muted-foreground">{[f.licence, f.date, f.mb != null && size(f.mb)].filter(Boolean).join(" · ")} {f.page && <a href={f.page} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline underline-offset-2 hover:text-foreground">source<ExternalLink className="size-3" /></a>}</p></div>))}</div>
+        : <p className="text-muted-foreground">Nothing suitable was found. Add your own picture on the storyboard, or show the scene another way.</p>}</article>))}</div>;
+}
+
+export function Approvals({ p }: { p: Project; sel: string | null }) {
+  const q = useApprovals(p.slug); if (q.isError) return <Oops error={q.error} retry={() => void q.refetch()} />; if (!q.data) return <Loading />;
+  const a = q.data, none = !a.pictures.length && !a.film.length && !a.posts.length && !a.maps.tiles && !a.maps.cities.length, Head = ({ title, n, action, label }: { title: string; n: number; action: string; label: string }) => <div className="mt-9 mb-3 flex flex-wrap items-center justify-between gap-3 first:mt-0"><h2>{title}</h2>{n > 0 && <RunButton project={p.slug} action={action}>{label}</RunButton>}</div>;
+  return (
+    <Page title="Approvals" note="Nothing is downloaded and no money is spent until you say so here. Check that each picture shows what the line says, and that its licence suits you."
+      actions={<><RunButton project={p.slug} action="find-pictures" variant="outline">Search for pictures</RunButton><RunButton project={p.slug} action="find-film" variant="outline">Search for film</RunButton></>}>
+      {none && <Empty title="Nothing is waiting for you">Every picture, film and map this project needs is here. After a search, new finds appear on this page.</Empty>}
+      {!!a.pictures.length && <><Head title="Pictures and documents" n={got(a.pictures).length} action="get-pictures" label={`Download ${many(got(a.pictures).length, "pick")}`} /><Picks p={p} kind="pictures" list={a.pictures} /></>}
+      {!!a.film.length && <><Head title="Archive film" n={got(a.film).length} action="get-film" label={`Download ${many(got(a.film).length, "film")}`} /><Picks p={p} kind="film" list={a.film} /></>}
+      {!!a.posts.length && <><Head title="Social posts" n={a.posts.length} action="get-posts" label={`Capture ${many(a.posts.length, "post")}`} /><div className="divide-y border-y">{a.posts.map((x) => <article key={x.scene} className="py-4"><h3 className="font-medium">{x.scene}</h3><a href={x.url} target="_blank" rel="noreferrer" className="break-all underline underline-offset-2">{x.url}</a>{x.quote && <p className="mt-1">“{x.quote}”</p>}<p className="mt-1 text-[13px] text-muted-foreground">{x.line}</p></article>)}</div></>}
+      {(a.maps.tiles > 0 || a.maps.cities.length > 0) && <><Head title="Map data" n={1} action="get-maps" label="Download map data" /><ul className="divide-y border-y">{a.maps.tiles > 0 && <li className="py-3">{many(a.maps.tiles, "elevation tile")}, about {size(a.maps.mb)}. Without them these maps are flat.</li>}{a.maps.cities.map((c) => <li key={c} className="py-3">{c}</li>)}</ul></>}
+    </Page>
+  );
+}

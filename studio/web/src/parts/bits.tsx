@@ -1,0 +1,35 @@
+import type { ReactNode } from "react";
+import { AlertTriangle, Check, Circle, CircleDashed, Copy, Info, LoaderCircle, X } from "lucide-react";
+import { useState } from "react";
+import { cn } from "cn";
+import { Button } from "@/components/ui/button";
+import type { Level } from "@/lib/api";
+
+const TONE: Record<string, string> = { ok: "text-ok", warn: "text-warn", fail: "text-fail", info: "text-muted-foreground", live: "text-live", idle: "text-muted-foreground" };
+const ICON = { ok: Check, warn: AlertTriangle, fail: X, info: Info, live: LoaderCircle, idle: CircleDashed };
+// A state is always a word and a shape as well as a colour.
+export const State = ({ level, children, className }: { level: keyof typeof ICON; children: ReactNode; className?: string }) => {
+  const I = ICON[level]; return <span className={cn("inline-flex items-center gap-1.5 text-[13px] font-medium whitespace-nowrap", TONE[level], className)}><I className={cn("size-3.5 shrink-0", level === "live" && "animate-spin")} strokeWidth={2.25} />{children}</span>;
+};
+export const stageLevel = (s: string): keyof typeof ICON => (s === "done" || s === "before log" ? "ok" : s === "stale" ? "warn" : s === "failed" || s === "check failed" ? "fail" : "idle");
+export const stageWord = (s: string) => ({ done: "Done", "before log": "Done", stale: "Out of date", failed: "Failed", "check failed": "Needs fixing", "not run": "Not started" })[s] ?? s;
+
+export const Notes = ({ list }: { list: { level: Level; text: string }[] }) => list.length ? <ul className="space-y-1.5">{list.map((n, i) => { const I = ICON[n.level] ?? Circle; return <li key={i} className="flex gap-2 text-[13px] leading-snug"><I className={cn("mt-0.5 size-3.5 shrink-0", TONE[n.level])} /><span className="min-w-0 break-words">{n.text}</span></li>; })}</ul> : null;
+
+export const Page = ({ title, children, actions, note, wide }: { title: ReactNode; children: ReactNode; actions?: ReactNode; note?: ReactNode; wide?: boolean }) => (
+  <div className={cn("mx-auto w-full px-8 pt-7 pb-12 max-md:px-4", wide ? "max-w-none" : "max-w-[1180px]")}>
+    <header className="mb-6 flex flex-wrap items-start justify-between gap-x-6 gap-y-3"><div className="min-w-72 flex-1"><h1>{title}</h1>{note && <p className="mt-1 max-w-[76ch] text-pretty text-muted-foreground">{note}</p>}</div>{actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}</header>
+    {children}
+  </div>
+);
+export const Empty = ({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) => (
+  <div className="rounded-lg border border-dashed px-8 py-14 text-center"><h2>{title}</h2>{children && <p className="mx-auto mt-1.5 max-w-[56ch] text-muted-foreground">{children}</p>}{action && <div className="mt-5 flex justify-center gap-2">{action}</div>}</div>
+);
+export const Oops = ({ error, retry }: { error: Error; retry?: () => void }) => (
+  <div className="m-8"><Empty title="This could not be loaded" action={retry && <Button variant="outline" onClick={retry}>Try again</Button>}>{error.message}</Empty></div>
+);
+export function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {
+  const [done, set] = useState(false);
+  return <Button variant="ghost" size="xs" className="text-muted-foreground" onClick={async () => { await navigator.clipboard.writeText(text); set(true); setTimeout(() => set(false), 1500); }}>{done ? <Check /> : <Copy />}{done ? "Copied" : label}</Button>;
+}
+export const Loading = () => <div className="p-8" aria-busy="true" aria-label="Loading"><div className="h-7 w-64 animate-pulse rounded bg-muted" /><div className="mt-8 grid gap-3">{[0, 1, 2, 3, 4].map((i) => <div key={i} className="h-14 animate-pulse rounded-lg bg-muted/60" />)}</div></div>;

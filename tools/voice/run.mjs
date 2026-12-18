@@ -109,7 +109,16 @@ const maxPause = Number(args["max-pause"] ?? 0.7);
 const chars = (ls) => ls.reduce((n, l) => n + l.length, 0);
 const money = (n) => `~$${((n / 1000) * PRICE_PER_1K).toFixed(2)} at API rates`;
 
+// A line's recording is kept under its words, its voice and the settings.
+const keyOf = (voiceId, text) => crypto.createHash("sha256").update(JSON.stringify([args.mock ? "mock" : "el", voiceId, settings, text])).digest("hex").slice(0, 16);
 if (args["dry-run"]) {
+  // What is still to pay for, given what is kept: --dry-run --json --voice <id>
+  if (args.json) {
+    const id = args.voice ?? env("ELEVENLABS_VOICE_ID"), kept = (t) => ["mp3", "json"].every((x) => fs.existsSync(path.join(project, "audio", ".cache", `${keyOf(id, t)}.${x}`)));
+    const todo = lines.map((text, i) => ({ id: meta[i].id, text })).filter((l) => !kept(l.text)), n = chars(todo.map((l) => l.text));
+    console.log(JSON.stringify({ voice: id ?? null, lines: lines.length, todo: todo.map((l) => l.id), chars: n, usd: +((n / 1000) * PRICE_PER_1K).toFixed(3) }));
+    process.exit(0);
+  }
   console.log(`${lines.length} lines, ${chars(lines)} characters (${money(chars(lines))}).`);
   if (args.audition) {
     const n = Number(args.lines ?? 3), ids = String(args.audition).split(",");
@@ -124,8 +133,7 @@ const duration = (f) => Number(sh("ffprobe", ["-v", "error", "-show_entries", "f
 
 // One line of narration -> { mp3, chars: [{c, start, end}] }, cached on disk.
 async function synth(cacheDir, voiceId, text, prev, next) {
-  const key = crypto.createHash("sha256")
-    .update(JSON.stringify([args.mock ? "mock" : "el", voiceId, settings, text])).digest("hex").slice(0, 16);
+  const key = keyOf(voiceId, text);
   const mp3 = path.join(cacheDir, `${key}.mp3`), meta = path.join(cacheDir, `${key}.json`);
   if (fs.existsSync(mp3) && fs.existsSync(meta)) return { mp3, chars: JSON.parse(fs.readFileSync(meta, "utf8")), cached: true };
 
