@@ -1,0 +1,26 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "src/shots/Photo.tsx"
+        ],
+        "createdAt": "2026-12-16T07:15:10.526Z",
+        "reason": "Claude's call: these are broadcast lower-thirds (name cards, archive-photo tag, map tags) in video frames, using the accent-bar style the channel's 1907 map scene and card template already established; not a web UI card"
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "src/shots/Map.tsx"
+        ],
+        "createdAt": "2026-12-16T07:15:10.675Z",
+        "reason": "Claude's call: these are broadcast lower-thirds (name cards, archive-photo tag, map tags) in video frames, using the accent-bar style the channel's 1907 map scene and card template already established; not a web UI card"
+      }
+    ]
+  }
+}

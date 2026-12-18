@@ -1,0 +1,54 @@
+# Secrets: never committed
+.env
+.env.*
+!.env.example
+
+# Installed
+node_modules/
+.venv/
+__pycache__/
+
+# Built or kept by the tools; safe to rebuild
+out/
+remotion/public/
+projects/*/cache/
+projects/*/build/
+projects/*/runs/
+projects/*/assets/review.html
+projects/*/assets/render3d/
+*.ocr.json
+*.tsbuildinfo
+remotion/.impeccable/hook.cache.json
+tools/assets/ocr
+tools/assets/cutout
+
+# Media: back it up separately (README, "Git and media")
+*.mp4
+*.mov
+*.webm
+*.wav
+*.mp3
+*.m4a
+*.aac
+*.aiff
+*.flac
+*.ogg
+*.jpg
+*.jpeg
+*.png
+*.webp
+*.tif
+*.tiff
+*.gif
+# Includes each narration line already paid for (projects/*/audio/.cache/)
+.cache/
+
+# Large public downloads (README says how to get them again)
+tools/maps/src/
+tools/maps/terrain/
+
+# Hand-made copies: git keeps the history now. They stay on disk.
+*.before-*
+*.v1.*
+
+.DS_Store

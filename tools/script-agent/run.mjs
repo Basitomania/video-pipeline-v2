@@ -1,0 +1,951 @@
+#!/usr/bin/env node
+// Research + script agent, built for long videos (works for short ones too).
+//
+//   research -> fact sheet -> outline (chapters) -> top-up research for gaps
+//   then for every chapter: write -> fact-check at source -> revise + re-check
+//   -> polish for the ear + re-check -> sentence-level scene plan
+//   then over the whole script: continuity check -> evidence board plan -> titles, thumbnails and description
+//   -> report: script.md, narration.txt, lines.json, scenes.json, chapters.json
+//
+// Chapters are written in order (each sees the ones before it); checking, revising,
+// polishing and scene planning run a few chapters at a time. Every step is saved under
+// <out>/chapters/<id>/, so an interrupted run resumes where it stopped.
+//
+// usage:
+//   node tools/script-agent/run.mjs --topic "..." [--angle "..."] [--minutes 35] [--out projects/<slug>]
+//   [--from research|facts|outline|gaps|write|check|revise|polish|scenes|continuity|board|package|report]   redo from a stage
+//   [--no-gaps]      skip the top-up research
+//   [--jobs 3]       chapters processed at once in the parallel stages
+//   [--mix "3d=30, photos=20"]   the visual mix to plan towards (or a preset: corvid, balanced, documents); kept in
+//                    <out>/visual-mix.json. Without it: that file, else the pipeline's visual-mix.json, else no target.
+//                    See tools/mix.mjs.
+//   [--estimate]     print the expected cost and stop
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { call, ledger, total, fmt, WEB_SEARCH, WEB_FETCH } from "./lib.mjs";
+import { startRun } from "../lib/runlog.mjs";
+import { checkScript } from "../lib/checks.mjs";
+import { confirmPosts, postScene } from "../lib/posts.mjs";
+import { checkWords } from "../lib/package.mjs";
+import { SETS, yearsFor } from "../render3d/clips.mjs";
+import { assignViews, fitMix, coverLine } from "../lib/coverage.mjs";
+import { KINDS, parseMix, saveMix, loadMix, fromScenes, sceneSeconds, mixTable } from "../lib/mix.mjs";
+import { FactSheet, Outline, ChapterScript, FactCheck, ChapterScenes, Continuity, BoardPlan, UploadPackage } from "./schemas.mjs";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+// "report" re-runs no model stage: it rebuilds the outputs from saved results,
+// e.g. after a line is corrected by hand in chapters/<id>/polished.json.
+const STAGES = ["research", "facts", "outline", "gaps", "write", "check", "revise", "polish", "scenes", "continuity", "board", "package", "report"];
+
+const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) => {
+  if (a.startsWith("--")) acc.push([a.slice(2), all[i + 1] && !all[i + 1].startsWith("--") ? all[i + 1] : true]);
+  return acc;
+}, []));
+if (!args.topic) {
+  console.error('usage: run.mjs --topic "..." [--angle "..."] [--minutes 35] [--out dir] [--from stage] [--mix "3d=30, photos=20"] [--no-gaps] [--jobs 3] [--estimate]');
+  process.exit(1);
+}
+const minutes = Number(args.minutes ?? 3);
+const slug = String(args.topic).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
+const out = path.resolve(args.out ?? path.join("projects", slug));
+const from = args.from ? STAGES.indexOf(args.from) : 0;
+if (from < 0) throw new Error(`--from must be one of ${STAGES.join(", ")}`);
+const JOBS = Number(args.jobs ?? 3);
+let askedMix = null; // a bad mix stops here, before anything is spent
+if (args.mix) try { askedMix = parseMix(args.mix); } catch (e) { console.error(`--mix: ${e.message}`); process.exit(1); }
+
+const budget = {
+  words: Math.round(minutes * 140),          // narration at a calm documentary pace
+  chapters: Math.max(1, Math.round(minutes / 4)),
+  facts: Math.min(160, Math.max(20, minutes * 6)),
+  searches: Math.min(40, Math.max(10, Math.round(minutes * 1.5) + 8)),
+  fetches: Math.min(30, Math.max(10, minutes + 8)),
+  checkFetches: 6,                            // per chapter
+  gapSearches: 6, gapFetches: 4,              // per chapter with gaps
+};
+
+// City aerials a chapter may have, by how much 3D is asked for; about half of them find a place that suits.
+function citiesPerChapter(m) { return !m || m.shares["3d"] < 20 ? 1 : m.shares["3d"] < 40 ? 2 : 3; }
+function cityCount(m) { return Math.round(budget.chapters * citiesPerChapter(m) / 2); }
+
+if (args.estimate) {
+  // Calibrated on measured runs (Dec 2026): research ~$1.7 at 12 searches/10 fetches, scaling with
+  // the tool budget; per chapter of ~500 words: write ~$0.4, check ~$0.8, revise+recheck ~$0.35,
+  // polish+check ~$0.6, scenes ~$0.3; gap research ~$0.5 per chapter that needs it. Board plan: about $0.3
+  // (estimated, not yet measured).
+  const research = 0.6 + 0.06 * budget.searches + 0.06 * budget.fetches;
+  const perChapter = 2.45 * (budget.words / budget.chapters / 500);
+  const mid = research + 0.6 /* facts */ + 0.5 /* outline */ + 0.3 /* board */ + budget.chapters * (perChapter + (args["no-gaps"] ? 0 : 0.3));
+  console.log(`${minutes}-minute video: ~${budget.words} words in ~${budget.chapters} chapters, up to ${budget.searches} searches and ${budget.fetches + budget.chapters * budget.checkFetches} fetches.`);
+  console.log(`Estimated cost: about $${(mid * 0.75).toFixed(0)} to $${(mid * 1.35).toFixed(0)}`);
+  const wanted = askedMix ?? loadMix(out);
+  if (wanted) console.log(coverLine(fitMix(wanted, minutes * 60, { cities: cityCount(wanted) }).cover, minutes));
+  process.exit(0);
+}
+
+fs.mkdirSync(out, { recursive: true });
+const log = startRun(out, "script", { tool: "script-agent" });
+if (askedMix) saveMix(out, askedMix);
+// The target mix, as far as the 3D sets can carry it at this length (tools/lib/coverage.mjs).
+const targetMix = loadMix(out), mix = targetMix && fitMix(targetMix, minutes * 60, { cities: cityCount(targetMix) });
+if (mix) console.log(coverLine(mix.cover, minutes));
+const CITIES = ["", "once", "twice", "three times"][citiesPerChapter(mix)];
+const file = (name) => path.join(out, name);
+const has = (name) => fs.existsSync(file(name));
+const save = (name, data) => {
+  fs.mkdirSync(path.dirname(file(name)), { recursive: true });
+  fs.writeFileSync(file(name), typeof data === "string" ? data : JSON.stringify(data, null, 2));
+};
+const load = (name) => JSON.parse(fs.readFileSync(file(name), "utf8"));
+const runStage = (stage, name) => STAGES.indexOf(stage) >= from || !has(name);
+const styleGuide = fs.readFileSync(path.join(here, "style-guide.md"), "utf8");
+const words = (s) => s.split(/\s+/).filter(Boolean).length;
+
+async function pool(items, n, fn) {
+  const results = new Array(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
+    while (next < items.length) { const i = next++; results[i] = await fn(items[i], i); }
+  }));
+  return results;
+}
+
+console.log(`Topic: ${args.topic}\nLength: ${minutes} min (~${budget.words} words, ~${budget.chapters} chapters)\nOutput: ${out}\n`);
+
+// ---------------------------------------------------------------- 1. research
+if (runStage("research", "research.md")) {
+  console.log("Research");
+  const r = await call({
+    stage: "research",
+    effort: "high",
+    tools: [WEB_SEARCH(budget.searches), WEB_FETCH(budget.fetches)],
+    system: "You are the research producer for a documentary YouTube channel about geopolitics and history. You find facts that can be shown on screen and defended in the comments.",
+    prompt: `Research this topic for a ${minutes}-minute video.
+
+Topic: ${args.topic}
+${args.angle ? `Angle: ${args.angle}\n` : ""}
+How to research:
+- Search widely, then open and read the most important sources with web_fetch instead of trusting search snippets.
+- Prefer primary sources: treaty, law and constitution texts, declassified documents, official statistics, transcripts, contemporaneous reporting. Then scholarship. Then quality journalism. Encyclopedias last, and never as the only source for a key fact.
+- Cover the present-day event that makes this topical (if there is one), the historical chain that explains it, the key people, dates and numbers, short quotable lines from primary documents, and the main disputes.
+- Where sources disagree, record each side's figure and who gives it.
+- Source quality: never use opinion columns, blogs, Substack, forums, partisan outlets or AI-written sites as a source for a fact. Wikipedia and similar are for finding leads only; cite what they cite. Label such sources "other" if you list them at all.
+- Notes are your commentary. Never put a claim about what a source says in a note unless you read it in that source.
+
+Write a markdown dossier with these sections:
+
+## Sources
+Numbered S1, S2, ... Each with title, publisher, URL, and kind (primary document, government, scholarly, journalism, reference).
+For each primary document, also look for a scan of the original printed page (an archive.org item, a Wikisource page with its scan, the Library of Congress, the National Archives) and give its URL as "Scan:" when you find one. Videos show the real page with the quote highlighted, so a scan is worth one or two searches.
+
+## Facts
+About ${budget.facts} facts, numbered F1, F2, ... in rough chronological order. For each:
+- Claim: one self-contained statement
+- Evidence: the exact words from the source, in quotation marks
+- Source: S numbers
+- When: the date or period
+- Confidence: high, medium or low
+- Dispute: who disagrees and how, or "none"
+
+## Cold open candidates
+3 to 6 concrete moments (time, place, what happened) that could open the video, each tied to fact numbers.
+
+## Plant and payoff links
+Earlier events that explain later ones, each tied to fact numbers.
+
+## Posts
+Only if the story reaches the social media age: up to 6 public posts (X, Bluesky, Mastodon or Truth Social) by the people or institutions the story is about, where the post itself is the event: an announcement, a threat, an official reply. Not commentary, not posts about the story by others. For each, numbered P1, P2, ...:
+- Address: the full address of that one post, exactly as a page you opened links to it or quotes it. Never build or guess an address; leave the post out if you have not seen its address.
+- Author and date
+- Words: its exact words, in the original language
+- Facts: the fact numbers it supports
+Write "none" if there are none.
+
+## Open questions
+What you could not confirm.`,
+  });
+  save("research.md", r.text);
+  save("citations.json", r.citations);
+}
+
+// ---------------------------------------------------------------- 2. fact sheet
+async function toFactSheet(stage, dossier, citations = []) {
+  const r = await call({
+    stage,
+    effort: "low",
+    schema: FactSheet,
+    system: "You convert a research dossier into structured data. Copy claims, evidence and URLs faithfully. Do not add, merge away or improve facts.",
+    prompt: `Convert this dossier into the fact sheet schema. Keep the dossier's S, F and P numbers. Use the citation list to fill in or correct URLs.
+
+<dossier>
+${dossier}
+</dossier>
+
+<citations>
+${JSON.stringify(citations.slice(0, 300))}
+</citations>`,
+  });
+  return r.parsed;
+}
+if (runStage("facts", "facts.base.json")) {
+  console.log("Fact sheet");
+  const sheet = await toFactSheet("facts", fs.readFileSync(file("research.md"), "utf8"), has("citations.json") ? load("citations.json") : []);
+  save("facts.base.json", sheet);
+  save("facts.json", sheet);
+}
+// Posts the film may show: noted by the researcher, then confirmed by the platform itself (address, author and words).
+if (runStage("facts", "posts.json")) {
+  const base = load("facts.base.json");
+  const posts = await confirmPosts(base.posts, Object.fromEntries(base.facts.map((f) => [f.id, f])), (p, why) => console.warn(`  post ${p.id} left out: ${why}`));
+  save("posts.json", posts);
+  if (base.posts?.length) console.log(`  ${posts.length} of ${base.posts.length} posts confirmed`);
+}
+const posts = load("posts.json");
+const dossier = fs.readFileSync(file("research.md"), "utf8");
+const section = (name) => (dossier.split(/^## /m).find((s) => s.toLowerCase().startsWith(name)) ?? "").trim();
+
+// The writer only sees facts backed by at least one usable source.
+function writerFactsOf(facts) {
+  const usable = new Set(facts.sources.filter((src) => src.kind !== "other").map((src) => src.id));
+  return {
+    usable,
+    sheet: { sources: facts.sources.filter((src) => usable.has(src.id)), facts: facts.facts.filter((f) => f.source_ids.some((id) => usable.has(id))) },
+  };
+}
+
+// ---------------------------------------------------------------- 3. outline
+if (runStage("outline", "outline.json")) {
+  console.log("Outline");
+  const { sheet } = writerFactsOf(load("facts.base.json"));
+  const r = await call({
+    stage: "outline",
+    effort: "high",
+    schema: Outline,
+    system: styleGuide,
+    prompt: `Plan a ${minutes}-minute video (about ${budget.words} words of narration) as about ${budget.chapters} chapters.
+
+Topic: ${args.topic}
+${args.angle ? `Angle: ${args.angle}\n` : ""}
+- Follow the style guide's structure across the whole video. C1 is the cold open (60 to 90 seconds, so 150 to 210 words). The last chapter is the close.
+- Each chapter answers one part of the central question and ends with a tease into the next.
+- Give each chapter a word budget; the budgets add up to ${budget.words}.
+- List the facts each chapter will use. A fact may appear in more than one chapter only if a later chapter pays it off.
+- Plants must be planted in an earlier chapter than their payoff.
+- Under gaps, name specific missing facts a chapter needs (a date, a figure, a quote, who said what). Leave it empty if the fact sheet covers the chapter.
+- Give 5 title options (specific and curious, never a promise the video does not keep) and 3 thumbnail texts of at most 4 words.
+
+<fact_sheet>
+${JSON.stringify(sheet)}
+</fact_sheet>
+
+These research notes are for ideas only; they are not citable:
+<notes>
+${section("cold open")}
+
+${section("plant")}
+</notes>`,
+  });
+  save("outline.base.json", r.parsed);
+  save("outline.json", r.parsed);
+}
+const cdir = (c, name) => `chapters/${c.id}/${name}`;
+
+// ---------------------------------------------------------------- 4. top-up research
+if (!args["no-gaps"] && runStage("gaps", "gaps.done")) {
+  // Start from the outline and fact sheet as they were before any top-up, so a re-run never doubles up.
+  const outline = load("outline.base.json");
+  const chapters = outline.chapters;
+  const needing = chapters.filter((c) => c.gaps.length);
+  console.log(`Top-up research (${needing.length} chapters with gaps)`);
+  const facts = load("facts.base.json");
+  let nextS = Math.max(0, ...facts.sources.map((s) => Number(s.id.slice(1)) || 0)) + 1;
+  let nextF = Math.max(0, ...facts.facts.map((f) => Number(f.id.slice(1)) || 0)) + 1;
+  // Research in parallel, then renumber in chapter order so ids stay stable.
+  const found = await pool(needing, JOBS, async (c) => {
+    if (has(cdir(c, "gaps.json"))) return load(cdir(c, "gaps.json"));
+    const r = await call({
+      stage: `gaps-${c.id}`,
+      effort: "medium",
+      tools: [WEB_SEARCH(budget.gapSearches), WEB_FETCH(budget.gapFetches)],
+      system: "You are the research producer for a documentary channel. You fill specific gaps with sourced facts and nothing else.",
+      prompt: `Find sourced facts for these gaps in the chapter "${c.title}" of a video about: ${args.topic}
+
+Gaps:
+${c.gaps.map((g) => `- ${g}`).join("\n")}
+
+Same source rules as the main research: primary sources first, then scholarship, then quality journalism; no opinion, blogs, Substack, partisan or AI-written sites. Open sources with web_fetch before quoting them. If a gap cannot be confirmed, say so under Open questions instead of guessing.
+
+Write the same dossier format: ## Sources (numbered S1...), ## Facts (numbered F1..., each with Claim, Evidence in quotes, Source, When, Confidence, Dispute), ## Open questions.`,
+    });
+    const sheet = await toFactSheet(`gaps-${c.id}`, r.text, r.citations);
+    save(cdir(c, "gaps.json"), sheet);
+    return sheet;
+  });
+  for (const [k, sheet] of found.entries()) {
+    const c = needing[k];
+    const sMap = {};
+    for (const s of sheet.sources) { sMap[s.id] = `S${nextS++}`; facts.sources.push({ ...s, id: sMap[s.id] }); }
+    for (const f of sheet.facts) {
+      const id = `F${nextF++}`;
+      facts.facts.push({ ...f, id, source_ids: f.source_ids.map((s) => sMap[s]).filter(Boolean) });
+      c.fact_ids.push(id);
+    }
+    facts.open_questions.push(...sheet.open_questions.map((q) => `${c.id}: ${q}`));
+  }
+  save("facts.json", facts);
+  save("outline.json", outline);
+  save("gaps.done", new Date().toISOString());
+}
+const outline = load("outline.json");
+const chapters = outline.chapters;
+const facts = load("facts.json");
+const factById = Object.fromEntries(facts.facts.map((f) => [f.id, f]));
+const srcById = Object.fromEntries(facts.sources.map((s) => [s.id, s]));
+const { usable, sheet: writerFacts } = writerFactsOf(facts);
+const evidenceFor = (ids) => ids.map((id) => factById[id]).filter(Boolean)
+  .map(({ id, claim, evidence, confidence, disputed, note, source_ids }) => ({ id, claim, evidence, confidence, disputed, note,
+    sources: source_ids.map((s) => srcById[s]).filter(Boolean).map(({ id: sid, title, publisher, kind, url }) => ({ id: sid, title, publisher, kind, url })) }));
+const flagged = new Set(["overstated", "unsupported", "wrong"]);
+const textOf = (lines) => lines.map((l) => l.text).join(" ");
+// Chapter-scoped ids even if the model forgets the prefix.
+const scoped = (c, lines) => lines.map((l, i) => ({ ...l, id: l.id.startsWith(`${c.id}-`) ? l.id : `${c.id}-L${i + 1}` }));
+
+// The checker rules shared by every check. The L16 lesson (Dec 2026): a checker that judged a
+// line against the researcher's note, not the source, marked a correct line "wrong".
+const CHECK_RULES = `Verdicts:
+- supported: the evidence fully supports the line as worded
+- overstated: the line claims more than the evidence supports, drops a hedge or dispute, or attributes it to the wrong party
+- unsupported: the line makes a factual claim its cited facts do not cover (including lines with no citations)
+- wrong: the line contradicts the source
+- no_claim: the line has no factual content
+
+Rules:
+- Judge against the evidence quote and the source itself. A fact's "note" is the researcher's commentary, not evidence: never mark a line wrong because of a note alone.
+- Before you mark any line wrong or unsupported, open its cited source with web_fetch and confirm. If the source supports the line, it is supported, whatever the note says.
+- Naming the author of a cited source, or "historians" for a scholarly source, is a correct attribution.
+- For every line that is not supported or no_claim, write a corrected line in the same spoken voice and length.`;
+
+// A check with tools cannot use structured output, so the report ends with a JSON block.
+async function checkLines(stage, intro, packet, fetches) {
+  const r = await call({
+    stage,
+    effort: "high",
+    tools: [WEB_FETCH(fetches), WEB_SEARCH(2)],
+    system: "You are the fact-checker for a documentary channel. Your job is to catch every error before a viewer does, without inventing errors that are not there. You are independent of the writer and the researcher.",
+    prompt: `${intro}
+
+${CHECK_RULES}
+
+Write your findings as a short report, then end with a JSON code block holding {"lines": [{"line_id", "verdict", "issue", "fix", "verified_at_source"}], "summary"} covering every line.
+
+<lines>
+${JSON.stringify(packet)}
+</lines>`,
+  });
+  const block = r.text.match(/```json\s*([\s\S]*?)```\s*$/);
+  if (block) {
+    try { return { parsed: FactCheck.parse(JSON.parse(block[1])), report: r.text }; } catch { /* fall through */ }
+  }
+  const c = await call({
+    stage, effort: "low", schema: FactCheck,
+    system: "Convert a fact-check report into structured data. Copy verdicts and fixes faithfully.",
+    prompt: `Line IDs: ${packet.map((l) => l.line_id).join(", ")}\n\n<report>\n${r.text}\n</report>`,
+  });
+  return { parsed: c.parsed, report: r.text };
+}
+const packetOf = (lines) => lines.map((l) => ({ line_id: l.id, text: l.text, cited: evidenceFor(l.fact_ids), ...(l.was ? { earlier_wording: l.was } : {}) }));
+const outlineBrief = (c) => JSON.stringify({ id: c.id, title: c.title, purpose: c.purpose, beats: c.beats, words: c.words, ends_with: c.ends_with, fact_ids: c.fact_ids });
+const plantsFor = (c) => outline.plants.filter((p) => p.plant_chapter === c.id || p.payoff_chapter === c.id);
+
+// ---------------------------------------------------------------- 5. write (in order)
+const writeStage = STAGES.indexOf("write") >= from;
+for (const [i, c] of chapters.entries()) {
+  if (!writeStage && has(cdir(c, "draft.json"))) continue;
+  console.log(`Write ${c.id} "${c.title}" (${c.words} words)`);
+  const before = chapters.slice(0, i).map((p) => {
+    const best = ["polished.json", "revised.json", "draft.json"].find((n) => has(cdir(p, n)));
+    return `## ${p.id} ${p.title}\n${textOf(load(cdir(p, best)).lines)}`;
+  }).join("\n\n");
+  const r = await call({
+    stage: `write-${c.id}`,
+    effort: "high",
+    schema: ChapterScript,
+    system: styleGuide,
+    prompt: `Write the narration for chapter ${c.id} of ${chapters.length}: "${c.title}".
+
+Whole video: ${args.topic}. Central question: ${outline.central_question}
+Chapter plan: ${outlineBrief(c)}
+${plantsFor(c).length ? `Plants and payoffs touching this chapter: ${JSON.stringify(plantsFor(c))}\n` : ""}${i === 0 ? "This is the cold open: start inside a concrete moment, state the twist, ask the central question out loud.\n" : ""}${i === chapters.length - 1 ? "This is the close: answer the question in one or two sentences, give the strongest counterpoint, end on a short memorable line.\n" : ""}
+Requirements:
+- Number lines ${c.id}-L1, ${c.id}-L2, ... Each line is one to three sentences.
+- Every line with factual content lists every fact ID it relies on. Use only facts from the fact sheet.
+- Say only what the evidence says. No framing or interpretation unless a cited fact makes that argument. A wrong emphasis is an error, not style.
+- Keep each fact's exact scope: who said it, to whom, about what, when. Do not round dates or numbers.
+- Low-confidence facts need hedged wording. Disputed facts must mention the dispute.
+- Pick up naturally from the end of the previous chapter. Do not repeat what earlier chapters already said.
+- Stay within 10% of ${c.words} words. End with the chapter's tease.
+
+${before ? `<previous_chapters>\n${before}\n</previous_chapters>\n\n` : ""}<fact_sheet>
+${JSON.stringify(writerFacts)}
+</fact_sheet>`,
+  });
+  save(cdir(c, "draft.json"), { lines: scoped(c, r.parsed.lines) });
+}
+
+// ---------------------------------------------------------------- 6-9. per-chapter stages (parallel)
+await pool(chapters, JOBS, async (c, i) => {
+  const draft = load(cdir(c, "draft.json")).lines;
+  const neighbours = () => ({
+    previous_chapter_end: i > 0 ? textOf(lastLines(chapters[i - 1], 3)) : "",
+    next_chapter_start: i < chapters.length - 1 && has(cdir(chapters[i + 1], "draft.json")) ? textOf(load(cdir(chapters[i + 1], "draft.json")).lines.slice(0, 2)) : "",
+  });
+
+  // 6. fact-check at source
+  if (runStage("check", cdir(c, "check.json"))) {
+    console.log(`Check ${c.id}`);
+    const { parsed, report } = await checkLines(`check-${c.id}`,
+      `Check every line of chapter ${c.id}. Compare each line with the facts it cites, then verify at the source: open the source URLs with web_fetch for every direct quote and every specific number or date, most important first, and confirm the evidence really appears and says what the fact claims. If the source contradicts the fact sheet, the line is wrong even if it matches the fact sheet.`,
+      packetOf(draft), budget.checkFetches);
+    save(cdir(c, "check-report.md"), report);
+    save(cdir(c, "check.json"), parsed);
+  }
+  const check = load(cdir(c, "check.json"));
+  const verdicts = Object.fromEntries(check.lines.map((v) => [v.line_id, v]));
+
+  // 7. revise the whole chapter with the corrections, re-check what changed
+  if (runStage("revise", cdir(c, "recheck.json"))) {
+    console.log(`Revise ${c.id}`);
+    const r = await call({
+      stage: `revise-${c.id}`,
+      effort: "high",
+      schema: ChapterScript,
+      system: styleGuide,
+      prompt: `The fact-checker reviewed chapter ${c.id} ("${c.title}"). Rewrite the chapter so every problem is fixed and it still reads as one story.
+
+- Apply every correction. Where a claim could not be verified at the source, cut it or attribute it clearly.
+- If a correction breaks a plant and payoff, rebuild the pair around facts that hold, or drop both.
+- Keep lines the checker marked supported unless the story needs a small change around them.
+- Keep the same line id for a line that survives; give new lines new ids after the highest existing one.
+- Keep the joins to the neighbouring chapters smooth: ${JSON.stringify(neighbours())}
+- Stay within 10% of ${c.words} words.
+
+<chapter>
+${JSON.stringify(draft)}
+</chapter>
+
+<fact_check>
+${JSON.stringify(check)}
+</fact_check>
+
+<fact_sheet>
+${JSON.stringify(writerFacts)}
+</fact_sheet>`,
+    });
+    const revised = scoped(c, r.parsed.lines);
+    save(cdir(c, "revised.json"), { lines: revised });
+    const was = Object.fromEntries(draft.map((l) => [l.id, l.text]));
+    const changed = revised.filter((l) => was[l.id] !== l.text).map((l) => ({ ...l, was: was[l.id] }));
+    const rc = changed.length
+      ? (await checkLines(`recheck-${c.id}`, `These lines of chapter ${c.id} were rewritten after an earlier fact-check. Judge each one strictly. The evidence quotes were already confirmed at the source; open a source only when you are about to mark a line wrong or unsupported.`, packetOf(changed), 3)).parsed
+      : { lines: [], summary: "No lines changed." };
+    save(cdir(c, "recheck.json"), rc);
+  }
+
+  // A line still flagged after revision takes the checker's own grounded rewrite.
+  const reVerdicts = Object.fromEntries(load(cdir(c, "recheck.json")).lines.map((v) => [v.line_id, v]));
+  const corrected = load(cdir(c, "revised.json")).lines.map((l) => {
+    const v = reVerdicts[l.id];
+    return v && flagged.has(v.verdict) && v.fix ? { ...l, text: v.fix, replaced: { verdict: v.verdict, issue: v.issue, was: l.text } } : l;
+  });
+
+  // 8. polish for the ear, re-check what changed; a failed line takes the fix or reverts
+  if (runStage("polish", cdir(c, "polish-check.json"))) {
+    console.log(`Polish ${c.id}`);
+    const mustKeep = corrected.filter((l) => l.replaced || flagged.has(verdicts[l.id]?.verdict))
+      .map((l) => ({ line_id: l.id, why: (l.replaced ?? verdicts[l.id]).issue }));
+    const r = await call({
+      stage: `polish-${c.id}`,
+      effort: "high",
+      schema: ChapterScript,
+      system: styleGuide,
+      prompt: `You are the script editor. Chapter ${c.id} ("${c.title}") is fact-checked and accurate, but may read like a report. Rewrite it so it sounds great read aloud, following the Voice section of the style guide.
+
+You may: reword, shorten, split or merge lines; reorder sentences; cut weak lines; replace source names with the author or plain words ("historians") while keeping every claim attributed to the right party; turn hedges into plain statements of the range or the disagreement; sharpen plants and payoffs.
+You must not: add any fact, number, date, name or quote not already in the chapter or the fact sheet; change what a quote says or who said it to whom; drop the qualifier the fact-checker required on these lines (you may phrase it more simply): ${JSON.stringify(mustKeep)}; remove a dispute or hedge a disputed or low-confidence fact needs.
+
+Keep each line's fact_ids accurate. Keep ids for surviving lines; new lines get new ids after the highest. Land between ${Math.round(c.words * 0.92)} and ${c.words} words. Keep the joins to the neighbouring chapters smooth: ${JSON.stringify(neighbours())}
+
+<chapter>
+${JSON.stringify(corrected.map(({ replaced, ...l }) => l))}
+</chapter>
+
+<fact_sheet>
+${JSON.stringify(writerFacts)}
+</fact_sheet>`,
+    });
+    const polished = scoped(c, r.parsed.lines);
+    save(cdir(c, "polished.json"), { lines: polished });
+    const was = Object.fromEntries(corrected.map((l) => [l.id, l.text]));
+    const changed = polished.filter((l) => was[l.id] !== l.text).map((l) => ({ ...l, was: was[l.id] }));
+    const pc = changed.length
+      ? (await checkLines(`polish-check-${c.id}`, `An editor just rewrote these lines of chapter ${c.id} for style, and editors drift. Flag any lost qualifier, any claim moved to the wrong person or date, and any hedge or dispute that disappeared. "earlier_wording" is the accurate version before editing. Open a source only when you are about to mark a line wrong or unsupported.`, packetOf(changed), 3)).parsed
+      : { lines: [], summary: "No lines changed." };
+    save(cdir(c, "polish-check.json"), pc);
+  }
+
+  // 9. sentence-level scene plan
+  if (runStage("scenes", cdir(c, "scenes.json"))) {
+    console.log(`Scenes ${c.id}`);
+    const lines = finalLines(c);
+    const r = await call({
+      stage: `scenes-${c.id}`,
+      effort: "medium",
+      schema: ChapterScenes,
+      system: "You are the visual director for a narrated documentary channel. The look: code-drawn maps, illustrative 3D city aerials, timelines and cards, real archive photos, and real document pages with the quoted line highlighted. No presenter on camera, no AI-generated images of real events or people.",
+      prompt: `Plan the pictures for chapter ${c.id} ("${c.title}").
+
+The rule that matters most: whatever is on screen must show what the narrator is saying at that moment. Change the picture when the subject changes, even in the middle of a line. A portrait appears when that person is named, a map when places or movements are described, a document page when it is quoted, a data card when a number is the point.
+
+- Each scene starts at a phrase: give its line_id and starts_at, the first 3 to 6 words of the sentence or clause where the picture should change, copied exactly from the line.
+- The first scene starts at the first words of ${lines[0]?.id}. Scenes follow the narration in order.
+- A scene should last about 4 to 12 seconds of speech (10 to 30 words). Split longer stretches.
+- archive_photo: a real photo of the named person, place or event from the time; give asset_needed and asset_query (2 to 6 words that would find it in Wikimedia Commons or the Library of Congress).
+- document: a real page; give asset_needed with the document's exact title in quotes and its year (e.g. 'Russia and Persia', American Journal of International Law, 1912), asset_query (title words and year), and quote (the exact words to highlight, copied from a fact's evidence: at least 6 consecutive words, distinctive enough to find the right page in a long volume).
+- map: give map.center [lon, lat], map.span, the places with coordinates, arrows for movements, and a short label. Use accurate coordinates.
+  For a map of the past, set map.year. Modern borders are hidden on period maps, so do not rely on them: label the states of that year with map.regions, and draw a border, treaty line, front or route with map.lines only when a cited fact describes it (for example a treaty line running through towns the treaty names). Every line needs its fact_ids; never draw a border from general knowledge.
+  To make the country the narration is about stand out, fill it with map.fills (today's borders, washed in red as the narrator names it, with say set to those words). On a period map, fill only a country whose borders then were about the same as today, citing the facts; empires and states that no longer exist get a regions label instead.
+- city: an illustrative aerial of a real street plan (today's OpenStreetMap buildings as plain blocks, haze, the camera drifting in on a focus point). Use it to establish where an event happens at street level (a square, a palace, a port, an old quarter), at most about ${CITIES} per chapter, and only for places whose street plan survives roughly as it was; never for open country, battles in the field, or a city rebuilt since. Give city.lon and city.lat at the focus (accurate coordinates), city.radius, city.year for a past event, and city.date and city.place as a short stamp. city.label names only what the cited facts support; set city.glow only when the narrated event happened at that exact point. Also give a map for the same scene when one would do (it is shown if the city data cannot be fetched); else map is null.
+- org_chart: who answered to whom, or who acted for whom (a chain of command, a delegation, the people behind a deal, a front company and its owners), when the structure itself is the point. Give org.nodes (2 to 10 boxes, each a person, office or body the cited facts name, with its parent), mark a contested, irregular or secret link dashed with a short link_label, light up the box the line is about with highlights (its exact spoken words), and the org.fact_ids it rests on. Never add a box or a link the facts do not support.
+${posts.length ? `- post: the real social media post itself, shown as a page with the quoted words highlighted. Only for a post in <posts>, at the moment the narration reports or quotes that very post; at most once per chapter, and never for a statement made somewhere else (a speech, an interview). Give post.post_id, post.highlight (3 to 12 consecutive words copied exactly from the post, in its own language) and post.say (2 to 5 consecutive words of the line, copied exactly, at which they are highlighted). Also give on_screen_text (who and when, then the quoted words in single quotes), shown if the post disappears.
+` : ""}- quote_card for a spoken quotation when no page scan is likely; timeline for a run of dates; data_card for one striking number; title_card only for the chapter's opening question.
+- on_screen_text: at most 3 short items that repeat or label what is said; never new facts.
+${mixBrief()}
+<lines>
+${JSON.stringify(lines.map(({ id, text, fact_ids }) => ({ id, text, fact_ids })))}
+</lines>
+
+<sources>
+${JSON.stringify(facts.sources.filter((s) => usable.has(s.id)).map(({ id, title, publisher, kind }) => ({ id, title, publisher, kind })))}
+</sources>${posts.length ? `
+
+<posts>
+${JSON.stringify(posts.map(({ id, author, platform, date, text, fact_ids }) => ({ id, author, platform, date, text, fact_ids })))}
+</posts>` : ""}`,
+    });
+    save(cdir(c, "scenes.json"), { scenes: validateScenes(c, lines, r.parsed.scenes) });
+  }
+});
+
+function lastLines(c, n) {
+  const best = ["polished.json", "revised.json", "draft.json"].find((name) => has(cdir(c, name)));
+  return best ? load(cdir(c, best)).lines.slice(-n) : [];
+}
+
+// The chapter as it will be recorded: polished lines, with any line that failed its
+// re-check replaced by the checker's fix (or the accurate pre-polish wording).
+function finalLines(c) {
+  const reVerdicts = Object.fromEntries(load(cdir(c, "recheck.json")).lines.map((v) => [v.line_id, v]));
+  const corrected = Object.fromEntries(load(cdir(c, "revised.json")).lines.map((l) => {
+    const v = reVerdicts[l.id];
+    return [l.id, v && flagged.has(v.verdict) && v.fix ? { ...l, text: v.fix, replaced: { verdict: v.verdict, issue: v.issue, was: l.text } } : l];
+  }));
+  const pv = Object.fromEntries(load(cdir(c, "polish-check.json")).lines.map((v) => [v.line_id, v]));
+  return load(cdir(c, "polished.json")).lines.flatMap((l) => {
+    const base = corrected[l.id];
+    let line = { ...l, chapter: c.id, ...(base?.replaced ? { replaced: base.replaced } : {}) };
+    const v = pv[l.id];
+    if (v && flagged.has(v.verdict)) {
+      const note = { verdict: v.verdict, issue: v.issue, was: l.text };
+      if (v.fix) line = { ...line, text: v.fix, polish_rejected: { ...note, how: "checker's fix" } };
+      else if (base) line = { ...base, chapter: c.id, polish_rejected: { ...note, how: "pre-polish wording" } };
+      else return [];
+    } else if (v?.verdict === "supported" && v.issue) line.later_note = v.issue;
+    return [line];
+  });
+}
+
+// The target mix as the chapter planner can act on it. It only plans some kinds itself: 3D sets, board shots and
+// film are made later (board stage) out of its photo and card scenes, so it has to leave enough of those.
+function mixBrief() {
+  if (!mix) return "";
+  const s = mix.shares, pc = (n) => `${Math.round(n)}%`;
+  return `
+The channel's target mix of screen time, across the whole video: ${Object.entries(KINDS).map(([k, v]) => `${v.name.toLowerCase()} ${pc(s[k])}`).join(", ")}.
+Plan this chapter so the whole can reach it:
+- map scenes for about ${pc(s.maps)} of the chapter's screen time, and document scenes for about ${pc(s.documents)}.
+- archive_photo and card scenes for the rest. A later pass turns some of them into staged 3D scenes (${pc(s["3d"])}), evidence board shots (${pc(s.board)}) and archive film (${pc(s.footage)}); what stays should be about ${pc(s.photos)} photos, ${pc(s.data)} data cards, timelines and org charts, and ${pc(s.quotes)} quote and title cards.${s["3d"] >= 15 ? `
+- 3D needs moments of action, so give a signing, a negotiation, a vote, ships sent, a crowd or a protest, troops marching in, or a departure by sea an archive_photo scene of its own instead of folding it into a map or a card. City aerials count as 3D.` : ""}
+The mix is an aim, not a quota. What the narrator is saying comes first: never choose a picture that does not show it, invent a document, or cut a scene short to hit a number.
+`;
+}
+// Every scene must start on words that are really in its line; repair what is not.
+function validateScenes(c, lines, scenes) {
+  const norm = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, "").replace(/\s+/g, " ").trim();
+  const byId = Object.fromEntries(lines.map((l) => [l.id, l]));
+  const fixed = [], shown = new Set();
+  for (const [k, s] of scenes.entries()) {
+    const line = byId[s.line_id] ?? byId[`${c.id}-${s.line_id}`];
+    let sc = { ...s, id: s.id.startsWith(`${c.id}-`) ? s.id : `${c.id}-S${k + 1}`, chapter: c.id };
+    if (!line) { console.warn(`  ${sc.id}: unknown line ${s.line_id}, dropped`); continue; }
+    sc.line_id = line.id;
+    if (!norm(line.text).includes(norm(s.starts_at))) {
+      console.warn(`  ${sc.id}: "${s.starts_at}" not in ${line.id}; starting at the line instead`);
+      sc.starts_at = line.text.split(/\s+/).slice(0, 4).join(" ");
+    }
+    if (sc.visual === "map" && !sc.map) { console.warn(`  ${sc.id}: map without coordinates, using a title card`); sc.visual = "title_card"; }
+    if (sc.visual === "city" && !(Number.isFinite(sc.city?.lon) && Number.isFinite(sc.city?.lat))) {
+      console.warn(`  ${sc.id}: city without a focus point, using ${sc.map ? "its map" : "a title card"}`);
+      sc.visual = sc.map ? "map" : "title_card";
+    }
+    if (sc.visual === "post") {
+      const { scene, why } = postScene(sc, shown.size ? [] : posts, line, shown);
+      if (why) console.warn(`  ${sc.id}: ${shown.size && why.startsWith("unknown") ? "a chapter shows at most one post" : why}; quote card instead`);
+      sc = scene;
+    } else delete sc.post;
+    if (sc.visual !== "city") sc.city = null;
+    // Film is planned once over the whole video, under a cap (board stage); a chapter's own pick becomes a photo.
+    if (sc.visual === "archive_footage") sc.visual = "archive_photo";
+    // A drawn line must rest on a fact the script uses; anything else is dropped, not guessed.
+    if (sc.map?.lines?.length) {
+      sc.map = { ...sc.map, lines: sc.map.lines.filter((ln) => {
+        const ok = ln.points.length >= 2 && ln.fact_ids.length && ln.fact_ids.every((id) => factById[id]);
+        if (!ok) console.warn(`  ${sc.id}: map line "${ln.label}" dropped (no valid fact_ids or too few points)`);
+        return ok;
+      }) };
+    }
+    if (sc.visual === "org_chart") {
+      const o = sc.org, ids = new Set((o?.nodes ?? []).map((n) => n.id));
+      const ok = o && o.nodes.length >= 2 && o.nodes.every((n) => !n.parent || ids.has(n.parent)) && o.fact_ids.length && o.fact_ids.every((id) => factById[id]);
+      if (!ok) { console.warn(`  ${sc.id}: org chart dropped (needs 2+ boxes, known parents and valid fact_ids); data card instead`); sc.visual = "data_card"; sc.org = null; }
+    } else sc.org = null;
+    if (sc.map?.fills?.length) {
+      sc.map = { ...sc.map, fills: sc.map.fills.filter((f) => {
+        const ok = f.countries.length && (!sc.map.year || (f.fact_ids.length && f.fact_ids.every((id) => factById[id])));
+        if (!ok) console.warn(`  ${sc.id}: map fill "${f.label || f.countries.join(", ")}" dropped (a period map needs valid fact_ids)`);
+        return ok;
+      }) };
+    }
+    fixed.push(sc);
+  }
+  if (fixed.length && fixed[0].line_id !== lines[0].id) {
+    fixed.unshift({ ...fixed[0], id: `${c.id}-S0`, line_id: lines[0].id, starts_at: lines[0].text.split(/\s+/).slice(0, 4).join(" ") });
+  }
+  return fixed;
+}
+
+// ---------------------------------------------------------------- 10. continuity
+// Chapters are edited separately, so a setup can lose its payoff (Panama test, Dec 2026: the
+// "same date as 1901" plant lost its date in polishing). One cheap read of the whole script.
+const all = chapters.flatMap((c) => finalLines(c));
+if (runStage("continuity", "continuity.json")) {
+  console.log("Continuity");
+  const r = await call({
+    stage: "continuity",
+    effort: "medium",
+    schema: Continuity,
+    system: "You are the story editor for a documentary channel. You check that a finished script holds together across chapters.",
+    prompt: `For each planned plant and payoff, find the setup line and the payoff line in the script and say whether it lands: the viewer must be able to connect the two from the narration alone. Report "planted_only" if the setup is there but the payoff does not make the link explicit.
+Also list other cross-chapter problems: a point repeated in two chapters, a reference to something never explained, a contradiction.
+For each problem, suggest the smallest fix, quoting the line to change. Do not add facts that are not already in the script.
+
+<plants>
+${JSON.stringify(outline.plants)}
+</plants>
+
+<script>
+${chapters.map((c) => `## ${c.id} ${c.title}\n${all.filter((l) => l.chapter === c.id).map((l) => `${l.id}: ${l.text}`).join("\n")}`).join("\n\n")}
+</script>`,
+  });
+  save("continuity.json", r.parsed);
+}
+const continuity = has("continuity.json") ? load("continuity.json") : { plants: [], other_issues: [] };
+
+// ---------------------------------------------------------------- 11. evidence board
+// One board across the whole video (tools/assemble/board.mjs pins it up shot by shot). It is planned
+// here, over all chapters, because the chapter scene plans run in parallel and cannot see each other.
+const chapterScenes = chapters.flatMap((c) => has(cdir(c, "scenes.json")) ? load(cdir(c, "scenes.json")).scenes : []);
+const CARDS = new Set(["title_card", "data_card", "quote_card", "timeline"]);
+if (runStage("board", "board.json")) {
+  const cards = chapterScenes.filter((s) => CARDS.has(s.visual));
+  const photos = chapterScenes.filter((s) => s.visual === "archive_photo");
+  // Real film for about one photo scene per four minutes of narration, at most one per chapter.
+  const minutes = all.reduce((n, l) => n + words(l.text), 0) / 140;
+  // With a target mix, the caps are the number of average-length scenes that would fill each share.
+  const planned = fromScenes(chapterScenes, all), sceneLen = planned.seconds / Math.max(1, chapterScenes.length);
+  const fill = (k) => Math.round((mix.shares[k] / 100) * planned.seconds / sceneLen);
+  const cities = chapterScenes.filter((s) => s.visual === "city").length;
+  const footageCap = mix ? fill("footage") : Math.max(1, Math.min(chapters.length, Math.round(minutes / 4)));
+  // Illustrative 3D sets: about one scene per two minutes, at most two per chapter (only where a set fits).
+  // Now that the scenes are planned, the real length, scene length and aerials decide how many sets there can be.
+  const room = mix && fitMix(targetMix, planned.seconds, { sceneLen, cities }).cover;
+  if (room) console.log(`  ${coverLine(room, planned.seconds / 60)}`);
+  const reconCap = mix ? room.staged : Math.max(1, Math.min(chapters.length * 2, Math.round(minutes / 2)));
+  if (!cards.length && !photos.length) save("board.json", { shots: [], backdrops: [], footage: [], reconstructions: [] });
+  else {
+    console.log("Board");
+    const most = mix ? fill("board") : chapters.length + 1;
+    const aim = (n, what) => mix ? ` The channel's target mix asks for about ${n} ${what}: look for that many that truly fit, and stop short rather than force one.` : "";
+    const r = await call({
+      stage: "board",
+      effort: "medium",
+      schema: BoardPlan,
+      system: "You are the visual director for a narrated history documentary. Its recurring device is an evidence board: one dark board that grows across the video, with polaroids, index cards, sticky notes and red tape labels joined by red string.",
+      prompt: `${most < 1 ? "Make no board shots for this video: return an empty list of shots." : `Turn between ${Math.min(2, most)} and ${most} of the text-card scenes below into board shots.${aim(most, most === 1 ? "board shot" : "board shots")}`} Each shot pins 2 to 5 new items to the board; the board keeps everything pinned before, so it builds up the story's people, terms and turning points.
+
+Good moments: the video's central question when it is first asked, a turning point or a refusal, and the closing recap (view "all", the camera pulling back over the whole board). Use the board where connecting threads is the point; leave a scene as it is when a single number or a quotation is the point.
+
+Items:
+- tag: a red tape label naming a place and date, e.g. "Washington, Nov 18, 1903". It opens a new cluster; start each shot with one when the story moves to a new place or time.
+- photo: a polaroid; "from" must be the id of an archive_photo scene below that shows that person or thing, and the text is its caption (a name).
+- card: an index card of terms or figures, up to 4 short lines.
+- note: a yellow sticky note with a question or a verdict, up to 5 short lines.
+Write lines of at most about 22 characters, separated by \\n. Every word on the board must repeat what the narration says at or before that scene: no new facts, names, dates or numbers.
+Links: red string between two items whose connection the narration states (a person and the deal they signed, a cause and its effect). A link may reach an item pinned in an earlier shot. Item ids must be unique across the whole board.
+
+${footageCap < 1 ? "Archive film: none for this video; return an empty list." : `Archive film: for at most ${footageCap} of the archive_photo scenes, real film could play instead of the photo. Choose only where a camera plausibly filmed that very subject and it adds the most: a public event, place or machine (a canal, a warship, a parade, a riot, a signing ceremony), from 1895 onwards.${aim(footageCap, "film scenes")} Never for portraits, documents, private moments or anything before film existed; fewer is better, and none is fine. Give 2 to 6 search words naming the subject as an archive would catalogue it (e.g. "Panama Canal locks") and the years [from, to] around the event. The photo stays if no film is found.`}
+
+${reconCap < 1 ? "3D reconstructions: none for this video; return an empty list." : `3D reconstructions: stage up to ${reconCap} archive_photo or text-card scenes as illustrative 3D sets, in a simple model style with faceless figures, labelled as reconstructions.${aim(reconCap, "staged scenes")} Only where one of these sets truly shows the moment the narration describes, at a time it fits:
+${Object.entries(SETS).map(([k, v]) => `- ${k}${v.years ? ` (about ${v.years.join(" to ")})` : ""}: ${v.what}. Views: ${Object.entries(v.views).map(([n, d]) => `${n} (${d})`).join(", ")}.`).join("\n")}
+Give each scene the view that tells its moment best, and never the same view of a set twice: a long video must keep showing new pictures. Two scenes in a row may share a set as two angles on one moment, not three. When a scene is about a crowd or troops, take a view that shows them (not the street's tower, or the harbour's water, across or gangway for troops). Use the same "place" only for a real return to it; another place gets its own street or harbour. Who is in the picture must match the words: no crowd, troops or ships the narration does not mention.
+Prefer moments that are about an action (signing, sending ships, voting, marching in, leaving by sea) over moments that are about a person (keep their portrait). Never stage a scene you put on the board or chose for archive film. The stamp's date and place, and any figure and lines, must repeat what the narration says in or before that scene; use a figure only when a number is the point.`}
+
+Backdrops: every text card you do not put on the board is shown over a darkened photo or page from another scene. For each, pick the archive_photo or document scene below whose picture shows what the card is about: the person it quotes or counts, the treaty whose terms it lists, the place or event it dates. It may come from anywhere in the video. Leave a card out when no picture fits: a wrong picture is worse than none.
+
+<text_card_scenes>
+${JSON.stringify(cards.map(({ id, line_id, visual, starts_at, on_screen_text }) => ({ id, line_id, visual, starts_at, on_screen_text })))}
+</text_card_scenes>
+
+<archive_photo_scenes>
+${JSON.stringify(chapterScenes.filter((s) => s.visual === "archive_photo").map(({ id, line_id, asset_needed }) => ({ id, line_id, shows: asset_needed })))}
+</archive_photo_scenes>
+
+<document_scenes>
+${JSON.stringify(chapterScenes.filter((s) => s.visual === "document").map(({ id, line_id, asset_needed }) => ({ id, line_id, shows: asset_needed })))}
+</document_scenes>
+
+<script>
+${chapters.map((c) => `## ${c.id} ${c.title}\n${all.filter((l) => l.chapter === c.id).map((l) => `${l.id}: ${l.text}`).join("\n")}`).join("\n\n")}
+</script>`,
+    });
+    const shots = validateBoard(r.parsed.shots, chapterScenes, most);
+    const footage = validateFootage(r.parsed.footage ?? [], chapterScenes, footageCap);
+    const secs = sceneSeconds(chapterScenes, all), startAt = {};
+    let clock = 0;
+    chapterScenes.forEach((s, i) => { startAt[s.id] = clock; clock += secs[i]; });
+    const staged3d = validateReconstructions(r.parsed.reconstructions ?? [], chapterScenes, shots, footage, reconCap).map((x) => ({ ...x, at: startAt[x.scene_id] }));
+    const reconstructions = assignViews(staged3d, (id, why, kept) => (kept ? console.log : console.warn)(`  3D: ${id} ${kept ? "" : "dropped: "}${why}`)).map(({ at, ...x }) => x);
+    const staged = new Set(reconstructions.map((x) => x.scene_id));
+    save("board.json", { shots, footage, reconstructions,
+      backdrops: validateBackdrops(r.parsed.backdrops ?? [], chapterScenes, shots).filter((b) => !staged.has(b.scene_id)) });
+  }
+}
+const boardPlan = has("board.json") ? load("board.json") : { shots: [], backdrops: [] };
+const boardShots = Object.fromEntries(boardPlan.shots.map((b) => [b.scene_id, b]));
+const backdropFor = Object.fromEntries((boardPlan.backdrops ?? []).map((b) => [b.scene_id, b.backdrop]));
+const footageFor = Object.fromEntries((boardPlan.footage ?? []).map((f) => [f.scene_id, f]));
+const reconFor = Object.fromEntries((boardPlan.reconstructions ?? []).map((x) => [x.scene_id, x]));
+
+// A set staged decades from the year in its own stamp would be an anachronism: gas lamps in 1980, a steamer in 1700.
+function wrongTime(x) {
+  const year = Number(String(x.date ?? "").match(/\b(1[0-9]{3}|20[0-9]{2})\b/)?.[1]), span = yearsFor(x.set, x);
+  return year && span && (year < span[0] || year > span[1]) ? `the ${x.set} set looks like ${span.join("-")}, not ${year}` : "";
+}
+
+// A reconstruction only on a photo or card scene that is not a board shot or a footage pick, with the set's own
+// options only, a real document scene as its page, and short text; over the cap it is dropped.
+function validateReconstructions(list, scenes, shots, footage, cap) {
+  const byId = Object.fromEntries(scenes.map((s) => [s.id, s]));
+  const taken = new Set([...shots.map((b) => b.scene_id), ...footage.map((f) => f.scene_id)]), out = [];
+  for (const x of list) {
+    const sc = byId[x.scene_id];
+    const why = !sc || !(sc.visual === "archive_photo" || CARDS.has(sc.visual)) ? "not a photo or card scene"
+      : taken.has(x.scene_id) ? "already a board shot or footage pick" : out.some((o) => o.scene_id === x.scene_id) ? "repeated"
+      : !SETS[x.set] ? "unknown set" : wrongTime(x) ? wrongTime(x) : out.length >= cap ? `over the cap of ${cap}` : "";
+    if (why) { console.warn(`  3D: ${x.scene_id} dropped (${why})`); continue; }
+    const short = (v, n) => String(v ?? "").trim().slice(0, n);
+    const spec = { set: x.set, ...(short(x.date, 40) ? { date: short(x.date, 40) } : {}), ...(short(x.place, 70) ? { place: short(x.place, 70) } : {}) };
+    if (x.set === "study") {
+      if (x.people) spec.people = true;
+      if (x.shot === "page") {
+        if (byId[x.paper]?.visual === "document") { spec.shot = "page"; spec.paper = x.paper; }
+        else console.warn(`  3D: ${x.scene_id} page shot without a document scene; wide shot instead`);
+      }
+    }
+    spec.view = SETS[x.set].views[x.view] ? x.view : "wide";
+    for (const [k, allowed] of Object.entries(SETS[x.set].options ?? {})) spec[k] = allowed.includes(x[k]) ? x[k] : allowed[0];
+    if (x.set === "harbour") spec.ships = Math.min(3, Math.max(1, Math.round(x.ships || 1)));
+    if (x.set === "warship") spec.ships = Math.min(3, Math.max(1, Math.round(x.ships || 2)));
+    if (short(x.figure, 24)) { spec.figure = short(x.figure, 24); spec.lines = (x.lines ?? []).map((l) => short(l, 40)).filter(Boolean).slice(0, 3); }
+    out.push({ scene_id: x.scene_id, scene3d: spec });
+  }
+  return out;
+}
+
+// Film only for photo scenes, only from years film existed (1895 on), with a short query, under the cap.
+function validateFootage(list, scenes, cap) {
+  const byId = Object.fromEntries(scenes.map((s) => [s.id, s])), out = [];
+  for (const f of list) {
+    const q = String(f.query ?? "").trim(), n = q.split(/\s+/).filter(Boolean).length;
+    let years = Array.isArray(f.years) && f.years.length === 2 ? [...f.years].sort((a, b) => a - b) : null;
+    const why = byId[f.scene_id]?.visual !== "archive_photo" ? "not a photo scene"
+      : out.some((o) => o.scene_id === f.scene_id) ? "repeated" : n < 1 || n > 8 ? "query must be 1 to 8 words"
+      : years && years[1] < 1895 ? "before film existed" : out.length >= cap ? `over the cap of ${cap}` : "";
+    if (why) { console.warn(`  footage: ${f.scene_id} "${q}" dropped (${why})`); continue; }
+    if (years) years = [Math.max(1895, years[0]), years[1]];
+    out.push({ scene_id: f.scene_id, query: q, ...(years ? { years } : {}) });
+  }
+  return out;
+}
+
+// A backdrop goes only on a text card that stayed a card, and must be a photo or page scene that exists.
+function validateBackdrops(list, scenes, shots) {
+  const byId = Object.fromEntries(scenes.map((s) => [s.id, s]));
+  const onBoard = new Set(shots.map((b) => b.scene_id)), out = [];
+  for (const b of list) {
+    const card = byId[b.scene_id], pic = byId[b.backdrop];
+    const ok = card && CARDS.has(card.visual) && !onBoard.has(b.scene_id) && pic && ["archive_photo", "document"].includes(pic.visual)
+      && !out.some((o) => o.scene_id === b.scene_id);
+    if (!ok) { console.warn(`  backdrop: ${b.scene_id} <- ${b.backdrop} dropped (not a free text card, or not a photo/page scene)`); continue; }
+    out.push({ scene_id: b.scene_id, backdrop: b.backdrop });
+  }
+  return out;
+}
+
+// Board shots in timeline order, on text-card scenes only, with unique item ids, photos that exist and
+// links between items already on the board; anything else is fixed or dropped, never guessed.
+function validateBoard(shots, scenes, most) {
+  const order = Object.fromEntries(scenes.map((s, i) => [s.id, i]));
+  const byId = Object.fromEntries(scenes.map((s) => [s.id, s]));
+  const seen = new Set(), out = [];
+  for (const b of shots.filter((b) => b.scene_id in order).sort((p, q) => order[p.scene_id] - order[q.scene_id])) {
+    if (!CARDS.has(byId[b.scene_id].visual) || out.some((o) => o.scene_id === b.scene_id)) { console.warn(`  board: ${b.scene_id} is not a free text-card scene, skipped`); continue; }
+    if (out.length >= most) { console.warn(`  board: more than ${most} shots, ${b.scene_id} skipped`); continue; }
+    const rename = {};
+    const add = b.add.filter((it) => it.text.trim()).map((it) => {
+      let id = it.id.trim() || `${it.kind}-${seen.size}`;
+      if (seen.has(id)) { let k = 2; while (seen.has(`${id}-${k}`)) k++; rename[it.id] = `${id}-${k}`; id = `${id}-${k}`; }
+      seen.add(id);
+      const photo = it.kind === "photo" && byId[it.from]?.visual === "archive_photo";
+      if (it.kind === "photo" && !photo) console.warn(`  board: ${b.scene_id} photo "${it.text}" has no archive_photo scene; shown as a card`);
+      return { id, kind: it.kind === "photo" && !photo ? "card" : it.kind, text: it.text.trim(), ...(photo ? { from: it.from } : {}) };
+    });
+    if (!add.length) continue;
+    const links = b.links.map((l) => [rename[l.a] ?? l.a, rename[l.b] ?? l.b]).filter(([a, c]) => {
+      const ok = a !== c && seen.has(a) && seen.has(c);
+      if (!ok) console.warn(`  board: ${b.scene_id} link ${a}-${c} dropped (item not on the board yet)`);
+      return ok;
+    });
+    out.push({ scene_id: b.scene_id, add, links, view: b.view, why: b.why });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- 12. report
+const scenes = chapterScenes.map((s) => {
+  const b = boardShots[s.id];
+  if (b) return { ...s, visual: "board", board: { add: b.add, links: b.links, view: b.view }, description: `${s.description} On the evidence board: ${b.why}` };
+  const rc = reconFor[s.id];
+  if (rc) return { ...s, visual: "scene3d", scene3d: rc.scene3d, description: `${s.description} Staged as an illustrative 3D reconstruction (${rc.scene3d.set}).` };
+  const f = footageFor[s.id];
+  const withFilm = f ? { ...s, footage_query: f.query, ...(f.years ? { footage_years: f.years } : {}) } : s;
+  return backdropFor[s.id] ? { ...withFilm, backdrop: backdropFor[s.id] } : withFilm;
+});
+// Pictures changed by hand since the last report live only in scenes.json, so a different one is kept as a copy.
+if (has("scenes.json") && JSON.stringify(load("scenes.json").scenes) !== JSON.stringify(scenes)) {
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+  let copy = `scenes.before-${stamp}.json`;
+  for (let n = 2; has(copy); n++) copy = `scenes.before-${stamp}-${n}.json`;
+  fs.copyFileSync(file("scenes.json"), file(copy), fs.constants.COPYFILE_EXCL); // never over an earlier copy
+  console.log(`scenes.json differs from this plan (edited by hand, or planned again): the old one is kept as ${copy}`);
+}
+
+// ---------------------------------------------------------------- titles, thumbnails, description
+// "report" promises to call no model, so a missing package is written only by a run that reaches this stage.
+if (from < STAGES.indexOf("report") && runStage("package", "upload.json")) {
+  console.log("Package");
+  const line = Object.fromEntries(all.map((l) => [l.id, l.text]));
+  const pictures = scenes.filter((s) => ["archive_photo", "document", "map", "scene3d"].includes(s.visual))
+    .map((s) => ({ id: s.id, kind: s.visual, shows: s.asset_needed || s.scene3d?.set || s.map?.label || s.description, ...(s.map?.fills?.length ? { filled: s.map.fills.flatMap((f) => f.countries) } : {}), narration: (line[s.line_id] ?? "").slice(0, 140) }));
+  const r = await call({
+    stage: "package", effort: "medium", schema: UploadPackage,
+    system: "You write the packaging for a serious history and geopolitics channel: titles, thumbnails and descriptions that make people curious and then keep the promise. Never clickbait: everything must be true as the script tells it, nothing may be claimed that the script hedges or disputes, and no one is accused of more than the facts show.",
+    prompt: `Package this video for YouTube. Its titles and thumbnails will be tested against each other, so make the three pairs genuinely different.
+
+A thumbnail is seen about 200 pixels wide for under a second: one clear picture, at most 4 words, and the words add to the title. If the title names the oddity, the picture shows who or where. Prefer a face, a country in colour, or a real page. Use only the pictures listed, by id.
+
+Central question: ${outline.central_question}
+Answer: ${outline.one_line_answer}
+Working titles: ${outline.title_options.join(" | ")}
+Working thumbnail words: ${outline.thumbnail_text_options.join(" | ")}
+
+<pictures>
+${JSON.stringify(pictures)}
+</pictures>
+
+<script>
+${chapters.map((c) => `## ${c.id} ${c.title}\n${all.filter((l) => l.chapter === c.id).map((l) => `${l.id} [${l.fact_ids.join(" ")}]: ${l.text}`).join("\n")}`).join("\n\n")}
+</script>`,
+  });
+  // Only pictures that exist and are of the right kind, and only facts the sheet holds.
+  const kind = Object.fromEntries(pictures.map((p) => [p.id, p.kind])), p = r.parsed;
+  for (const t of p.thumbnails) {
+    const need = { person: ["person", "archive_photo"], document: ["page", "document"] }[t.layout];
+    if (need && kind[t[need[0]]] !== need[1]) { console.warn(`  thumbnail ${t.id}: ${t[need[0]] || "no scene"} is not a ${need[1]} scene; plain scene instead`); t.layout = "scene"; }
+    if (t.ground && (!kind[t.ground] || kind[t.ground] === "document")) { console.warn(`  thumbnail ${t.id}: background ${t.ground} is not a usable picture; plain ground`); t.ground = ""; }
+    t.accent = Math.min(Math.max(0, Math.round(t.accent)), t.lines.length - 1);
+  }
+  for (const x of [...p.titles, ...p.thumbnails]) { const bad = x.fact_ids.filter((id) => !factById[id]); if (bad.length || !x.fact_ids.length) console.warn(`  "${x.text ?? x.lines.join(" ")}" rests on ${bad.length ? `unknown facts ${bad.join(", ")}` : "no fact"}: check it`); }
+  p.extra_chapters = chapters.length < 3 ? p.extra_chapters.filter((x) => line[x.line_id]) : [];
+  for (const c of checkWords(p)) console.warn(`  ${c.name}: ${c.detail}`);
+  save("upload.json", p);
+}
+save("lines.json", all.map(({ id, chapter, text, fact_ids }) => ({ id, chapter, chapter_title: chapters.find((c) => c.id === chapter).title, text, fact_ids })));
+save("narration.txt", all.map((l) => l.text).join("\n\n") + "\n");
+save("scenes.json", { scenes });
+save("chapters.json", chapters.map(({ id, title }) => ({ id, title, first_line: all.find((l) => l.chapter === id)?.id })));
+save("script.json", { ...outline, chapters: chapters.map((c) => ({ id: c.id, title: c.title, lines: all.filter((l) => l.chapter === c.id) })) });
+
+let md = `# ${outline.title_options[0]}\n\n**Central question:** ${outline.central_question}\n\n**Answer:** ${outline.one_line_answer}\n\n`;
+md += `**Title options:** ${outline.title_options.join(" | ")}\n\n**Thumbnail text:** ${outline.thumbnail_text_options.join(" | ")}\n\n`;
+const open = [];
+for (const c of chapters) {
+  md += `## ${c.id} ${c.title}\n\n`;
+  for (const l of all.filter((x) => x.chapter === c.id)) {
+    md += `**${l.id}** ${l.text}${l.fact_ids.length ? ` <sub>${l.fact_ids.join(" ")}</sub>` : ""}\n`;
+    if (l.replaced) { open.push(l.id); md += `> Rewritten by the fact-checker (${l.replaced.verdict}): ${l.replaced.issue}\n> Was: ${l.replaced.was}\n`; }
+    if (l.polish_rejected) { open.push(l.id); md += `> Polish corrected with the ${l.polish_rejected.how} (${l.polish_rejected.verdict}): ${l.polish_rejected.issue}\n> Polished version was: ${l.polish_rejected.was}\n`; }
+    if (l.later_note) md += `> Later note: ${l.later_note}\n`;
+    md += "\n";
+  }
+}
+const lowConf = facts.facts.filter((f) => f.confidence === "low" && all.some((l) => l.fact_ids.includes(f.id)));
+md += `## Before recording\n\n`;
+md += open.length ? `- Read these lines, which the fact-checker rewrote: ${[...new Set(open)].join(", ")}\n` : "- Nothing rewritten by the checker.\n";
+md += lowConf.length ? `- Low-confidence facts in use: ${lowConf.map((f) => `${f.id} (${f.claim})`).join("; ")}\n` : "";
+const broken = continuity.plants.filter((p) => p.status !== "lands");
+md += broken.length ? `- Setups that do not pay off:\n${broken.map((p) => `  - ${p.what} (${p.status}${p.plant_line ? `, ${p.plant_line}` : ""}${p.payoff_line ? ` → ${p.payoff_line}` : ""}). Fix: ${p.fix}`).join("\n")}\n` : "";
+md += continuity.other_issues.length ? `- Other continuity notes:\n${continuity.other_issues.map((x) => `  - ${x}`).join("\n")}\n` : "";
+md += facts.open_questions.length ? `- Open research questions: ${facts.open_questions.length} (see facts.json)\n` : "";
+md += `\n## Plants and payoffs\n\n${outline.plants.map((p) => `- ${p.plant_chapter} → ${p.payoff_chapter}: ${p.what}`).join("\n")}\n\n`;
+md += `## Sources\n\n${facts.sources.filter((x) => usable.has(x.id)).map((x) => `- ${x.id} ${x.title}, ${x.publisher} (${x.kind}): ${x.url}`).join("\n")}\n`;
+save("script.md", md);
+
+const prior = has("run.json") ? load("run.json").ledger : [];
+save("run.json", { topic: args.topic, angle: args.angle ?? null, minutes, ledger: [...prior.filter((l) => !ledger.some((n) => n.stage === l.stage)), ...ledger] });
+const firstChecks = chapters.flatMap((c) => load(cdir(c, "check.json")).lines);
+const count = all.reduce((n, l) => n + words(l.text), 0);
+console.log(`
+Facts: ${facts.facts.length} from ${facts.sources.length} sources (${facts.facts.filter((f) => f.disputed).length} disputed)
+Chapters: ${chapters.length}; ${all.length} lines, ${count} words (~${(count / 140).toFixed(1)} min at 140 wpm)
+First fact-check: ${Object.entries(Object.groupBy(firstChecks, (v) => v.verdict)).map(([k, v]) => `${v.length} ${k}`).join(", ")}; ${firstChecks.filter((v) => v.verified_at_source).length} lines verified at source
+Rewritten by the checker: ${[...new Set(open)].length}
+Scenes: ${scenes.length} (${Object.entries(Object.groupBy(scenes, (s) => s.visual)).map(([k, v]) => `${v.length} ${k}`).join(", ")})
+This run: ${fmt(ledger)}
+Read: ${file("script.md")}`);
+// The mix as planned (film counts once it is found and approved), next to the target.
+const plannedMix = fromScenes(scenes.map((s) => (s.footage_query ? { ...s, visual: "footage" } : s)), all);
+console.log(`\nVisual mix, estimated from the script${mix ? "" : " (no target set: node tools/mix.mjs)"}\n  ${"".padEnd(29)}${"target".padStart(7)}${"plan".padStart(7)}\n${mixTable(mix, plannedMix)}`);
+log.step("visual-mix", { data: { target: mix?.shares ?? null, planned: plannedMix.shares } });
+
+log.checks(checkScript(out));

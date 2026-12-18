@@ -1,0 +1,416 @@
+# Video pipeline
+
+Topic in, finished documentary cut out. Built for 30–40 minute videos; short ones use the same steps.
+Run every command from this folder.
+
+Setup: `npm ci`, `npm ci --prefix remotion`, `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`, copy
+`.env.example` to `.env` and add your ElevenLabs key. Also needs ffmpeg, Blender and Playwright's headless Chrome
+(`npx playwright-core install chromium-headless-shell`).
+
+## 1. Script (Claude API, about $25–45 for 35 minutes)
+
+```bash
+node tools/script-agent/run.mjs --topic "..." --minutes 35 --estimate
+node tools/script-agent/run.mjs --topic "..." --minutes 35 --out projects/<slug>
+```
+
+Research → fact sheet → outline (chapters) → top-up research for gaps → per chapter:
+write → fact-check at source → revise and re-check → polish and re-check → scene plan,
+then one continuity read of the whole script (do the setups pay off? repeats? contradictions?), and one evidence-board plan over the whole video (which text-card scenes become board shots).
+Everything is saved under `projects/<slug>/chapters/<id>/`, so a stopped run resumes. `--from <stage>` redoes a stage onward.
+
+Read `script.md` before recording: it lists every line the fact-checker rewrote and why, and any
+continuity problems with a suggested one-line fix (these are not applied automatically).
+To correct a line by hand, edit `chapters/<id>/polished.json` (and its entry in `polish-check.json`),
+then rebuild without model calls: `--from report`.
+
+Outputs: `script.md`, `narration.txt`, `lines.json` (lines with chapters), `scenes.json`, `chapters.json`, `facts.json`.
+
+### The visual mix
+
+Set what share of screen time each kind of picture should get, and the scene planner works towards it:
+
+```bash
+node tools/mix.mjs --project projects/<slug>                              # target next to what the video has now
+node tools/mix.mjs --project projects/<slug> --set "3d=30, photos=20"     # your own; the rest fills in around it
+node tools/mix.mjs --project projects/<slug> --set corvid                 # a preset: corvid, balanced, documents
+node tools/mix.mjs --default --set balanced                               # for every project without its own
+node tools/script-agent/run.mjs --topic "..." --mix "corvid, quotes=5"    # or straight away, for a new video
+```
+
+Kinds: `3d` (Blender sets and city aerials), `photos`, `maps`, `documents`, `board`, `data`, `footage`, `quotes`.
+It is an aim, not a quota: the planner is told never to choose a picture that does not show what is being said, and
+3D only grows where a set fits the moment. Setting a mix on an existing video changes nothing until its pictures are
+planned again (`--from scenes`, or `--from board` for only 3D, board and film; paid). That replaces `scenes.json`,
+keeping the old one as `scenes.before-<time>.json`. With no mix set, pictures follow the narration alone.
+
+## 2. Archive material (free, needs approval)
+
+```bash
+node tools/assets/search.mjs --project projects/<slug>             # search only; opens nothing
+open projects/<slug>/assets/review.html                            # check the picks
+node tools/assets/search.mjs --project projects/<slug> --download  # after approval
+```
+
+Photos: Wikimedia Commons (public domain and open licences only), ranked by how well the title matches
+the query and rejected if dated far from the year asked for. Always look at review.html: picks are
+usually right, not always.
+
+Documents, in this order: for a US law, the Statutes at Large volume for its year; the archive.org item the research cited (or its recorded scan); Wikisource's
+page-by-page transcriptions with their scans (much of the US Statutes at Large, treaties, state papers),
+then an Internet Archive search by title. Documents still missing get a second pass: historical papers are
+usually reprinted inside larger volumes, so it searches inside the volumes already used for this project,
+official compilations on the video's subject ("correspondence", "papers", "diplomatic", "messages",
+"treaties" in the title, before 1930), and the most-read pre-1930 books on it, trying 6-word windows of
+the quote so a line break cannot hide it. A short quote is lengthened from the cited fact's evidence so
+it pins one page. After download, every page is read with macOS's own text recognition
+(`tools/assets/ocr.swift`, built on first use) and the quote is located on it (`tools/assets/locate.mjs`),
+surviving words broken across lines, margin notes and small misreadings. The highlight is timed to the
+words the narrator actually speaks. On screen the page is a sheet of paper tilted on a dark ground, the camera drifting in on
+the quoted lines for the whole shot while a yellow marker sweeps each one; the source sits in a black strip at the
+top left (`remotion/src/shots/Document.tsx`).
+
+**Archive film.** Scenes with `"visual": "archive_footage"`, or any scene with a `"footage_query"` (and optionally
+`"footage_years": [from, to]`), can play real film instead of a still:
+
+```bash
+node tools/assets/footage.mjs --project projects/<slug>                       # search; downloads nothing
+node tools/assets/footage.mjs --project projects/<slug> --download [--only C2-S28]   # after you approve the picks
+```
+
+The search looks in the Internet Archive (Prelinger Archives, newsreels, US government films) and Wikimedia Commons
+for public-domain or openly licensed moving images, lists each candidate with its licence, size, length and
+description in `assets/footage.json`, and flags dates that cannot be right (a "1912" film with sound or colour).
+Nothing over 400 MB is downloaded. After download it cuts up to 20 seconds from the best stretch inside one shot
+(no cuts, no intertitles, most detail and motion, weighted to the first eight seconds) and saves a contact sheet
+of the whole film (`assets/footage/<scene>.sheet.jpg`). The automatic pick can be on the wrong subject: check the
+sheet, and if needed set `"segment": [start, seconds]` on the scene in `footage.json` and run `--download` again. Every
+cut is checked for a title card or black leader in its first three seconds (the part most scenes show), with a
+warning to move the segment.
+The clip plays in place of the scene's photo, pillarboxed if it is 4:3, in black and white with grain and a slow
+push, slowed (to half speed at most) if it is shorter than the scene, and credited on screen and in `CREDITS.md`.
+News footage from broadcasters is not searched: it is copyrighted, and using it is a fair-use call to make by hand.
+The script agent's board stage proposes footage too, under limits: about one scene per four minutes of narration
+and at most one per chapter (8 for a 30-minute video), only on photo scenes (the photo stays if no film is found
+or you don't approve one), only for subjects a camera plausibly filmed, and never before 1895. A chapter's scene
+plan cannot choose footage itself. Every download still waits for your approval, and every cut for a check of its
+contact sheet.
+
+**Social media posts.** A scene with a `"post_url"`, or a quote or document scene whose cited source is a post,
+can show the real post: `node tools/assets/social.mjs --project projects/<slug>` lists the posts with
+their author and words for you to approve, and `--capture [--only <scene>]` then renders each through
+the platform's own public embed (X, Bluesky, Mastodon-style servers) in headless Chrome, screenshots it, finds the
+quoted words in it with on-device OCR (text in images too) and saves it as the scene's page, credited
+"Post by <name> on <platform>, <date>". It plays as a document shot that opens on the whole post (who, where, when)
+and pushes in while the highlighter sweeps the quote. When the narration translates the post, set `"post_quote"` to
+the words as posted (e.g. the original Spanish); the sweep is timed to the words the narrator says. Posts are never
+recreated. Truth Social refuses automated requests: save a screenshot yourself as `assets/<scene>.post.png` and run
+the tool to place the highlight.
+
+Not used, because they block or forbid automated access: HathiTrust, the Library of Congress search,
+the State Department's FRUS page images, UW-Madison's FRUS collection. Documents found only there show as a
+typeset card with the quote, credited "text as published by" the source. Change a pick in
+`assets/plan.json`. Credits for the description land in `assets/CREDITS.md`.
+
+**Posts planned by the script agent.** For a story that reaches the social media age, the researcher notes up to 6
+posts by the people it is about, and only with an address it saw on a page. Each is then checked with the platform's own
+public lookup (`tools/lib/posts.mjs`): it must exist, be by that person and say those words, or it is left out. Official
+statements are often posted as a picture, which no lookup can read; those are used only if the words are found in the
+captured image. A chapter shows at most one post, and until you capture it the scene is a quote card with the same words.
+
+## 3. Voice (ElevenLabs, about $3–6 for 35 minutes)
+
+```bash
+node tools/voice/run.mjs --project projects/<slug> --voice <id>
+```
+
+Defaults: normal speed, 0.5s between lines, 1.4s between chapters, pauses inside a line capped at 0.7s.
+Each line is cached, so re-running after an edit pays only for changed lines. `--mock` tests for free.
+
+## 4. Cut (local, free)
+
+```bash
+node tools/assemble/remotion.mjs --project projects/<slug> --studio                # scrub in the browser
+node tools/assemble/remotion.mjs --project projects/<slug> --chapter C1 --draft    # watch one chapter, half size
+node tools/assemble/remotion.mjs --project projects/<slug> --only C2-S14           # watch one shot
+node tools/assemble/remotion.mjs --project projects/<slug>                         # the whole film: out/<slug>.mp4
+```
+
+**Review by chapter, fix by shot.** Every shot is rendered once and kept (`tools/assemble/segments.mjs`, in
+`projects/<slug>/cache/`). After a correction, run the same command again: only the shots it touches are rendered (the
+shot itself and the next one, which holds its dissolve; an evidence board change also renews the later boards; a
+re-recorded line renews its chapter from there on, not the next chapters). Pieces are joined without re-encoding and
+the one mastered mix goes on top, so there is no seam and no step in volume. `--list` shows what would be rendered,
+`--fresh` renders the chosen shots anew. Previews go to `out/preview/<slug>/`.
+Measured on Panama (6:46, M4 Pro): whole film 5.6 min from nothing; chapter 1 draft 46 s; one corrected shot 9 s;
+the whole film after that correction 30 s with its checks.
+
+Each scene starts on the words it illustrates. The plan (`tools/assemble/plan.mjs`) is written to `remotion/public/<slug>/timeline.json`
+with the images, cropped map outlines and the mixed audio, then rendered by the React project in
+`remotion/` (one component per shot kind in `remotion/src/shots/`). Shots crossfade; each is lengthened
+by the crossfade so every picture still starts on its words. Captions run on the narration's clock.
+Remotion is free for individuals; a company of more than 3 people needs its paid licence.
+
+**Period maps.** Maps are drawn for any region from Natural Earth outlines (`tools/maps/world-10m.json` for close-ups,
+`world-50m.json` for wide views; rebuild with `node tools/maps/build-world.mjs`). A map with a `year` hides modern
+borders and any reservoir made after that year (no Gatún Lake on a 1903 Panama map). The states of the time appear as
+labels, and only lines a cited fact describes are drawn (a treaty line through the towns it names, a front, a route);
+lines without fact IDs are dropped. No historical-borders dataset is used: the one available is GPL-3.0 and unverified.
+
+**Org charts.** Visual `org_chart` shows who answered to or acted for whom: typed paper boxes on the dark ground,
+built level by level, each link drawing down from its parent. A `dashed` link (drawn red, with a `link_label`) marks a
+contested, irregular or secret tie; `highlights` light a box red when the narrator says its words. Several top boxes
+sit side by side. Spec (`scene.org`): `{ "title", "nodes": [{ "id", "label", "sub", "parent", "link", "link_label" }],
+"highlights": [{ "node", "say" }], "fact_ids" }`. The script agent plans them (2 to 10 boxes, up to 4 levels, every
+box and link from cited facts; otherwise the scene becomes a data card).
+
+**Chapter cards.** Each chapter opens on a full-screen black card ("CHAPTER TWO", a gold rule, the title in a
+large serif) in a 3-second pause that the plan opens in the narration: every word after it moves later and the voice
+track gets the same silence, so the music carries the beat (its chapter crossfade lands there). The chapter list for
+YouTube points at the cards. `--chapter-cards skip-first` keeps the cold open going straight into the first line;
+`--chapter-cards none` goes back to a banner over the chapter's first shot (works on both `plan.mjs` and `remotion.mjs`).
+
+**Country fills.** A map's `fills` wash countries in red (the subject) or gold (a second party) as the narrator
+names them: `{ "countries": ["Panama"], "label": "", "color": "red", "say": "declared independence", "fact_ids": ["F17"] }`.
+Several countries in one fill share a colour and label. Shapes are Natural Earth's (public domain), built once with
+`node tools/maps/build-countries.mjs` from `tools/maps/src/ne_*_admin_0_countries.geojson`; they are TODAY's borders,
+so on a period map a fill needs `fact_ids` (else plan.mjs drops it) and the script agent fills only states whose
+borders then were about the same as today. Empires and vanished states get a `regions` label instead.
+
+**3D terrain maps.** A map shot with a span up to 40 degrees is drawn as lit 3D relief (Three.js, the camera
+tilting down as it pushes in) when its elevation tiles are on disk; otherwise it falls back to the flat map.
+Tiles are AWS Open Data Terrain Tiles, chosen per shot by scale:
+
+```bash
+node tools/maps/terrain.mjs --project projects/<slug>          # list the tiles each map shot needs
+node tools/maps/terrain.mjs --project projects/<slug> --fetch  # download the missing ones (~0.1 MB each)
+```
+
+`--flat-maps` on `plan.mjs` turns terrain off. The shot carries the credit "Elevation: Mapzen / AWS Terrain
+Tiles (SRTM, GMTED, ETOPO1)". Reservoirs and lakes are drawn from Natural Earth, period rules included.
+
+**3D city shots.** A scene with `"visual": "city"` is an illustrative aerial of a real street plan in the
+"architect's model" style (OpenStreetMap footprints as plain blocks, parks with trees, low sun, haze), the camera
+drifting in on a focus point. Its spec, in `scenes.json`:
+
+```json
+"city": { "lon": -79.53475, "lat": 8.95246, "radius": 900, "label": "Panama City", "glow": true,
+          "date": "3 November 1903", "place": "Panama declares independence", "year": 1903 }
+```
+
+`radius` is the metres of street plan needed around the focus (default 1200). A `year` before 1950 caps buildings
+at 5 storeys and notes "today's street plan · heights simplified" on screen: the outlines are always today's.
+Bridges are left out. The area comes from the public Overpass API (several servers tried in turn), kept in
+`tools/maps/osm/` with `index.json` recording what each file covers:
+
+```bash
+node tools/maps/city.mjs --project projects/<slug>          # list each city shot and whether its area is here
+node tools/maps/city.mjs --project projects/<slug> --fetch  # download the missing areas (~1-5 MB each)
+```
+
+Without its area a city shot falls back to the scene's `map` if it has one, else a title card. The shot carries
+the credit "Buildings: © OpenStreetMap contributors" (required by the ODbL licence). The script agent's scenes
+stage proposes city shots (about one per chapter at most, for street-level places whose plan survives), usually with
+a fallback map; scenes from earlier runs can get one by hand.
+
+**Evidence board.** A scene with `"visual": "board"` pins items to one board that grows across the video, the
+way Corvid ties a story together: polaroids (a scene's photo), index cards, yellow sticky notes and red tape labels,
+joined by red string. Each board shot shows everything pinned so far; its new items drop in one by one and their
+strings draw on, the camera on them (`"view": "new"`) or pulling back to the whole board (`"view": "all"`).
+
+```json
+"board": {
+  "add": [
+    { "id": "t-wash", "kind": "tag", "text": "Washington, Nov 18, 1903" },
+    { "id": "hay", "kind": "photo", "from": "C1-S3", "text": "John Hay" },
+    { "id": "q", "kind": "note", "text": "How did a Frenchman\nhand America\na canal zone,\nforever?" },
+    { "id": "zone", "kind": "card", "text": "10-mile-wide strip\nforever" }
+  ],
+  "links": [["hay", "q"]],
+  "view": "new"
+}
+```
+
+A `tag` starts a new cluster to the right; other items join the latest cluster (laid out by
+`tools/assemble/board.mjs`). `from` names the scene whose photo to use; without one the item becomes a card. Links
+may join items from earlier board shots. Board text is on-screen text: only what the script's facts say. Good
+places for a board: a chapter's central question, a turning point, and the final recap.
+The script agent plans the board in its own `board` stage, after the chapters' scene plans (they run in
+parallel, so none could see the whole board): it turns 2 to (chapters + 1) text-card scenes into board shots and
+saves the plan as `board.json`; a photo without a matching archive-photo scene becomes a card, and strings to items
+not yet pinned are dropped. Redo just that step with `--from board` (one medium-effort call, about $0.3 estimated).
+The same call gives every other text card a backdrop: `"backdrop": "<scene id>"` names an archive-photo or
+document scene, and the card plays over that picture, darkened and drifting, credited like a photo. A card with no
+fitting picture stays plain; backdrops can also be set by hand in `scenes.json`.
+
+**Music.** Put tracks in `projects/<slug>/music/` (mp3, wav, m4a, aac, flac or ogg), for example from the
+YouTube Audio Library (free, cleared for YouTube; prefer tracks marked "attribution not required", and no vocals).
+`plan.mjs` then mixes them under the narration with `tools/assemble/music.py`: each chapter gets the next track in
+name order, looped with a crossfade if it is too short, crossfaded into the next chapter's track, faded in and out,
+about 10 dB under the speech and ducked a further 12 dB while the narrator talks (about 22 dB under the voice),
+so it comes up in the pauses; the master is -14 LUFS. `"volume_db"` in `music.json` turns the whole bed up or down. To choose tracks per chapter, where in a track to start, or a level trim, add
+`music/music.json`:
+
+```json
+{ "cues": [ { "at": "C1", "file": "Tense Hour.mp3", "offset": 4.0, "gain_db": -2 },
+            { "at": "C2", "file": "Slow Burn.mp3" },
+            { "at": 300.5, "file": "Resolution.mp3" } ],
+  "credits": ["Tense Hour by Artist (YouTube Audio Library)"] }
+```
+
+`credits` are written to `music/CREDITS.txt` for the video description. With no music folder the old synthesized
+drone plays; `--bgm none` gives narration only.
+
+**3D reconstructions.** A scene with `"visual": "scene3d"` is an illustrative 3D set in the same model style as the
+city shots (simple shapes, faceless mannequin figures, warm low light, haze, a slow camera move), labelled
+"Illustrative reconstruction" on screen (`remotion/src/shots/Scene3D.tsx`). Sets:
+
+- `study`: a lamp-lit desk at night; `"people": true` seats two figures at it (a signing, a meeting);
+  `"shot": "page"` goes close on the desk, and `"paper": "<scene id>"` lays that scene's real page on it.
+- `warship`: one to three white-hulled gunboats of about 1900 on a hazy sea (`"ships": 2`).
+- `chamber`: a legislative chamber, curved tiers of seated figures around a rostrum.
+
+```json
+"scene3d": { "set": "chamber", "date": "1914 to 1921", "place": "U.S. Senate",
+             "figure": "$25 million", "lines": ["to Colombia", "US Senate: 1921"] }
+```
+
+`date` and `place` make the top-left stamp; `figure` and `lines` put a large number lower left, as Corvid lays figures
+over a scene. Everything written on the shot must come from the narration. A reconstruction carries no photo credit
+(a real page on the desk keeps its own).
+
+**The 3D sets.** `tools/render3d/clips.mjs` lists them with the years they suit and their options; the script agent,
+the mix and the checks read that list.
+
+| Set | Shows | Options in `scene3d` |
+|---|---|---|
+| `study` | a lamp-lit desk at night | `people`, `shot: "page"` + `paper` |
+| `warship` | gunboats at sea, 1875-1925 | `ships` 1-3 |
+| `chamber` | a legislature | |
+| `street` | a town street, 1840-1930 | `style` european/colonial, `crowd`, `time` |
+| `harbour` | a quay with a ship alongside, 1600-1935 | `ship` steam/sail, `ships` 1-3, `crowd`, `time` |
+
+`crowd` is `none`, `few`, `crowd` (a gathering) or `troops`; `time` is `day` or `night`. For example
+`{ "set": "street", "style": "colonial", "crowd": "troops", "date": "3 November 1903", "place": "Colón" }`.
+
+**Views.** Every set has five or six cameras, chosen with `view`: study `wide lamp over desk high far`, warship `wide bow
+broadside high horizon`, chamber `wide rostrum speaker members high`, street `wide high low side back tower`, harbour
+`wide high water cargo across gangway`. Street and harbour also take `variant` (1, 2, 3...): another town or port of the
+same kind, with other houses, colours, ships, cargo, light and people. The script agent sets both: no view of a set twice
+(except, after three minutes, by the other light or with other people), at most two scenes of one set in a row, and the
+same place always looks the same.
+
+**3D by length.** A longer video needs more different pictures, so the 3D share follows what the sets can show
+(`tools/lib/coverage.mjs`; 41 looks from five sets). At 25% a film of up to about 20 minutes is covered; past that the
+share is lowered and the rest of the mix takes the time, rather than repeating. `--estimate`, the script agent and
+`tools/mix.mjs` all say so before anything is spent. New sets raise it.
+
+A stamp whose year does not suit the set is refused (no gas lamps in 1964, no steamer in 1698). Street and harbour
+exist only in Blender (built with `kit.py`): until their clip is rendered, the shot shows its stamp on a plain ground.
+To add a set: a script in `tools/render3d/`, an entry in that list, and its name in `remotion/src/types.ts`.
+
+**Draft and finished 3D.** A preview or film first renders the Blender clips it is missing: with `--draft`, half-size
+ones (about a minute a shot), kept apart in `assets/render3d/draft/`; otherwise the finished ones (2 to 8 minutes a
+shot). `--no-3d` skips that. A clip is redone only when what Blender draws changes (`tools/render3d/clips.mjs`): not for
+a reworded stamp or a slightly shorter shot. A film never passes off a draft as finished: the checks name it.
+
+**Cinematic look (default for 3D).** Blender renders get depth haze, bloom, a slight lens fringe and a film grade
+(warmer highlights, teal-leaning blacks, less saturation, AgX High Contrast), built in the compositor from the depth
+pass (`cinematic()` in `tools/render3d/common.py`; no volumetrics, so no grain). The warship becomes a low overcast
+sea; the study and chamber keep their lamp and skylight with a glow. The overlay adds 2.39:1 letterbox bars, with the
+date stamp in the top bar and captions in the bottom one. `"look": "clean"` in a scene3d spec keeps the plain look.
+
+All three sets have a Blender script in `tools/render3d/` (`study.py`, `warship.py`, `chamber.py`, sharing
+`common.py`), so they are rendered in Blender instead of drawn live
+in the browser: bevelled edges, real materials (wood grain, leather, brass, paper), lamp light with soft shadows and
+ambient occlusion, depth of field, and figures fused into smooth single bodies. After `plan.mjs`, run
+
+```bash
+node tools/render3d/render.mjs --project projects/<slug>   # per frame on an M4 Pro: study ~1.3 s, chamber ~2.4 s, warship ~6 s (animated sea)
+```
+
+then `plan.mjs` again: it plays `assets/render3d/<scene>.mp4` under the shot's stamp and figure. A scene re-renders only
+when its spec, its length, the set's script or `common.py` changes. A set without a script would still be drawn live.
+Needs Blender (`brew install --cask blender`).
+The script agent's board stage proposes reconstructions too: about one scene per two minutes, at most two per
+chapter, only on photo or card scenes where one of the three sets truly shows the moment (an action such as a
+signing, ships sent, a vote, rather than a person, whose portrait stays). It never stages a board shot or a footage
+pick; a page close-up needs a real document scene, else it becomes the wide room. Precedence on one scene: board,
+then footage, then reconstruction, then a card's photo backdrop.
+
+## 5. Package for upload (free)
+
+```bash
+node tools/package.mjs --project projects/<slug> --open
+```
+
+Builds `out/package/<slug>/`: three thumbnails and titles to test against each other, a description with chapters,
+sources and credits that fits YouTube's 5,000 characters, tags, and subtitles on the film's own clock. `index.html` is
+the page to review it on: the thumbnails as small as people see them, copy buttons, checks and the upload steps.
+Nothing is uploaded.
+
+- **The words** are in `projects/<slug>/upload.json`, written by the script agent's `package` stage (a few cents; for
+  an existing project: `run.mjs ... --from package`). Every title and thumbnail names the facts it rests on. Edit it by
+  hand and run the command again.
+- **Thumbnails** (`remotion/src/thumbnail.tsx`) use the film's own pictures in three layouts: `person` (someone lifted
+  off their photo by macOS, on this machine: `tools/assets/cutout.swift`), `scene` (a filled map, a 3D scene or a photo)
+  and `document` (the real page with its marked words).
+- **Chapters**: YouTube shows them only from three stamps up, at least 10 seconds apart. A film with fewer chapters gets
+  more stops from `extra_chapters`.
+- **Sources and credits**: shortened step by step to fit. Public-domain pictures become one line; posts and licences that
+  need credit are always named; when sources do not fit, the most used stay and `sources.txt` holds the full list for
+  the first comment.
+
+## Status page and run log
+
+```bash
+node tools/status.mjs --project projects/<slug> --open      # builds projects/<slug>/runs/status.html
+```
+
+Every step writes to one log, `projects/<slug>/runs/events.jsonl` (`tools/lib/runlog.mjs`): when it ran, how long it took,
+whether it succeeded, what it cost (Claude and ElevenLabs), each scene it handled, every warning (filed under the
+scene it names), every approved download with its licence, and the checks it ran at the end (`tools/lib/checks.mjs`):
+
+| Stage | Checks |
+|---|---|
+| Script | outputs written, known visual types, every scene tied to a line, lines cite facts |
+| Assets | every photo scene has a picture, listed files exist, credits recorded |
+| Voice | every line has audio, audio matches the current script, no empty lines, lengths agree |
+| Plan | no black gaps, last shot runs to the end, no dropped scenes, fallbacks and placeholders, 3D rendered in Blender, mix length |
+| Render | length matches the timeline, -14 LUFS, peaks under -1 dBFS, no black frames, chapter list |
+
+The status page shows the five stages (done, stale, failed, not run) with time and spend, what needs you (failed
+checks, picks not downloaded, 3D drawn live, continuity notes), every scene with a frame from the latest render, its
+planned and final visual, picture, credit, line and notes (filter to the ones to look at), and the run history.
+Fast checks run each time; the check of the finished video is cached until the file changes (`--recheck`).
+Blender and the music mix are logged by the steps that call them (render3d, plan).
+
+## Git and media
+
+Git holds the code, scripts, facts, scene plans, captions, picture lists and credits. It does not hold media, so a
+fresh clone cannot render a film until these are copied back from your own backup:
+
+| Not in git | Getting it back |
+|---|---|
+| `projects/*/audio/` (narration, and the paid lines in `.cache/`) | from a backup; recording again costs money |
+| `projects/*/assets/` (pictures, film, post captures, 3D clips) | from a backup; or download and render again |
+| `projects/*/music/` tracks | from a backup; or YouTube Audio Library |
+| `projects/*/runs/` (run log and spend) | from a backup |
+| `.env` | type the key in again |
+| `tools/maps/terrain/` | `node tools/maps/terrain.mjs --project projects/<slug> --fetch` |
+| `tools/maps/src/` | Natural Earth GeoJSON (naturalearthdata.com); only needed to rebuild the map files |
+| `out/`, `remotion/public/`, `projects/*/cache/` | made again by the tools |
+
+Commit after each approved step (script, pictures, cut), so any version can be brought back. There is no need for
+`scenes.before-*.json` copies any more.
+
+## Folders
+
+- `tools/script-agent/`: research and script
+- `tools/assets/`: archive search and download
+- `tools/voice/`: ElevenLabs narration
+- `tools/assemble/`: the shared plan (`plan.mjs`), the evidence board layout (`board.mjs`), the music mix (`music.py`), the shot cache (`segments.mjs`) and the Remotion wrapper (`remotion.mjs`)
+- `tools/audio/vendor/`: the backup synthesized music and mixer, from explainer-video (MIT)
+- `remotion/`: the Remotion project (composition and shot components)
+- `tools/maps/`: world outlines (Natural Earth source files in `src/`), elevation tiles (`terrain/`, fetched by `terrain.mjs`), OpenStreetMap areas for city shots (`osm/`, fetched by `city.mjs`)
+- `projects/_test-longform/`: an offline test project (2 chapters, real assets, existing narration)

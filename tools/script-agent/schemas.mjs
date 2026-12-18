@@ -1,0 +1,269 @@
+import { z } from "zod";
+import { SETS } from "../render3d/clips.mjs";
+
+export const FactSheet = z.object({
+  sources: z.array(z.object({
+    id: z.string().describe("S1, S2, ..."),
+    title: z.string(),
+    url: z.string(),
+    publisher: z.string(),
+    kind: z.enum(["primary_document", "government", "scholarly", "journalism", "reference", "other"]),
+    scan_url: z.string().describe("For a primary document: URL of a scan of the original printed page or item (archive.org, Wikisource page scan, Library of Congress, National Archives), or empty"),
+  })),
+  facts: z.array(z.object({
+    id: z.string().describe("F1, F2, ..."),
+    claim: z.string().describe("One self-contained factual statement"),
+    evidence: z.string().describe("Exact words from the source that support the claim"),
+    source_ids: z.array(z.string()),
+    when: z.string().describe("Date or period the fact is about, or empty"),
+    confidence: z.enum(["high", "medium", "low"]),
+    disputed: z.boolean(),
+    note: z.string().describe("Caveats, competing figures, who disputes it; empty if none"),
+  })),
+  posts: z.array(z.object({
+    id: z.string().describe("P1, P2, ..."),
+    url: z.string().describe("The full address of the one post, as given in the dossier"),
+    author: z.string(),
+    date: z.string(),
+    text: z.string().describe("Its exact words, in the original language"),
+    fact_ids: z.array(z.string()).describe("The facts it supports"),
+  })).describe("The dossier's Posts section; empty if it says none"),
+  open_questions: z.array(z.string()).describe("Things the research could not confirm"),
+});
+
+const Device = z.enum(["hook", "question", "claim", "quote", "plant", "payoff", "tease", "transition", "counterpoint", "close"]);
+
+export const Script = z.object({
+  title_options: z.array(z.string()),
+  thumbnail_text_options: z.array(z.string()),
+  central_question: z.string(),
+  one_line_answer: z.string(),
+  chapters: z.array(z.object({
+    title: z.string(),
+    lines: z.array(z.object({
+      id: z.string().describe("L1, L2, ... numbered across the whole script"),
+      text: z.string().describe("Narration, one to three sentences"),
+      fact_ids: z.array(z.string()).describe("Every fact this line relies on; empty only for lines with no factual content"),
+      device: Device,
+    })),
+  })),
+  plants: z.array(z.object({
+    plant_line: z.string(),
+    payoff_line: z.string(),
+    what: z.string(),
+  })),
+});
+
+// Long-form: the outline splits the video into chapters before any narration is written.
+export const Outline = z.object({
+  title_options: z.array(z.string()),
+  thumbnail_text_options: z.array(z.string()),
+  central_question: z.string(),
+  one_line_answer: z.string(),
+  chapters: z.array(z.object({
+    id: z.string().describe("C1, C2, ..."),
+    title: z.string().describe("Short chapter title for YouTube chapters, max 6 words"),
+    purpose: z.string().describe("What this chapter does for the story, one sentence"),
+    beats: z.array(z.string()).describe("The specific events, documents or ideas in order, each one sentence"),
+    fact_ids: z.array(z.string()).describe("Facts this chapter will draw on"),
+    words: z.number().describe("Word budget for this chapter"),
+    ends_with: z.string().describe("The tease or question that pulls into the next chapter"),
+    gaps: z.array(z.string()).describe("Specific facts this chapter needs that the fact sheet lacks; empty if none"),
+  })),
+  plants: z.array(z.object({
+    what: z.string(),
+    plant_chapter: z.string(),
+    payoff_chapter: z.string(),
+  })),
+});
+
+// One chapter of narration. Line ids are chapter-scoped: C3-L1, C3-L2, ...
+export const ChapterScript = z.object({
+  lines: z.array(z.object({
+    id: z.string().describe("<chapter id>-L1, <chapter id>-L2, ..."),
+    text: z.string().describe("Narration, one to three sentences"),
+    fact_ids: z.array(z.string()).describe("Every fact this line relies on; empty only for lines with no factual content"),
+    device: Device,
+  })),
+});
+
+export const FactCheck = z.object({
+  lines: z.array(z.object({
+    line_id: z.string(),
+    verdict: z.enum(["supported", "overstated", "unsupported", "wrong", "no_claim"]),
+    issue: z.string().describe("What is wrong, or empty"),
+    fix: z.string().describe("Rewritten line that is accurate, or empty"),
+    verified_at_source: z.boolean().describe("True if the source page was fetched and checked for this line"),
+  })),
+  summary: z.string(),
+});
+
+// Sentence-level scene plan. A scene starts at an exact phrase in a line and runs
+// until the next scene starts, so a picture changes on the words it illustrates.
+export const ChapterScenes = z.object({
+  scenes: z.array(z.object({
+    id: z.string().describe("<chapter id>-S1, <chapter id>-S2, ..."),
+    line_id: z.string().describe("The line where this scene starts"),
+    starts_at: z.string().describe("The first 3 to 6 words of the sentence or phrase where the picture changes, copied exactly from the line"),
+    visual: z.enum(["map", "city", "document", "quote_card", "timeline", "archive_photo", "archive_footage", "title_card", "data_card", "org_chart", "post"]),
+    description: z.string().describe("What is on screen and why it matches the words spoken over it"),
+    on_screen_text: z.array(z.string()).describe("At most 3 short items"),
+    asset_needed: z.string().describe("For archive_photo, archive_footage and document: the specific real item; else empty"),
+    asset_query: z.string().describe("For archive_photo and document: 2 to 6 search words for an archive (Wikimedia Commons, Library of Congress, Internet Archive), e.g. 'Edward Grey portrait 1906'; else empty"),
+    quote: z.string().describe("For document: the exact words to highlight on the page, copied from a fact's evidence; else empty"),
+    map: z.object({
+      center: z.array(z.number()).describe("[longitude, latitude]"),
+      span: z.number().describe("Degrees of longitude across the frame: 4 for a city region, 15 for a country, 40 for a region, 120 for a continent pair, 360 for the world"),
+      places: z.array(z.object({ name: z.string(), lon: z.number(), lat: z.number() })),
+      arrows: z.array(z.object({ from: z.string(), to: z.string() })).describe("Between place names listed above"),
+      label: z.string().describe("Short map title or empty"),
+      year: z.number().nullable().describe("The year the map shows, e.g. 1907; null for a present-day map. Period maps hide modern borders and later reservoirs"),
+      regions: z.array(z.object({ name: z.string().describe("e.g. RUSSIAN EMPIRE, OTTOMAN EMPIRE, BRITISH INDIA"), lon: z.number(), lat: z.number() }))
+        .describe("Large labels for the states or regions of that year, placed at their centre; no outlines"),
+      lines: z.array(z.object({
+        label: z.string().describe("Short label, e.g. '1907 Russian zone limit'; empty for none"),
+        style: z.enum(["border", "treaty", "front", "route"]),
+        points: z.array(z.object({ lon: z.number(), lat: z.number() })).describe("At least 2 points, in order, from places the cited facts name"),
+        fact_ids: z.array(z.string()).describe("The facts that describe this line; a line without them is dropped"),
+      })).describe("Only lines a cited fact describes (a treaty line through named towns, a frontier, a route); else empty"),
+      fills: z.array(z.object({
+        countries: z.array(z.string()).describe("Countries by today's name, e.g. ['Panama'], or ['Germany', 'Italy'] for one combined fill"),
+        label: z.string().describe("Label at its centre, e.g. 'PANAMA'; empty for none (use none when map.regions already names it)"),
+        color: z.enum(["red", "gold"]).describe("red for the subject; gold for a second party"),
+        say: z.string().describe("2 to 5 consecutive words of the narration, copied exactly, at which the fill appears; empty to appear at the start"),
+        fact_ids: z.array(z.string()).describe("The facts that support this fill; required on a period map"),
+      })).describe("Countries washed in colour as the narrator names them, drawn with TODAY's borders. On a period map, fill only a state whose borders then were about the same as today, with fact_ids; never an empire or a state that no longer exists (label those with regions). Else empty"),
+    }).nullable().describe("Required for visual 'map'; for 'city', an optional fallback map; else null"),
+    city: z.object({
+      lon: z.number().describe("Longitude of the focus point: the square, building or quarter the narration is about"),
+      lat: z.number().describe("Latitude of the focus point"),
+      radius: z.number().describe("Metres of street plan around the focus: 600 for a square, 900 for an old quarter, 1500 for a city centre"),
+      label: z.string().describe("Short label at the focus, only a name the cited facts support (e.g. 'Panama City'); empty for none"),
+      glow: z.boolean().describe("A red glow at the focus: true only if the event being narrated happened at that exact point"),
+      date: z.string().describe("Top-left stamp, e.g. '3 November 1903'; empty for none"),
+      place: z.string().describe("Second line of the stamp, e.g. 'Panama declares independence'; empty for none"),
+      year: z.number().nullable().describe("The year shown, e.g. 1903; null for the present. Before 1950, buildings are capped at 5 storeys"),
+    }).nullable().describe("Required for visual 'city', else null"),
+    post: z.object({
+      post_id: z.string().describe("The id of a post in <posts>, e.g. 'P1'"),
+      highlight: z.string().describe("3 to 12 consecutive words copied exactly from that post, in its own language"),
+      say: z.string().describe("2 to 5 consecutive words of the narration line, copied exactly, at which they are highlighted"),
+    }).nullable().describe("Required for visual 'post' (only when <posts> is given), else null"),
+    org: z.object({
+      title: z.string().describe("Short heading top left, e.g. 'Who signed for whom, 18 Nov 1903'; empty for none"),
+      nodes: z.array(z.object({
+        id: z.string().describe("Short id, e.g. 'hay'"),
+        label: z.string().describe("A person, office or body, as the cited facts name it, e.g. 'John Hay'"),
+        sub: z.string().describe("Role or one telling detail from the facts, e.g. 'Secretary of State'; empty for none"),
+        parent: z.string().nullable().describe("The id this answers to or acts for; null for a top box"),
+        link: z.enum(["solid", "dashed"]).describe("dashed for a contested, irregular or secret link (drawn red)"),
+        link_label: z.string().describe("A few words on the link to the parent, e.g. 'no formal consent'; empty for none"),
+      })).describe("2 to 10 boxes, at most 4 levels; several top boxes sit side by side"),
+      highlights: z.array(z.object({ node: z.string(), say: z.string().describe("2 to 5 consecutive words of the narration, copied exactly, that name this box") }))
+        .describe("Boxes that light up red as the narrator names them; else empty"),
+      fact_ids: z.array(z.string()).describe("The facts every box and link rests on"),
+    }).nullable().describe("Required for visual 'org_chart', else null"),
+    source_ids: z.array(z.string()),
+  })),
+});
+
+export const Scenes = z.object({
+  scenes: z.array(z.object({
+    id: z.string().describe("SC1, SC2, ..."),
+    line_ids: z.array(z.string()),
+    visual: z.enum(["map", "document", "quote_card", "timeline", "archive_footage", "archive_photo", "broll", "title_card", "data_card", "news_clip"]),
+    description: z.string().describe("What is on screen and how it moves"),
+    on_screen_text: z.array(z.string()),
+    places: z.array(z.string()).describe("Place names for map scenes, else empty"),
+    asset_needed: z.string().describe("The specific real asset to find, e.g. a named document page or archive photo; empty if drawn in code"),
+    source_ids: z.array(z.string()),
+  })),
+});
+
+// Cross-chapter check on the finished script: does every planned setup pay off?
+export const Continuity = z.object({
+  plants: z.array(z.object({
+    what: z.string(),
+    status: z.enum(["lands", "planted_only", "payoff_only", "missing"]),
+    plant_line: z.string().describe("Line id of the setup, or empty"),
+    payoff_line: z.string().describe("Line id of the payoff, or empty"),
+    fix: z.string().describe("If it does not land: the smallest change, quoting the line to change; else empty"),
+  })),
+  other_issues: z.array(z.string()).describe("Repeated points across chapters, dangling references, contradictions between chapters; empty if none"),
+});
+
+// The evidence board, planned once over the whole video: a few text-card scenes become board shots
+// that pin up the story's people, terms and turning points (laid out by tools/assemble/board.mjs).
+// The other text cards get a backdrop: a photo or page from another scene, shown darkened behind the card.
+// A few photo scenes get a footage query: tools/assets/footage.mjs then looks for real film (the photo is the fallback).
+// Some photo or card scenes become illustrative 3D reconstructions (remotion/src/shots/Scene3D.tsx).
+export const BoardPlan = z.object({
+  shots: z.array(z.object({
+    scene_id: z.string().describe("The text-card scene (title_card, data_card, quote_card or timeline) this board shot replaces"),
+    add: z.array(z.object({
+      id: z.string().describe("Short unique id for the item, e.g. 'hay', 'q-forever', 't-colon'"),
+      kind: z.enum(["tag", "photo", "card", "note"]).describe("tag: red tape label opening a cluster (a place and date); photo: polaroid of a person or thing; card: index card of terms or figures; note: yellow sticky note with a question or verdict"),
+      text: z.string().describe("Short; lines separated by \\n, at most about 22 characters a line. tag: one line; photo: the caption (a name); card: up to 4 lines; note: up to 5 lines"),
+      from: z.string().describe("For photo: the id of an archive_photo scene that shows this person or thing; else empty"),
+    })).describe("2 to 5 items"),
+    links: z.array(z.object({ a: z.string(), b: z.string() })).describe("Red strings between two items (this shot's or earlier shots') whose connection the narration states"),
+    view: z.enum(["new", "all"]).describe("'new': the camera stays on this shot's items; 'all': it pulls back to the whole board (only for a recap)"),
+    why: z.string().describe("One sentence: why this moment belongs on the board"),
+  })),
+  backdrops: z.array(z.object({
+    scene_id: z.string().describe("A text-card scene not used for the board"),
+    backdrop: z.string().describe("The id of an archive_photo or document scene whose picture shows what this card is about"),
+  })).describe("For each remaining text card, the photo or page to show behind it; leave a card out when nothing fits"),
+  footage: z.array(z.object({
+    scene_id: z.string().describe("An archive_photo scene where real film would show the same subject"),
+    query: z.string().describe("2 to 6 words naming the filmed subject as an archive would catalogue it, e.g. 'Panama Canal locks'"),
+    years: z.array(z.number()).describe("[from, to]: the years the film should come from, around the event"),
+  })).describe("A few photo scenes to try real archive film for (the photo stays if none is found); empty if none fit"),
+  reconstructions: z.array(z.object({
+    scene_id: z.string().describe("An archive_photo or text-card scene (not a board shot) to stage as an illustrative 3D set"),
+    set: z.enum(Object.keys(SETS)).describe("One of the sets described in the request"),
+    view: z.enum([...new Set(Object.values(SETS).flatMap((s) => Object.keys(s.views)))]).describe("The camera, one of that set's views in the request; not one already used for that set"),
+    style: z.enum(SETS.street.options.style).describe("street only: the kind of town"),
+    crowd: z.enum(SETS.street.options.crowd).describe("street and harbour only: who is there; must match what the narration says"),
+    time: z.enum(SETS.street.options.time).describe("street and harbour only: night only if the narration says so, or the moment is secret or hushed"),
+    ship: z.enum(SETS.harbour.options.ship).describe("harbour only: steam from about 1870, sail before"),
+    people: z.boolean().describe("study only: two figures seated at the desk (a signing or a meeting)"),
+    shot: z.enum(["wide", "page"]).describe("study only: the room, or close on a page lying on the desk"),
+    paper: z.string().describe("study 'page' only: the id of a document scene whose real page lies on the desk; else empty"),
+    ships: z.number().describe("warship only: 1 to 3; else 0"),
+    date: z.string().describe("Top-left stamp, e.g. '18 November 1903'; only a date the narration gives"),
+    place: z.string().describe("Second line of the stamp, e.g. 'Washington · John Hay's house'; only what the narration says"),
+    figure: z.string().describe("A large number laid over the scene when a number is the point (e.g. '$25 million'); else empty"),
+    lines: z.array(z.string()).describe("Up to 3 short lines under the figure, repeating the narration; else empty"),
+  })).describe("Moments to stage as illustrative 3D reconstructions, only where one of the sets fits"),
+});
+
+// Titles, thumbnails and description for the upload (tools/package.mjs builds the files).
+export const UploadPackage = z.object({
+  titles: z.array(z.object({
+    text: z.string().describe("At most 70 characters, sentence or title case, no all caps, no emoji"),
+    why: z.string().describe("One short sentence: what makes someone click, and why it is fair"),
+    fact_ids: z.array(z.string()),
+  })).describe("Exactly 3, each a different angle (the odd fact, the person, the plot)"),
+  thumbnails: z.array(z.object({
+    id: z.enum(["A", "B", "C"]),
+    layout: z.enum(["person", "scene", "document"]).describe("person: someone lifted off their photo beside the words; scene: one picture filling the frame; document: the real page with its quoted line marked"),
+    person: z.string().describe("person only: the id of an archive_photo scene showing one person clearly; else empty"),
+    ground: z.string().describe("person and scene: the id of a map, scene3d or archive_photo scene for the background; empty for a plain one"),
+    page: z.string().describe("document only: the id of a document scene; else empty"),
+    lines: z.array(z.string()).describe("1 to 3 lines, at most 4 words in all, that complete the title instead of repeating it"),
+    accent: z.number().describe("Which line (0, 1 or 2) sits on the coloured block: the surprising one"),
+    side: z.enum(["left", "right"]).describe("Where the words go; left unless the picture needs it"),
+    color: z.enum(["red", "gold"]),
+    why: z.string(), fact_ids: z.array(z.string()),
+  })).describe("Exactly 3, A, B and C, in different layouts where the pictures allow; A goes with the first title, B with the second, C with the third"),
+  description: z.object({
+    hook: z.string().describe("The first two lines, at most 150 characters: all most people see. The promise of the video, in plain words"),
+    body: z.array(z.string()).describe("1 or 2 short paragraphs: who, what is at stake, what the video draws on. No spoiler of the final turn"),
+  }),
+  hashtags: z.array(z.string()).describe("Exactly 3, like #PanamaCanal"),
+  tags: z.array(z.string()).describe("8 to 15 search phrases: the people, places, treaty or event names, and the topic"),
+  pinned_comment: z.string().describe("One question to start a discussion, 1 or 2 sentences, not asking for likes"),
+  extra_chapters: z.array(z.object({ line_id: z.string(), title: z.string().describe("2 to 6 words") }))
+    .describe("Only if the video has fewer than 3 chapters (YouTube needs 3 stamps): 2 to 4 more stops at turning points; else empty"),
+});

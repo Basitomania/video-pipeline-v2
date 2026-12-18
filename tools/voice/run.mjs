@@ -1,0 +1,342 @@
+#!/usr/bin/env node
+// Voice step: narration.txt -> voice.wav + captions.json + captions.srt, using ElevenLabs.
+// Output matches what explainer-video's edge-tts step writes, so scenes use it unchanged.
+//
+// usage (run from video-pipeline/):
+//   node tools/voice/run.mjs --list-voices
+//   node tools/voice/run.mjs --project projects/persia-1907-v2 --audition <id>,<id>,<id> [--lines 3]
+//   node tools/voice/run.mjs --project projects/persia-1907-v2 --voice <id> [--out dir]
+//
+// options:
+//   --model eleven_multilingual_v2   ElevenLabs model id
+//   --pause 0.5                       seconds of silence between narration lines
+//   --chapter-pause 1.4               seconds of silence where a new chapter starts (needs lines.json)
+//   --jobs 2                          lines requested from ElevenLabs at once (more can hit its concurrency limit)
+//   --no-trim                         keep the silence ElevenLabs leaves at the start and end of each clip
+//   --max-pause 0.7                   shorten pauses inside a line to at most this many seconds (0 = leave them)
+//   --stability 0.45 --similarity 0.8 --style 0.15 --speed 1.0
+//   --dry-run                         count characters and stop (no API call)
+//   --mock                            use macOS `say` instead of the API, to test the plumbing for free
+//
+// The API key comes from ELEVENLABS_API_KEY or video-pipeline/.env. It is never printed.
+// Each line's audio is cached by its text and voice settings, so a re-run only pays for changed lines.
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import { execFileSync, spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { startRun } from "../lib/runlog.mjs";
+import { checkVoice } from "../lib/checks.mjs";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const API = "https://api.elevenlabs.io";
+const PRICE_PER_1K = 0.10; // rough, Multilingual v2 API rate reported Sept 2026; plans bill in credits instead
+
+const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) => {
+  if (a.startsWith("--")) acc.push([a.slice(2), all[i + 1] && !all[i + 1].startsWith("--") ? all[i + 1] : true]);
+  return acc;
+}, []));
+
+const envFile = path.join(root, ".env");
+function env(name) {
+  if (process.env[name]) return process.env[name].trim();
+  if (!fs.existsSync(envFile)) return undefined;
+  const m = fs.readFileSync(envFile, "utf8").match(new RegExp(`^\\s*${name}\\s*=\\s*["']?([^"'\\s#]+)`, "m"));
+  return m?.[1];
+}
+function apiKey() {
+  const k = env("ELEVENLABS_API_KEY");
+  if (!k) throw new Error(`No ElevenLabs key. Add ELEVENLABS_API_KEY=... to ${envFile} (or export it), then re-run.`);
+  return k;
+}
+
+async function api(pathname, { method = "GET", body, query = "" } = {}) {
+  for (let attempt = 1; ; attempt++) {
+    const res = await fetch(`${API}${pathname}${query}`, {
+      method,
+      headers: { "xi-api-key": apiKey(), ...(body ? { "content-type": "application/json" } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (res.ok) return res.json();
+    const text = await res.text();
+    if ((res.status === 429 || res.status >= 500) && attempt < 5) {
+      const wait = 2 ** attempt * 1000;
+      console.log(`  ElevenLabs ${res.status}, retrying in ${wait / 1000}s`);
+      await new Promise((r) => setTimeout(r, wait));
+      continue;
+    }
+    if (res.status === 401) throw new Error(`ElevenLabs refused the request (401): ${text.slice(0, 300)}\nIf it mentions a missing permission, edit the key in ElevenLabs (Developers > API Keys) and allow it; otherwise check ELEVENLABS_API_KEY.`);
+    throw new Error(`ElevenLabs ${res.status}: ${text.slice(0, 400)}`);
+  }
+}
+
+// ---------------------------------------------------------------- list voices
+if (args["list-voices"]) {
+  const { voices } = await api("/v1/voices");
+  console.log("Voices in your ElevenLabs account (add more from the Voice Library with 'Add to my voices'):\n");
+  for (const v of voices) {
+    const labels = Object.values(v.labels ?? {}).join(", ");
+    console.log(`${v.voice_id}  ${v.name.padEnd(28)} ${(v.category ?? "").padEnd(12)} ${labels}`);
+  }
+  process.exit(0);
+}
+
+// ---------------------------------------------------------------- inputs
+if (!args.project && !args.text) {
+  console.error("usage: run.mjs --project projects/<slug> (--voice <id> | --audition <id>,<id>) | --list-voices");
+  process.exit(1);
+}
+const project = args.project ? path.resolve(args.project) : null;
+const textFile = args.text ? path.resolve(args.text) : path.join(project, "narration.txt");
+// A long-form project has lines.json (ids and chapters); otherwise one line per paragraph.
+const linesJson = !args.text && project && fs.existsSync(path.join(project, "lines.json")) ? JSON.parse(fs.readFileSync(path.join(project, "lines.json"), "utf8")) : null;
+let lines = linesJson ? linesJson.map((l) => l.text.replace(/\s+/g, " ").trim())
+  : fs.readFileSync(textFile, "utf8").split(/\n\s*\n/).map((s) => s.replace(/\s+/g, " ").trim()).filter(Boolean);
+const meta = linesJson ?? lines.map((_, i) => ({ id: `L${i + 1}`, chapter: null }));
+const settings = {
+  model_id: args.model ?? "eleven_multilingual_v2",
+  voice_settings: {
+    stability: Number(args.stability ?? 0.45),
+    similarity_boost: Number(args.similarity ?? 0.8),
+    style: Number(args.style ?? 0.15),
+    use_speaker_boost: true,
+    speed: Number(args.speed ?? 1.0),
+  },
+};
+const pause = Number(args.pause ?? 0.5);
+const chapterPause = Number(args["chapter-pause"] ?? 1.4);
+const maxPause = Number(args["max-pause"] ?? 0.7);
+const chars = (ls) => ls.reduce((n, l) => n + l.length, 0);
+const money = (n) => `~$${((n / 1000) * PRICE_PER_1K).toFixed(2)} at API rates`;
+
+if (args["dry-run"]) {
+  console.log(`${lines.length} lines, ${chars(lines)} characters (${money(chars(lines))}).`);
+  if (args.audition) {
+    const n = Number(args.lines ?? 3), ids = String(args.audition).split(",");
+    console.log(`Audition of ${ids.length} voices x ${n} lines: ${chars(lines.slice(0, n)) * ids.length} characters.`);
+  }
+  process.exit(0);
+}
+
+// ---------------------------------------------------------------- synthesis
+const sh = (cmd, a) => execFileSync(cmd, a, { stdio: ["ignore", "pipe", "pipe"] }).toString().trim();
+const duration = (f) => Number(sh("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", f]));
+
+// One line of narration -> { mp3, chars: [{c, start, end}] }, cached on disk.
+async function synth(cacheDir, voiceId, text, prev, next) {
+  const key = crypto.createHash("sha256")
+    .update(JSON.stringify([args.mock ? "mock" : "el", voiceId, settings, text])).digest("hex").slice(0, 16);
+  const mp3 = path.join(cacheDir, `${key}.mp3`), meta = path.join(cacheDir, `${key}.json`);
+  if (fs.existsSync(mp3) && fs.existsSync(meta)) return { mp3, chars: JSON.parse(fs.readFileSync(meta, "utf8")), cached: true };
+
+  let alignment;
+  if (args.mock) {
+    // Free plumbing test: macOS `say`, with character times spread evenly over the clip.
+    const aiff = mp3.replace(/\.mp3$/, ".aiff");
+    sh("say", ["-o", aiff, text]);
+    sh("ffmpeg", ["-y", "-i", aiff, "-ar", "44100", mp3]);
+    fs.unlinkSync(aiff);
+    const d = duration(mp3), step = d / text.length;
+    alignment = [...text].map((c, i) => ({ c, start: i * step, end: (i + 1) * step }));
+  } else {
+    const r = await api(`/v1/text-to-speech/${voiceId}/with-timestamps`, {
+      method: "POST",
+      query: "?output_format=mp3_44100_128",
+      body: { text, ...settings, previous_text: prev || undefined, next_text: next || undefined },
+    });
+    fs.writeFileSync(mp3, Buffer.from(r.audio_base64, "base64"));
+    const a = r.alignment;
+    alignment = a.characters.map((c, i) => ({ c, start: a.character_start_times_seconds[i], end: a.character_end_times_seconds[i] }));
+  }
+  fs.writeFileSync(meta, JSON.stringify(alignment));
+  return { mp3, chars: alignment, cached: false };
+}
+
+// Character timings -> word timings (a word is a run of non-space characters).
+function wordsOf(chars, offset) {
+  const words = [];
+  let cur = null;
+  for (const { c, start, end } of chars) {
+    if (/\s/.test(c)) { if (cur) words.push(cur); cur = null; continue; }
+    if (!cur) cur = { text: "", start, end };
+    cur.text += c;
+    cur.end = end;
+  }
+  if (cur) words.push(cur);
+  return words.map((w) => ({ text: w.text, start: +(w.start + offset).toFixed(3), end: +(w.end + offset).toFixed(3) }));
+}
+
+// Same grouping as explainer-video's tts_align.py, but cues never cross a narration line.
+function cuesOf(words, maxWords = 7) {
+  const cues = [];
+  let buf = [];
+  const flush = () => {
+    if (!buf.length) return;
+    cues.push({ start: buf[0].start, end: Math.max(buf.at(-1).end, +(buf[0].start + 0.45).toFixed(3)),
+      text: buf.map((w) => w.text).join(" "), words: buf });
+    buf = [];
+  };
+  for (const w of words) {
+    buf.push(w);
+    if (buf.length >= maxWords || (/[.!?,;:]["”']?$/.test(w.text) && buf.length >= 3)) flush();
+  }
+  flush();
+  return cues;
+}
+
+const srtTime = (s) => {
+  const ms = Math.max(0, Math.round(s * 1000));
+  const p = (n, w = 2) => String(n).padStart(w, "0");
+  return `${p(Math.floor(ms / 3600000))}:${p(Math.floor(ms / 60000) % 60)}:${p(Math.floor(ms / 1000) % 60)},${p(ms % 1000, 3)}`;
+};
+
+// ElevenLabs pads each clip with silence; with one clip per line that adds up
+// (44s of a 158s narration). Cut each clip to its speech so --pause alone sets the gap.
+function speechBounds(wav) {
+  const d = duration(wav);
+  const log = spawnSync("ffmpeg", ["-i", wav, "-af", "silencedetect=noise=-45dB:d=0.05", "-f", "null", "-"]).stderr.toString();
+  const starts = [...log.matchAll(/silence_start: ([\d.]+)/g)].map((m) => +m[1]);
+  const ends = [...log.matchAll(/silence_end: ([\d.]+)/g)].map((m) => +m[1]);
+  let from = 0, to = d;
+  if (starts.length && starts[0] <= 0.02 && ends.length) from = ends[0];
+  const lastStart = starts.at(-1);
+  if (lastStart !== undefined && (ends.length < starts.length || ends.at(-1) >= d - 0.02) && lastStart > from) to = lastStart;
+  const lo = Math.max(0, from - 0.04), hi = Math.min(d, to + 0.12);
+  // Pauses inside the speech, for --max-pause.
+  const inner = starts.map((st, k) => [st, ends[k]]).filter(([a, b]) => b !== undefined && a > lo + 0.02 && b < hi - 0.02);
+  return { from: lo, to: hi, inner };
+}
+
+// Keep [from, to] of a clip, shortening inner pauses to maxPause. Returns a function
+// mapping clip time to new time, so the word timings follow the cut.
+function cutClip(wav, out, b, maxPause) {
+  const removed = []; // [start, end] in clip time
+  if (maxPause > 0) {
+    for (const [a, z] of b.inner) {
+      if (z - a > maxPause) removed.push([a + maxPause / 2, z - maxPause / 2]);
+    }
+  }
+  const keep = [];
+  let cur = b.from;
+  for (const [a, z] of removed) { keep.push([cur, a]); cur = z; }
+  keep.push([cur, b.to]);
+  const filters = keep.map(([a, z], k) => `[0:a]atrim=${a.toFixed(3)}:${z.toFixed(3)},asetpts=PTS-STARTPTS[s${k}]`);
+  const graph = `${filters.join(";")};${keep.map((_, k) => `[s${k}]`).join("")}concat=n=${keep.length}:v=0:a=1[out]`;
+  sh("ffmpeg", ["-y", "-i", wav, "-filter_complex", graph, "-map", "[out]", "-c:a", "pcm_s16le", out]);
+  return (x) => {
+    let y = x - b.from;
+    for (const [a, z] of removed) {
+      if (x >= z) y -= z - a;
+      else if (x > a) y -= x - a;
+    }
+    return Math.max(0, y);
+  };
+}
+
+async function render(voiceId, lineSet, outDir, { label } = {}) {
+  const cacheDir = path.join(outDir, ".cache");
+  fs.mkdirSync(cacheDir, { recursive: true });
+  const work = fs.mkdtempSync(path.join(cacheDir, "mix-"));
+  const lead = 0.1;
+  const silence = (d, name) => {
+    const f = path.join(work, name);
+    sh("ffmpeg", ["-y", "-f", "lavfi", "-i", `anullsrc=r=48000:cl=stereo`, "-t", String(d), f]);
+    return f;
+  };
+  const parts = [silence(lead, "lead.wav")];
+  const gap = silence(pause, "gap.wav");
+  const chapterGap = silence(chapterPause, "chapter-gap.wav");
+  // Request every line first, a few at a time (a long script has hundreds), then assemble in order.
+  const synthAll = new Array(lineSet.length);
+  let nextLine = 0;
+  await Promise.all(Array.from({ length: Number(args.jobs ?? 2) }, async () => {
+    while (nextLine < lineSet.length) {
+      const i = nextLine++;
+      synthAll[i] = await synth(cacheDir, voiceId, lineSet[i], lineSet[i - 1], lineSet[i + 1]);
+      process.stdout.write(`  ${label ?? "voice"} ${synthAll.filter(Boolean).length}/${lineSet.length}\r`);
+    }
+  }));
+  process.stdout.write("\n");
+  let t = lead, paid = 0;
+  const words = [], cues = [], spans = [];
+  for (let i = 0; i < lineSet.length; i++) {
+    const s = synthAll[i];
+    if (!s.cached) paid += lineSet[i].length;
+    const wav = path.join(work, `l${i}.wav`);
+    sh("ffmpeg", ["-y", "-i", s.mp3, "-ar", "48000", "-ac", "2", wav]);
+    let chars = s.chars;
+    if (!args["no-trim"]) {
+      const b = speechBounds(wav);
+      const cut = path.join(work, `l${i}-trim.wav`);
+      const map = cutClip(wav, cut, b, maxPause);
+      fs.renameSync(cut, wav);
+      chars = s.chars.map((ch) => ({ ...ch, start: map(ch.start), end: map(ch.end) }));
+    }
+    const w = wordsOf(chars, t);
+    words.push(...w);
+    cues.push(...cuesOf(w));
+    parts.push(wav);
+    const len = duration(wav);
+    spans.push({ index: i, id: meta[i]?.id, chapter: meta[i]?.chapter ?? null, start: +t.toFixed(3), end: +(t + len).toFixed(3), text: lineSet[i] });
+    t += len;
+    if (i < lineSet.length - 1) {
+      const newChapter = meta[i + 1]?.chapter && meta[i + 1].chapter !== meta[i]?.chapter;
+      parts.push(newChapter ? chapterGap : gap); t += newChapter ? chapterPause : pause;
+    }
+  }
+  process.stdout.write("\n");
+  const list = path.join(work, "list.txt");
+  fs.writeFileSync(list, parts.map((p) => `file '${p}'`).join("\n"));
+  const joined = path.join(work, "joined.wav");
+  sh("ffmpeg", ["-y", "-f", "concat", "-safe", "0", "-i", list, "-c", "copy", joined]);
+  // Voice-only loudness; the film mixer brings the final mix to -14 LUFS.
+  const out = path.join(outDir, "voice.wav");
+  sh("ffmpeg", ["-y", "-i", joined, "-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-ar", "48000", "-ac", "2", out]);
+  fs.rmSync(work, { recursive: true, force: true });
+  return { out, words, cues, lines: spans, duration: duration(out), paid };
+}
+
+// ---------------------------------------------------------------- audition
+if (args.audition) {
+  const ids = String(args.audition).split(",").map((s) => s.trim()).filter(Boolean);
+  const sample = lines.slice(0, Number(args.lines ?? 3));
+  const dir = path.join(args.out ? path.resolve(args.out) : path.join(project ?? path.dirname(textFile), "audio"), "audition");
+  fs.mkdirSync(dir, { recursive: true });
+  const names = {};
+  if (!args.mock) {
+    try { for (const v of (await api("/v1/voices")).voices) names[v.voice_id] = v.name; } catch { /* names are cosmetic */ }
+  }
+  let paid = 0;
+  for (const id of ids) {
+    const name = (names[id] ?? id).replace(/[^a-z0-9]+/gi, "-").toLowerCase();
+    const r = await render(id, sample, path.join(dir, ".work", id), { label: name });
+    const mp3 = path.join(dir, `${name}.mp3`);
+    sh("ffmpeg", ["-y", "-i", r.out, "-b:a", "160k", mp3]);
+    paid += r.paid;
+    console.log(`  ${mp3}  (${r.duration.toFixed(1)}s)`);
+  }
+  console.log(`Audition done: ${args.mock ? "mock, nothing billed" : `${paid} characters billed (${money(paid)})`}. Pick one and re-run with --voice <id>.`);
+  process.exit(0);
+}
+
+// ---------------------------------------------------------------- full narration
+const voiceId = args.voice ?? env("ELEVENLABS_VOICE_ID");
+if (!voiceId) throw new Error("Pass --voice <id> (see --list-voices), or run --audition first.");
+const outDir = args.out ? path.resolve(args.out) : path.join(project ?? path.dirname(textFile), "audio");
+fs.mkdirSync(outDir, { recursive: true });
+console.log(`${lines.length} lines, ${chars(lines)} characters, voice ${voiceId}, model ${settings.model_id}${args.mock ? " (mock)" : ""}`);
+const log = project ? startRun(project, "voice", { tool: args.mock ? "voice-mock" : "voice" }) : null;
+const r = await render(voiceId, lines, outDir);
+
+const payload = { engine: args.mock ? "mock-say" : "elevenlabs", voice: voiceId, model: settings.model_id,
+  settings: settings.voice_settings, duration: +r.duration.toFixed(3), lines: r.lines, cues: r.cues, words: r.words };
+fs.writeFileSync(path.join(outDir, "captions.json"), JSON.stringify(payload, null, 2));
+fs.writeFileSync(path.join(outDir, "captions.srt"),
+  r.cues.map((c, i) => `${i + 1}\n${srtTime(c.start)} --> ${srtTime(c.end)}\n${c.text}\n`).join("\n"));
+console.log(`Wrote ${outDir}/voice.wav (${r.duration.toFixed(1)}s), captions.json, captions.srt`);
+console.log(args.mock ? "Mock run: nothing billed." : `Billed this run: ${r.paid} characters (${money(r.paid)}); unchanged lines came from cache.`);
+if (log) {
+  log.step("narration", { out: path.relative(project, path.join(outDir, "voice.wav")), data: { lines: lines.length, seconds: +r.duration.toFixed(1), billed_chars: r.paid, engine: payload.engine } });
+  if (!args.mock) log.cost((r.paid / 1000) * PRICE_PER_1K, { step: "narration", source: "elevenlabs", detail: `${r.paid} characters` });
+  if (path.resolve(outDir) === path.join(project, "audio")) log.checks(checkVoice(project));
+}

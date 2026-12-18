@@ -1,0 +1,22 @@
+{
+  "name": "documentary-remotion",
+  "private": true,
+  "type": "module",
+  "description": "Remotion renderer for the video pipeline: reads public/<project>/timeline.json (written by tools/assemble/plan.mjs).",
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "render": "remotion render src/index.ts Documentary"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.550",
+    "@remotion/transitions": "4.0.550",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.550",
+    "three": "0.170.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.4",
+    "typescript": "7.0.2"
+  }
+}

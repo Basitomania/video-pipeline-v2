@@ -1,0 +1,127 @@
+import { AbsoluteFill, Img } from "remotion";
+import type { ShotProps } from "./Cards";
+import { GOLD, INK, MONO, PAPER, SANS, SERIF, clamp, ease } from "../theme";
+
+const isQuote = (s: string) => /^["“]/.test(s.trim());
+const unquote = (s: string) => s.trim().replace(/^["“]|["”]$/g, "");
+
+// A real page as a sheet of paper: tilted away under a soft light on a dark ground, the camera drifting in on
+// the quoted lines the whole time, and a yellow highlighter sweeping each one as the narrator reaches it (the
+// fifth number of a highlight box, in seconds). The source sits in a small black strip at the top left.
+
+const W = 1920, H = 1080;
+const TILT = "rotateX(11deg) rotateY(-3deg) rotateZ(-1.6deg)";
+const GROUND = "radial-gradient(ellipse 80% 70% at 52% 42%, #2a2620 0%, #12110e 60%, #080807 100%)";
+type Box = number[];
+
+export const DocumentShot: React.FC<ShotProps> = (props) => {
+  const { clip, t, D, src } = props;
+  const im = clip.images[0];
+  if (!im?.size) return <TypesetPage {...props} />;
+  const [iw, ih] = im.size;
+  const hl = clip.highlights;
+  const box = hl.length ? hl.reduce((m, b) => [Math.min(m[0], b[0]), Math.min(m[1], b[1]), Math.max(m[2], b[2]), Math.max(m[3], b[3])], [1e9, 1e9, -1e9, -1e9]) : [0, ih * 0.3, iw, ih * 0.5];
+
+  // Start with the whole width of the sheet in frame (its edges on the dark ground), already at the quoted
+  // lines' height; drift in until they span about two thirds of the frame. The drift never stops.
+  // A social post opens on the whole post (who posted it, where and when is the evidence), then pushes in.
+  const post = !!clip.post;
+  const k0 = post ? Math.min((H * 0.86) / ih, (W * 0.6) / iw) : (W * 0.74) / iw;
+  const k1 = clamp((W * 0.64) / (box[2] - box[0]), k0 * 1.2, k0 * (post ? 3.2 : 2.6));
+  const u = ease(post ? 0.6 : 0, Math.max(D, 3), t);
+  const k = k0 * Math.pow(k1 / k0, u);
+  const cxBox = (box[0] + box[2]) / 2, cyBox = (box[1] + box[3]) / 2;
+  const fx = post ? iw / 2 + (cxBox - iw / 2) * u : iw / 2 + (cxBox - iw / 2) * (0.35 + 0.65 * u);
+  const fy = post ? ih / 2 + (cyBox - ih / 2) * u : cyBox + (ih * 0.03) * (1 - u);
+  // The quoted lines sit a little above the middle, clear of the captions.
+  const ox = W / 2 - fx * k, oy = (post ? H * (0.47 - 0.03 * u) : H * 0.44) - fy * k;
+
+  let prev: number | null = null;
+  const marks = hl.map((b, i) => {
+    const start = b[4] ?? (prev !== null ? prev + 0.8 : Math.min(1.4, D * 0.3) + i * 0.7);
+    prev = start;
+    return { b, q: ease(start, start + 0.7, t) };
+  });
+
+  return (
+    <AbsoluteFill style={{ background: GROUND, overflow: "hidden" }}>
+      <div style={{ position: "absolute", inset: 0, perspective: 1900, opacity: ease(0.05, 0.6, t) }}>
+        <div style={{ position: "absolute", inset: 0, transform: TILT, transformOrigin: "50% 45%" }}>
+          <div style={{ position: "absolute", left: ox, top: oy, width: iw, height: ih, transform: `scale(${k})`, transformOrigin: "0 0",
+            boxShadow: "0 30px 90px #000000e0, 0 6px 18px #00000099" }}>
+            <Img src={src(im.file)} style={{ width: iw, height: ih, display: "block", filter: "sepia(0.18) contrast(1.06) brightness(0.98)" }} />
+            {marks.map(({ b, q }, i) => q > 0 && <Highlight key={i} b={b} q={q} seed={i} />)}
+            {/* Light falls off across the sheet, top left to bottom right. */}
+            <div style={{ position: "absolute", inset: 0, background: "linear-gradient(160deg, #fff4dc18 0%, transparent 40%, #0000004d 100%)" }} />
+          </div>
+        </div>
+      </div>
+      <AbsoluteFill style={{ background: "radial-gradient(ellipse 75% 70% at 50% 44%, transparent 45%, #000000a8 100%)" }} />
+      <Stamp credit={clip.credit} text={clip.text.filter((s) => !isQuote(s))} t={t} />
+    </AbsoluteFill>
+  );
+};
+
+// A marker stroke: slightly uneven ends and a little lean, drawn left to right.
+const Highlight: React.FC<{ b: Box; q: number; seed: number }> = ({ b, q, seed }) => {
+  const h = b[3] - b[1];
+  return (
+    <div style={{ position: "absolute", left: b[0] - h * 0.25, top: b[1] - h * 0.14, height: h * 1.28, width: (b[2] - b[0] + h * 0.5) * q,
+      background: "linear-gradient(180deg, #ffe45ccc 0%, #ffdc3ee6 50%, #ffe45ccc 100%)", mixBlendMode: "multiply",
+      borderRadius: `${h * 0.18}px ${h * 0.35}px ${h * 0.28}px ${h * 0.15}px`, transform: `skewX(-6deg) rotate(${seed % 2 ? -0.4 : 0.3}deg)`,
+      transformOrigin: "0 50%" }} />
+  );
+};
+
+// Top left: the source in a black strip, and the scene's labels beneath it in black strips of their own
+// (they sit over the page, so they need their own ground).
+const Stamp: React.FC<{ credit: string; text: string[]; t: number }> = ({ credit, text, t }) => (
+  <div style={{ position: "absolute", left: 64, top: 52, maxWidth: 900, opacity: ease(0.3, 1, t) }}>
+    {credit && (
+      <div style={{ display: "inline-block", maxWidth: 900, background: "#0b0b0af0", padding: "7px 12px", fontFamily: MONO, fontSize: 12.5, letterSpacing: 1.4,
+        color: "#d9d4c8", textTransform: "uppercase", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{credit.replace(/&amp;/g, "&")}</div>
+    )}
+    {text.map((s, i) => (
+      <div key={i} style={{ marginTop: i ? 4 : 10, opacity: ease(0.6 + i * 0.3, 1.1 + i * 0.3, t) }}>
+        <div style={{ display: "inline-block", background: "#0b0b0af0", padding: i ? "6px 12px" : "8px 14px 8px 12px", borderLeft: i ? "none" : `4px solid ${GOLD}`,
+          fontFamily: SANS, fontWeight: i ? 500 : 700, fontSize: i ? 15 : 19, letterSpacing: 2.5, color: i ? "#e6dfd2" : "#fff7ee", textTransform: "uppercase" }}>{s}</div>
+      </div>
+    ))}
+  </div>
+);
+
+// No scan yet: the quoted lines typeset on a sheet, labelled as such, shown the same way.
+const TypesetPage: React.FC<ShotProps> = ({ clip, t, D }) => {
+  // The quoted words: from the on-screen text if given there, else the scene's highlight quote.
+  const quotes = clip.text.filter(isQuote).length ? clip.text.filter(isQuote) : clip.quote ? [clip.quote] : [];
+  const title = (clip.asset.match(/'([^']+)'/)?.[1] ?? clip.asset.split(/[(,;]/)[0]).trim();
+  const u = ease(0, Math.max(D, 3), t);
+  return (
+    <AbsoluteFill style={{ background: GROUND, overflow: "hidden" }}>
+      <div style={{ position: "absolute", inset: 0, perspective: 1900, opacity: ease(0.05, 0.6, t) }}>
+        <div style={{ position: "absolute", inset: 0, transform: TILT, transformOrigin: "50% 45%" }}>
+          <div style={{ position: "absolute", left: 460, top: 70, width: 1000, minHeight: 1100, background: PAPER, boxShadow: "0 30px 90px #000000e0, 0 6px 18px #00000099",
+            transform: `scale(${1 + 0.08 * u})`, transformOrigin: "50% 40%", padding: "80px 96px", boxSizing: "border-box" }}>
+            <div style={{ fontFamily: SERIF, fontWeight: 700, fontSize: 26, textAlign: "center", color: INK, textTransform: "uppercase", lineHeight: 1.35 }}>{title}</div>
+            {[...Array(4)].map((_, r) => <div key={r} style={{ height: 10, background: "#14242a22", width: `${72 + ((r * 37) % 28)}%`, marginTop: 26 }} />)}
+            {quotes.map((q, i) => (
+              <div key={i} style={{ fontFamily: SERIF, fontStyle: "italic", fontSize: 40, lineHeight: 1.3, color: INK, margin: "44px 0" }}>
+                <span style={{ backgroundImage: "linear-gradient(#ffdc3ed0, #ffdc3ed0)", backgroundRepeat: "no-repeat",
+                  backgroundSize: `${ease(0.9 + i * 1.2, 2 + i * 1.2, t) * 100}% 86%`, backgroundPosition: "0 60%", boxDecorationBreak: "clone", WebkitBoxDecorationBreak: "clone" }}>
+                  “{unquote(q)}”</span>
+              </div>
+            ))}
+            {[...Array(6)].map((_, r) => <div key={r} style={{ height: 10, background: "#14242a22", width: `${70 + ((r * 53) % 30)}%`, marginTop: 26 }} />)}
+            {/* Said plainly on screen: this is the document's text, set in type, not a photograph of it. */}
+            <div style={{ fontFamily: MONO, fontSize: 17, letterSpacing: 2, color: "#8a7a60", textAlign: "center", marginTop: 44, textTransform: "uppercase", lineHeight: 1.5 }}>
+              Text as published{clip.source?.publisher ? ` by ${clip.source.publisher}` : ""} · typeset
+              {clip.source?.url ? <div style={{ letterSpacing: 1, textTransform: "none", marginTop: 4 }}>{clip.source.url.replace(/^https?:\/\//, "").replace(/\/$/, "")}</div> : null}
+            </div>
+          </div>
+        </div>
+      </div>
+      <AbsoluteFill style={{ background: "radial-gradient(ellipse 75% 70% at 50% 44%, transparent 45%, #000000a8 100%)" }} />
+      <Stamp credit="" text={clip.text.filter((s) => !isQuote(s))} t={t} />
+    </AbsoluteFill>
+  );
+};

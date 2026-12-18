@@ -1,0 +1,66 @@
+// The contract with the pipeline: remotion/public/<project>/timeline.json, written by tools/assemble/plan.mjs.
+export type Place = { name: string; lon: number; lat: number };
+export type MapSpec = {
+  center: [number, number]; span: number; places: Place[]; arrows: { from: string; to: string }[]; label: string;
+  year?: number | null; regions?: Place[];
+  // Country fills (plan.mjs resolves them; their shapes are in the shot's world file, same order).
+  fills?: { label: string; color: "red" | "gold"; at: number; labelAt: [number, number]; countries: string[] }[];
+  lines?: { label: string; style: "border" | "treaty" | "front" | "route"; points: { lon: number; lat: number }[]; fact_ids: string[] }[];
+  world: string;
+  // Present when plan.mjs found elevation tiles for the shot: x0/y0 are the top-left tile at zoom z.
+  terrain?: { z: number; x0: number; y0: number; nx: number; ny: number; credit: string; tiles: { file: string; col: number; row: number }[] };
+};
+// A 3D city shot around a focus point (plan.mjs builds `file` from OpenStreetMap; see tools/maps/city.mjs).
+export type CitySpec = {
+  lon: number; lat: number; radius?: number; // focus point, and metres of street plan around it
+  label?: string; glow?: boolean;            // label and red glow at the focus
+  date?: string; place?: string;             // top-left stamp, e.g. "3 November 1903" / "Panama City"
+  caption?: string; year?: number | null;    // bottom-left note; a year before 1950 caps the storeys
+  file: string;
+};
+// An illustrative 3D reconstruction (remotion/src/shots/Scene3D.tsx). Text on it comes from the narration.
+export type Scene3DSpec = {
+  set: "study" | "warship" | "chamber" | "street" | "harbour";
+  look?: "cinematic" | "clean";           // cinematic (default): haze, bloom, film grade, letterbox bars
+  date?: string; place?: string;          // top-left stamp
+  figure?: string; lines?: string[];      // a large figure lower left, with short lines under it
+  people?: boolean;                       // study: two figures at the desk
+  shot?: "wide" | "page";                 // study: the room, or close on the page
+  paper?: string;                         // study: image file of a real page lying on the desk (plan.mjs fills it)
+  ships?: number;                         // warship, harbour: 1 to 3
+  style?: "european" | "colonial";        // street
+  crowd?: "none" | "few" | "crowd" | "troops"; time?: "day" | "night"; // street, harbour
+  ship?: "steam" | "sail";                // harbour
+  view?: string; variant?: number;        // the camera (clips.mjs lists each set's), and another place of the same kind
+  clip?: string;                          // a Blender render of the scene (plan.mjs fills it), played instead of the live set
+};
+// The evidence board as one shot shows it (laid out by tools/assemble/board.mjs). `fresh` marks what this shot adds.
+export type BoardItem = { id: string; kind: "tag" | "photo" | "card" | "note"; text: string; image: string | null; x: number; y: number; w: number; h: number; rot: number; fresh: boolean };
+export type BoardShot = { size: [number, number]; view: "new" | "all"; items: BoardItem[]; links: { a: string; b: string; fresh: boolean }[] };
+export type Clip = {
+  id: string; visual: string; from: number; frames: number; text: string[]; asset: string;
+  chapterCard?: { n: number; title: string } | null;
+  org?: OrgSpec | null;                                 // visual "org_chart"   // visual "chapter_card": a full-screen chapter title
+  images: { file: string; size: [number, number] | null }[]; credit: string; label: string;
+  highlights: (number[])[]; chapter: { n: number; title: string } | null; map: MapSpec | null; video: string | null;
+  source?: { title: string; publisher: string; url: string } | null;
+  quote?: string;
+  city?: CitySpec | null;
+  board?: BoardShot | null;
+  backdrop?: { file: string; size: [number, number] | null } | null;
+  footage?: { file: string; seconds: number } | null;  // archive film for this scene (tools/assets/footage.mjs)
+  post?: string | null;
+  scene3d?: Scene3DSpec | null;  // address of a real social post captured by tools/assets/social.mjs
+};
+export type Timeline = {
+  project: string; fps: number; width: number; height: number; durationInFrames: number; transitionFrames: number;
+  audio: string; clips: Clip[]; chapters: { id: string; title: string; start: number }[];
+  captions: { start: number; end: number; text: string }[];
+};
+
+// An org chart: nodes with their parent (none for a root); "dashed" marks a contested or irregular link.
+export type OrgSpec = {
+  title: string;
+  nodes: { id: string; label: string; sub?: string; parent?: string | null; link?: "solid" | "dashed"; link_label?: string }[];
+  highlights?: { node: string; at: number }[];
+};

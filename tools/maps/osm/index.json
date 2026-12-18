@@ -1,0 +1,8 @@
+[
+ {
+  "file": "casco-viejo.json",
+  "bbox": [8.944, -79.547, 8.962, -79.524],
+  "fetched": "2026-12-17",
+  "server": "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
+ }
+]

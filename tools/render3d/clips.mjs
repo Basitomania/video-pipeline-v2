@@ -1,0 +1,80 @@
+// Which Blender clip a 3D shot should play, and whether it is still right for it. Shared by render.mjs (what to
+// render) and tools/assemble/plan.mjs (what to play).
+//
+// A clip's fingerprint covers what Blender draws: the set and its options, the real page on the desk (by content)
+// and the set's scripts. The stamp, figure and lines are drawn over the clip by Remotion, so rewording them keeps it.
+// Its length may be a little longer than the shot (the camera move just ends a moment later), never shorter.
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+// 24 samples match 64 on every set (SSIM 0.998 or better, measured 2026-12-18) in about half the time.
+export const QUALITY = { final: { samples: 24, percent: 100, dir: "render3d" }, draft: { samples: 8, percent: 50, dir: "render3d/draft" } };
+export const TAIL = 0.3; // seconds rendered past the shot's end, for the dissolve
+
+// The sets there are, for everything that has to know them: the script agent (what it may stage, and when), the
+// visual mix and the checks. `years` is when a set looks right; `views` are its cameras (the VIEWS of its script);
+// `options` are the other spec fields it understands, with the allowed values (the first is the default); `varies` means
+// "variant" gives another place of the same kind; `needs` says when a view makes sense. A new set is a script here, an
+// entry in this list, and nothing else.
+const CROWD = ["few", "none", "crowd", "troops"], TIME = ["day", "night"];
+// A view that would hide the people a scene is about, or stand inside them, is not offered to it.
+const fewPeople = (x) => !["crowd", "troops"].includes(x.crowd);
+export const SETS = {
+  study: { what: "a lamp-lit desk at night. With people, two figures seated at it: a signing, a negotiation, a late meeting. With shot \"page\" and \"paper\" set to a document scene's id, the camera goes close on that real page lying on the desk (for \"they signed\", \"the letter said\")", page: true,
+    views: { wide: "the desk and its pool of light", lamp: "close on the lamp and the papers", over: "over one sitter's shoulder at the other", desk: "low along the desk, at the hands", high: "from straight above", far: "small and alone in a dark room" },
+    needs: { over: (x) => !!x.people } },
+  warship: { what: "one to three gunboats of about 1900 on a calm sea (warships sent, a blockade, a fleet off a port)", years: [1875, 1925],
+    views: { wide: "the ships from the air", bow: "low on the water, the bow coming at us", broadside: "gliding along her side", high: "looking down on the fleet", horizon: "dark shapes far out" } },
+  chamber: { what: "a legislature of seated figures around a rostrum (a vote, a ratification, a debate)",
+    views: { wide: "over the tiers to the rostrum", rostrum: "from a seat, at the speaker", speaker: "from behind the speaker, at the house", members: "along the rows of faces", high: "from the gallery" } },
+  street: { what: "a town street with gas lamps and wagons, running to a church (daily life, a protest or a proclamation, an occupation, a city before or after an event). crowd \"few\" is passers-by, \"crowd\" a gathering round a speaker, \"troops\" a column marching in, \"none\" a deserted street. style \"european\" is stone and brick with mansard roofs, \"colonial\" painted walls, shutters and balconies (Latin America, the Caribbean, colonial ports)",
+    years: [1840, 1930], varies: true,
+    views: { wide: "down the street at head height", high: "from an upper window", low: "from the cobbles", side: "gliding past the house fronts", back: "the other way, from behind the speaker or the marchers", tower: "up at the church" },
+    needs: { side: (x) => x.crowd !== "crowd", tower: fewPeople },
+    options: { style: ["european", "colonial"], crowd: CROWD, time: TIME } },
+  harbour: { what: "a stone quay with warehouses, cranes and cargo and a ship alongside (trade, emigration, an arrival or a departure, an expedition). ship \"steam\" is a steamer (about 1875 to 1935), \"sail\" a three-masted ship (about 1600 to 1870). crowd \"few\" is dockers at work, \"crowd\" people waiting to board or greeting a ship, \"troops\" a column embarking, \"none\" an idle port",
+    years: [1600, 1935], varies: true,
+    views: { wide: "along the quay to the ship", high: "from a warehouse roof", water: "from the water, the bow above us", cargo: "low between the crates and barrels", across: "the whole ship from across the basin", gangway: "at the foot of the gangway" },
+    needs: { water: fewPeople, across: fewPeople, gangway: (x) => x.crowd !== "troops" },
+    options: { ship: ["steam", "sail"], crowd: CROWD, time: TIME } },
+};
+export const pageShot = (x) => x.set === "study" && x.shot === "page" && !!x.paper;
+export const yearsFor = (set, spec = {}) => (set === "harbour" ? (spec.ship === "sail" ? [1600, 1875] : [1870, 1935]) : SETS[set]?.years ?? null);
+
+export const scriptFor = (set) => path.join(here, `${set}.py`);
+export function specFor(project, scene3d, assets) {
+  const page = scene3d.paper && assets[scene3d.paper]?.images?.[0];
+  const { date, place, figure, lines, ...drawn } = scene3d;
+  return { ...drawn, paper: page ? path.join(project, "assets", page) : undefined };
+}
+export function fingerprint(spec, quality, samples = QUALITY[quality].samples) {
+  const src = fs.readFileSync(scriptFor(spec.set), "utf8");
+  // The modules it imports from this folder (common.py, kit.py), and theirs.
+  const mods = new Set(), follow = (text) => { for (const [, m] of text.matchAll(/^from (\w+) import/gm)) { const f = path.join(here, `${m}.py`); if (fs.existsSync(f) && !mods.has(f)) { mods.add(f); follow(fs.readFileSync(f, "utf8")); } } };
+  follow(src);
+  const shared = [...mods].map((f) => fs.readFileSync(f, "utf8")).join("");
+  const page = spec.paper && fs.existsSync(spec.paper) ? crypto.createHash("sha256").update(fs.readFileSync(spec.paper)).digest("hex") : null;
+  return crypto.createHash("sha256").update(JSON.stringify([2, { ...spec, paper: page }, Number(samples), QUALITY[quality].percent, src, shared])).digest("hex").slice(0, 16);
+}
+export function readManifest(project, quality) {
+  const f = path.join(project, "assets", QUALITY[quality].dir, "render3d.json");
+  return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : {};
+}
+// Is the kept clip of this quality right for a shot of `seconds`?
+export function isCurrent(project, id, spec, seconds, quality, samples) {
+  const m = readManifest(project, quality)[id];
+  return !!m && fs.existsSync(path.join(project, "assets", QUALITY[quality].dir, `${id}.mp4`)) && m.hash === fingerprint(spec, quality, samples)
+    && m.seconds >= seconds + 0.1 && m.seconds <= seconds + 1.5;
+}
+// The clip to play: the finished one, else a current draft, else a finished one of the same set that is out of date,
+// else none (the set is then drawn live, if it can be). { file, state: "final" | "draft" | "old" | "live" }
+export function clipFor(project, id, scene3d, seconds, assets) {
+  const at = (q) => path.join(project, "assets", QUALITY[q].dir, `${id}.mp4`);
+  if (!fs.existsSync(scriptFor(scene3d.set))) return { file: null, state: "live" };
+  const spec = specFor(project, scene3d, assets);
+  for (const q of ["final", "draft"]) if (isCurrent(project, id, spec, seconds, q)) return { file: at(q), state: q };
+  return fs.existsSync(at("final")) && readManifest(project, "final")[id]?.set === scene3d.set ? { file: at("final"), state: "old" } : { file: null, state: "live" };
+}
