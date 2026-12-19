@@ -61,7 +61,8 @@ function design(t) {
   if (t.layout === "person") { th.cutout = cutout(t.person); if (!th.cutout) miss(`could not lift a person out of ${t.person}'s photo`); }
   if (t.layout === "document") {
     const c = clip[t.page], im = c?.images?.[0];
-    if (im) Object.assign(th, { page: im.file, pageSize: im.size ?? imageSize(path.join(pub, im.file)), boxes: (c.highlights ?? []).map((b) => b.slice(0, 4)) }); else miss(`${t.page} has no page`);
+    // The film marks a page in the order it is read out; a thumbnail has one point to make: "mark" says which of them (0 is the first).
+    if (im) Object.assign(th, { page: im.file, pageSize: im.size ?? imageSize(path.join(pub, im.file)), boxes: (t.mark != null && c.highlights?.[t.mark] ? [c.highlights[t.mark]] : c.highlights ?? []).map((b) => b.slice(0, 4)) }); else miss(`${t.page} has no page`);
   }
   return th;
 }

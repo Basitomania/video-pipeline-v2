@@ -21,7 +21,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { readEvents } from "./lib/runlog.mjs";
-import { checkScript, checkAssets, checkVoice, checkPlan, checkRender, ROOT } from "./lib/checks.mjs";
+import { checkScript, checkAssets, checkVoice, checkPlan, checkRender, measureFilm, ROOT } from "./lib/checks.mjs";
 import { costOf } from "./script-agent/price.mjs";
 import { segmentsOf } from "./assemble/segments.mjs";
 import { state as approvalState } from "./lib/approvals.mjs";
@@ -74,10 +74,10 @@ const video = [...logged, ...loose].sort((a, b) => mtime(b) - mtime(a))[0] ?? nu
 const renderCache = path.join(runsDir, "render-check.json");
 let renderChecks = [];
 if (video) {
-  const key = `${path.basename(video)}@${mtime(video)}@${mtime(tlFile)}`;
+  const key = `${path.basename(video)}@${mtime(video)}`; // not the plan: an edit does not change a finished file
   const cached = exists(renderCache) ? J(renderCache) : null;
-  if (cached?.key === key && !argv.includes("--recheck")) renderChecks = cached.checks;
-  else { console.log(`Checking ${path.relative(ROOT, video)} (length, loudness, black frames)...`); renderChecks = checkRender(project, video); fs.writeFileSync(renderCache, JSON.stringify({ key, checks: renderChecks })); }
+  if (cached?.key === key && !argv.includes("--recheck")) renderChecks = checkRender(project, video, cached.measured);
+  else { console.log(`Checking ${path.relative(ROOT, video)} (length, loudness, black frames)...`); const measured = measureFilm(video); renderChecks = checkRender(project, video, measured); fs.writeFileSync(renderCache, JSON.stringify({ key, measured })); }
 }
 const checks = { script: checkScript(project), assets: checkAssets(project), voice: checkVoice(project), plan: tl ? checkPlan(project) : [], render: renderChecks };
 

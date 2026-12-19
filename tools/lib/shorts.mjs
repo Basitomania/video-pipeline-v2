@@ -4,7 +4,8 @@
 // { "shorts": [{ "id": "S1", "title", "caption", "hashtags": ["#Panama"], "why",
 //     "lines":  [{ "id": "S1-L1", "text", "fact_ids": ["F22"] }],
 //     "scenes": [{ "line_id": "S1-L1", "starts_at": "first words", "visual", "on_screen_text": [], "from": "C1-S3", ... }] }] }
-// "from" takes a film scene whole (its picture, page, map, 3D set...); anything the Short's scene says itself wins.
+// "from" takes a film scene whole (its picture, page, map, 3D set...); anything the Short's scene says itself wins. A page
+// the film marks for other words can be marked for these: "marks": [{ "box": [x0, y0, x1, y1], "say": "ten miles wide" }].
 
 // One length that suits YouTube Shorts (up to 180 s), Reels and TikTok.
 export const LENGTH = { min: 60, max: 90, limit: 180, title: 100, caption: 2200, hashtags: 5 };
@@ -80,6 +81,10 @@ export function checkShorts(shorts, film) {
   }
   return out;
 }
+
+// What is marked on a page a Short shows: its own marks, else the film's. One timed to words this Short does not say is
+// marked early on instead. `heard(say, line)`: is it said?
+export const pageMarks = (scene, asset, line, heard) => { const list = scene?.marks ?? asset.highlights; return list ? { highlights: list.map((h) => (Array.isArray(h) || heard(h.say, line) ? h : h.box)) } : {}; };
 
 const TALL_VIEWS = { study: { wide: "over", far: "over" }, warship: { wide: "bow", broadside: "bow", horizon: "bow" } };
 // A Short's scene as the assembler wants it: the film's scene with the Short's own words over it.

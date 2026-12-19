@@ -140,6 +140,10 @@ fs.watch(path.join(ROOT, "projects"), { recursive: true }, (_, f) => {
   const slug = f.split(path.sep)[0]; clearTimeout(soon.get(slug)); soon.set(slug, setTimeout(() => send("changed", { project: slug }), 500));
 });
 
+// The page is built from today's code, but this program is the one that was started: after an update, say so.
+const code = () => Math.max(...["studio", "tools/lib"].flatMap((d) => fs.readdirSync(path.join(ROOT, d)).filter((f) => f.endsWith(".mjs")).map((f) => mtime(path.join(ROOT, d, f))))), began = code(); let seen = { at: Date.now(), old: false };
+const outdated = () => { if (!seen.old && Date.now() - seen.at > 5000) seen = { at: Date.now(), old: code() > began }; return seen.old; };
+
 // ---------------------------------------------------------------- the API
 const body = (req, max = 1e6) => new Promise((ok, no) => { const b = []; let n = 0; req.on("data", (d) => { n += d.length; if (n > max) { no(new Refused(`That is too large (over ${Math.round(max / 1e6)} MB)`)); req.destroy(); } else b.push(d); }); req.on("end", () => ok(Buffer.concat(b))); req.on("error", no); });
 const json = async (req) => { const t = (await body(req)).toString("utf8"); try { return t ? JSON.parse(t) : {}; } catch { throw new Refused("That request could not be read"); } };
@@ -182,7 +186,7 @@ const routes = [
 
 const LOCAL = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
 const server = http.createServer(async (req, res) => {
-  const say = (code, x) => { if (!res.headersSent) res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(x ?? null)); };
+  const say = (status, x) => { if (!res.headersSent) res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", ...(outdated() ? { "x-studio-outdated": "1" } : {}) }); res.end(JSON.stringify(x ?? null)); };
   try {
     res.setHeader("x-content-type-options", "nosniff"); res.setHeader("referrer-policy", "no-referrer"); res.setHeader("x-frame-options", "SAMEORIGIN");
     // Another website open in this browser must not be able to reach the Studio, by name or by address.

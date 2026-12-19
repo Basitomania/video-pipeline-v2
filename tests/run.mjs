@@ -117,6 +117,8 @@ async function parts() {
   for (const [n, c] of [["P.post.png", "black"], ["light.png", "white"]]) execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", `color=${c}:s=64x64`, "-frames:v", "1", path.join(posted, "assets", n)]);
   is("your own screenshot of a post needs no approval", [shot({}), shot({ post_own: true })], [1, 0]);
   is("a post in dark mode is known", ["P.post.png", "light.png"].map((n) => pageIsDark(path.join(posted, "assets", n))), [true, false]);
+  const { pageMarks } = await import(path.join(root, "tools/lib/shorts.mjs")), film = { highlights: [{ box: [1, 2, 3, 4], say: "ten miles" }] }, hears = (say, line) => line.includes(say);
+  is("a Short marks a page for its own words", [pageMarks({}, film, "ten miles wide", hears), pageMarks({}, film, "something else", hears), pageMarks({ marks: [{ box: [5, 6, 7, 8], say: "else" }] }, film, "something else", hears), pageMarks({}, {}, "", hears)], [film, { highlights: [[1, 2, 3, 4]] }, { highlights: [{ box: [5, 6, 7, 8], say: "else" }] }, {}]);
   is("a title over YouTube's limit fails", checkWords({ titles: [{ text: "x".repeat(101) }] }).some((p) => p.level === "fail"));
 }
 
@@ -403,6 +405,12 @@ async function status() {
   const out = await tool("status.mjs");
   is("the status page knows every stage", (out.match(/(Script|Assets|Voice|Plan): done/g) ?? []).length, 4);
   is("the status page is written", fs.existsSync(P("runs", "status.html")));
+  // Playing a whole film to check it is slow, so it is done once per film, not after every edit.
+  if (fs.existsSync(P("film-out.mp4"))) {
+    const film = path.join(root, "out", `${path.basename(project)}.mp4`), kept = P("runs", "render-check.json"), tl = path.join(made[0], "timeline.json");
+    fs.copyFileSync(P("film-out.mp4"), film);
+    try { await tool("status.mjs"); const at = fs.statSync(kept).mtimeMs; fs.utimesSync(tl, new Date(), new Date()); await tool("status.mjs"); is("an edit does not check the finished film again", fs.statSync(kept).mtimeMs, at); } finally { fs.rmSync(film, { force: true }); }
+  }
 }
 
 // ---------------------------------------------------------------- run

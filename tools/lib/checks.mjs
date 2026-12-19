@@ -100,6 +100,7 @@ export function checkPlan(project) {
     if (c.visual === "title_card" && want && want !== "title_card") out.push(warn("Shot kept its planned type", `planned ${want}, fell back to a title card`, c.id));
     const b = c.visual === "scene3d" ? tl.blender?.[c.id] ?? (c.scene3d?.clip ? "final" : "live") : "final";
     if (b !== "final") out.push(warn("3D shot rendered in Blender", `${{ live: "no Blender clip: drawn live, or a plain ground for the street and harbour", draft: "a half-size draft", old: "the clip is older than the scene" }[b]} (run tools/render3d/render.mjs)`, c.id));
+    if (c.visual === "document" && c.highlights?.length && c.highlights[0].length < 5) out.push(warn("What is marked on a page is being said", "the marked words are not spoken while this page is shown", c.id));
     if (c.frames / tl.fps > 25) out.push(warn("No very long shots", `${(c.frames / tl.fps).toFixed(1)} s on one picture`, c.id));
   }
   for (const ids of repeats(clips)) out.push(warn("3D scenes all look different", `${ids.join(" and ")} show the same picture: give one another "view"`, ids.at(-1)));
@@ -109,8 +110,22 @@ export function checkPlan(project) {
   return out;
 }
 
-// The finished file: length, loudness, black frames. Takes about 30 s for a 7-minute video (it decodes it once, small).
-export function checkRender(project, file) {
+// What can only be known by playing the whole file: loudness and black frames. About 20 s for a 7-minute film, and the answer
+// changes only with the file, so tools/status.mjs keeps it.
+export function measureFilm(file) {
+  const out = [];
+  const ebur = run("ffmpeg", ["-nostats", "-i", file, "-vn", "-af", "ebur128=peak=true", "-f", "null", "-"]);
+  const I = +(ebur.match(/I:\s+(-?[\d.]+) LUFS/g)?.at(-1)?.match(/-?[\d.]+/)?.[0] ?? NaN);
+  const peak = +(ebur.match(/Peak:\s+(-?[\d.]+) dBFS/g)?.at(-1)?.match(/-?[\d.]+/)?.[0] ?? NaN);
+  out.push(Math.abs(I + 14) <= 1 ? ok("Loudness about -14 LUFS (YouTube)", `${I} LUFS`) : fail("Loudness about -14 LUFS (YouTube)", `${I} LUFS`));
+  out.push(peak <= -1 ? ok("Peaks under -1 dBFS", `${peak} dBFS`) : warn("Peaks under -1 dBFS", `${peak} dBFS: may clip after YouTube's encoding`));
+  const blacks = blackSpots(file);
+  out.push(blacks.length ? fail("No black frames", blacks.map(([a, b]) => `${a.toFixed(1)}–${b.toFixed(1)} s`).join(", ")) : ok("No black frames"));
+  return out;
+}
+
+// The finished file against the plan: its length, and what was measured in it.
+export function checkRender(project, file, measured = file && fs.existsSync(file) ? measureFilm(file) : []) {
   const slug = path.basename(project), tf = path.join(ROOT, "remotion", "public", slug, "timeline.json");
   if (!file || !fs.existsSync(file)) return [fail("Video rendered", "no rendered file found")];
   const out = [], name = path.basename(file);
@@ -124,13 +139,7 @@ export function checkRender(project, file) {
     out.push(size === "1080x1920" ? ok("Upright, full size", size) : fail("Upright, full size", `${size}, not 1080x1920`));
     out.push(d > 180 ? fail("Short enough for YouTube Shorts", `${d.toFixed(0)} s, over 180`) : d < 60 || d > 90 ? warn("60 to 90 seconds", `${d.toFixed(0)} s`) : ok("60 to 90 seconds", `${d.toFixed(0)} s`));
   }
-  const ebur = run("ffmpeg", ["-nostats", "-i", file, "-vn", "-af", "ebur128=peak=true", "-f", "null", "-"]);
-  const I = +(ebur.match(/I:\s+(-?[\d.]+) LUFS/g)?.at(-1)?.match(/-?[\d.]+/)?.[0] ?? NaN);
-  const peak = +(ebur.match(/Peak:\s+(-?[\d.]+) dBFS/g)?.at(-1)?.match(/-?[\d.]+/)?.[0] ?? NaN);
-  out.push(Math.abs(I + 14) <= 1 ? ok("Loudness about -14 LUFS (YouTube)", `${I} LUFS`) : fail("Loudness about -14 LUFS (YouTube)", `${I} LUFS`));
-  out.push(peak <= -1 ? ok("Peaks under -1 dBFS", `${peak} dBFS`) : warn("Peaks under -1 dBFS", `${peak} dBFS: may clip after YouTube's encoding`));
-  const blacks = blackSpots(file);
-  out.push(blacks.length ? fail("No black frames", blacks.map(([a, b]) => `${a.toFixed(1)}–${b.toFixed(1)} s`).join(", ")) : ok("No black frames"));
+  out.push(...measured);
   const chapters = file.replace(/\.mp4$/i, ".chapters.txt");
   if (fs.existsSync(tf) && J(tf).chapters.length > 1) out.push(fs.existsSync(chapters) ? ok("YouTube chapter list written") : warn("YouTube chapter list written", `no ${path.basename(chapters)} (written by tools/assemble/remotion.mjs)`));
   return out;

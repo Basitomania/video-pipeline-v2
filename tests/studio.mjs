@@ -50,6 +50,8 @@ is("a text file is not taken as a picture", (await ask("POST", `/api/projects/${
 is("the shot is put back", (await post(`/projects/${P}/undo/${(await history())[0].n}`, {})).code === 200);
 const after = (await get(`/projects/${P}/board`)).json.scenes.find((s) => s.id === shot.id); is("exactly as it was", JSON.stringify(after) === JSON.stringify(shot), [after, shot]);
 // ---------------------------------------------------------------- "This is right"
+// An edit rebuilds the preview, and for that second the page shows its last whole state: ask when it is done.
+for (const t0 = Date.now(); (await get("/jobs")).json.some((j) => j.project === P && ["queued", "running"].includes(j.state)) && Date.now() - t0 < 60000;) await new Promise((r) => setTimeout(r, 100));
 const doubt = async () => (await get(`/projects/${P}`)).json.todo.filter((t) => t.path && t.scene), right = (id, x) => post(`/projects/${P}/scenes/${id}/right`, x), all = await doubt();
 is("a shot that is not there has nothing to be right about", (await right("C9-S9", { path: "quote", why: "Because" })).code === 400); is("a note that is not there neither", (await right(shot.id, { path: "nowhere", why: "Because" })).code === 400);
 if (all.length) {

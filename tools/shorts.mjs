@@ -19,7 +19,7 @@ import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { ROOT, checkRender } from "./lib/checks.mjs";
 import { mixAudio } from "./assemble/plan.mjs";
-import { LENGTH, checkShorts, fullScene, secondsOf, wordsOf } from "./lib/shorts.mjs";
+import { LENGTH, checkShorts, fullScene, pageMarks, secondsOf, wordsOf } from "./lib/shorts.mjs";
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) => {
   if (a.startsWith("--")) acc.push([a.slice(2), all[i + 1] && !all[i + 1].startsWith("--") ? all[i + 1] : true]);
@@ -64,9 +64,8 @@ function build(s) {
   // Pictures: each scene's own under its new name, and any a card, board or desk points to under the film's.
   const mine = {}, use = (id, as = id) => {
     const a = assets[id]; if (!a || mine[as]) return;
-    // A highlight timed to words this Short does not say is marked early on instead.
     const said = scenes.find((c) => c.id === as), line = s.lines.find((l) => l.id === said?.line_id)?.text ?? "";
-    mine[as] = { ...a, ...(a.highlights ? { highlights: a.highlights.map((h) => (Array.isArray(h) || heard(h.say, line) ? h : h.box)) } : {}) };
+    mine[as] = { ...a, ...pageMarks(said, a, line, heard) };
     for (const f of [...(a.images ?? []), ...(a.video ? [a.video] : [])]) if (has(F("assets", f))) link(F("assets", f), P("assets", f));
   };
   scenes.forEach((c) => {

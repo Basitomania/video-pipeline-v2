@@ -48,10 +48,15 @@ export async function api<T>(url: string, method = "GET", data?: unknown): Promi
   const raw = data instanceof Blob;
   const r = await fetch(`/api${url}`, { method, headers: { ...(method === "GET" ? {} : { "x-studio": "1" }), ...(raw ? { "content-type": data.type } : data !== undefined ? { "content-type": "application/json" } : {}) }, body: raw ? data : data !== undefined ? JSON.stringify(data) : undefined })
     .catch(() => { throw new ApiError("The Studio is not answering. Is it still running in the terminal?", 0); });
-  const body = await r.json().catch(() => null);
+  const body = await r.json().catch(() => null), gone = r.status === 404 && body?.error === "Not found"; // a button this older program has never heard of
+  if (gone || r.headers.get("x-studio-outdated")) setOutdated();
+  if (gone) throw new ApiError("The Studio was updated while it was open. Restart it to use this: press Ctrl-C in its terminal, then run npm run studio.", 404);
   if (!r.ok) throw new ApiError(body?.error ?? "Something went wrong", r.status);
   return body as T;
 }
+let outdated = false; const outWatch = new Set<() => void>();
+const setOutdated = () => { if (!outdated) { outdated = true; outWatch.forEach((w) => w()); } };
+export const useOutdated = () => useSyncExternalStore((w) => { outWatch.add(w); return () => outWatch.delete(w); }, () => outdated);
 export const qc = new QueryClient({ defaultOptions: { queries: { retry: 1, staleTime: 30_000, refetchOnWindowFocus: false } } });
 const q = <T,>(key: unknown[], url: string, on = true) => useQuery<T, ApiError>({ queryKey: key, queryFn: () => api<T>(url), enabled: on });
 export const useProjects = () => q<{ projects: Summary[]; setup: Setup }>(["projects"], "/projects");

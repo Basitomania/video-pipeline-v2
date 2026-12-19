@@ -57,7 +57,7 @@ async function get(url, { json = true, timeout = 20000 } = {}) {
     } finally { clearTimeout(timer); }
   }
 }
-const strip = (s) => (s?.value ?? "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+const strip = (s) => (s?.value ?? "").replace(/<[^>]+>/g, "").replace(/&(amp|quot|#0?39|nbsp);/g, (_, e) => ({ amp: "&", quot: "\"", nbsp: " " })[e] ?? "'").replace(/\s+/g, " ").trim();
 
 // ---------------------------------------------------------------- Commons
 const LICENCE_RANK = (l) => /public domain|^pd|cc0|no restrictions/i.test(l) ? 0 : /^cc by(?!-nc)(-sa)? /i.test(l + " ") ? 1 : 9;

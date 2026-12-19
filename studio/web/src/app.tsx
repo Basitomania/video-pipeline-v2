@@ -1,9 +1,9 @@
 import { useEffect, type ReactNode } from "react";
 import { Link, Redirect, Route, Switch, useLocation, useParams } from "wouter";
-import { Clapperboard, FileText, Film, Gauge, LayoutGrid, Lightbulb, MonitorPlay, ScrollText, ShieldCheck, Square, Upload, WifiOff } from "lucide-react";
+import { Clapperboard, FileText, Film, Gauge, LayoutGrid, Lightbulb, MonitorPlay, ScrollText, ShieldCheck, Square, Upload, RefreshCw, WifiOff } from "lucide-react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
-import { api, useApprovals, useJobs, useLive, useOnline, useProject, type Project } from "@/lib/api";
+import { api, useApprovals, useJobs, useLive, useOnline, useOutdated, useProject, type Project } from "@/lib/api";
 import { Loading, Oops } from "@/parts/bits";
 import { place } from "@/lib/format";
 import { RunProvider } from "@/parts/run";
@@ -71,11 +71,12 @@ function ProjectPage() {
 }
 
 export function App() {
-  useLive(); const online = useOnline(), [at] = useLocation(), slug = at.match(/^\/film\/([^/]+)/)?.[1];
+  useLive(); const online = useOnline(), outdated = useOutdated(), [at] = useLocation(), slug = at.match(/^\/film\/([^/]+)/)?.[1];
   return (
     <RunProvider><div className="flex h-full"><Rail slug={slug} />
       <main className="flex min-w-0 flex-1 flex-col">
         {!online && <div role="alert" className="flex items-center gap-2 bg-warn px-4 py-1.5 text-[13px] font-medium text-background"><WifiOff className="size-4" />The Studio has stopped. Start it again with npm run studio. Running jobs carry on.</div>}
+        {online && outdated && <div role="status" className="flex items-center gap-2 bg-warn px-4 py-1.5 text-[13px] font-medium text-background"><RefreshCw className="size-4" />The Studio was updated. Restart it to use the new version: press Ctrl-C in its terminal, then run npm run studio.</div>}
         <Switch>
           <Route path="/"><div className="overflow-y-auto"><Projects /></div></Route><Route path="/ideas/:id?"><Ideas /></Route><Route path="/runs/:id?"><Runs /></Route>
           <Route path="/film/:slug/:page?/:sel?"><ProjectPage /></Route><Route><Redirect to="/" /></Route>
