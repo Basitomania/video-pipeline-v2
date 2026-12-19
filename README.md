@@ -16,7 +16,8 @@ npm run studio                  # builds it when its code changed, then opens ht
 
 Runs the same tools as the commands below, on the same project files, so both can be used on one film.
 
-- **Overview**: the next thing to do, every stage, chapters, checks, screen time. **Script**: each line beside its facts,
+- **Overview**: the next thing to do, every stage, chapters, checks, screen time. **Script agent**: what it did at
+  each step and why, and every line's journey from draft to film, with what the checks stopped (`tools/lib/agent.mjs`; it only reads). **Script**: each line beside its facts,
   its recording, and what to check. **Storyboard**: every shot; change its picture, words, 3D set or starting word, mark
   words on a page, choose the part of an archive film, add a shot or take one out, and draft only that shot. **Preview**: the film or a Short played live from its timeline, before any rendering. **Downloads**:
   pictures, film, posts and map data waiting for your yes, with licence, source and size. **Corrections**: everything that is

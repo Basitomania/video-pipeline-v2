@@ -26,6 +26,7 @@ import { costOf } from "./script-agent/price.mjs";
 import { segmentsOf } from "./assemble/segments.mjs";
 import { state as approvalState } from "./lib/approvals.mjs";
 import { loadStory, saySo } from "./lib/story.mjs";
+import { continuityNotes } from "./lib/agent.mjs";
 import { KINDS, loadMix, fromTimeline, fromScenes } from "./lib/mix.mjs";
 
 const argv = process.argv.slice(2), opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; };
@@ -221,9 +222,7 @@ for (const s of stageInfo) if (s.state === "stale") todo.push({ level: "warn", s
 const story = loadStory(project);
 for (const g of story?.gaps ?? []) todo.push({ level: "warn", done: true, text: saySo(g) });
 if (exists(P("continuity.json"))) {
-  const cont = J(P("continuity.json"));
-  for (const p of (cont.plants ?? []).filter((p) => p.status !== "lands")) todo.push({ level: "warn", done: true, text: `Continuity (${p.status}): ${p.what}${p.fix ? ` · fix: ${p.fix}` : ""}` });
-  for (const o of cont.other_issues ?? []) todo.push({ level: "info", done: true, text: `Continuity note: ${typeof o === "string" ? o : JSON.stringify(o)}` });
+  for (const n of continuityNotes(J(P("continuity.json")))) todo.push({ ...n, done: true });
 }
 const rewritten = exists(P("script.md")) ? (fs.readFileSync(P("script.md"), "utf8").match(/^> (?!Later note)/gm) ?? []).length : 0;
 if (rewritten) todo.push({ level: "info", done: true, read: true, text: `${rewritten} fact-checker notes in script.md to read before recording` });

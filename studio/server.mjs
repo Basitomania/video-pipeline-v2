@@ -16,12 +16,13 @@ import { ACTIONS, REWRITES, ROOT, Refused, capture, films, ideaFor, ideasNow, ma
 import * as jobs from "./jobs.mjs";
 import { EditError, addScene, cutFilm, editLine, editScene, filmOf as wholeFilm, filmStart, history, marksOf, ownPicture, pageFile, readLine, removeScene, rightNow, save, sayLineRight, sayRight, takeBackLineRight, takeBackRight, undo, visualsFor } from "../tools/lib/edit.mjs";
 import { IDEAS, IdeaError, keepWith, loadSettings, loadVideos, mark, saveSettings } from "../tools/lib/ideas.mjs";
-import { NoteError, addNote, answerNote, corrections, loadNotes, readNotes, remarks, settle } from "../tools/lib/notes.mjs";
+import { NoteError, addNote, answerNote, corrections, keyOf, loadNotes, readNotes, remarks, settle } from "../tools/lib/notes.mjs";
 import { newsOf, newsPrice, wordsOf } from "../tools/lib/news.mjs";
 import { filmOf, loadStory, markOf as storyMark, storyPrice } from "../tools/lib/story.mjs";
 import { loadRight, loadScreen } from "../tools/lib/onscreen.mjs";
 import { unread } from "../tools/script-agent/onscreen.mjs";
 import { SETS } from "../tools/render3d/clips.mjs";
+import { agentOf } from "../tools/lib/agent.mjs";
 import { lineKey, takesDir, takesOf } from "../tools/lib/takes.mjs";
 
 const argv = process.argv.slice(2), opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; }, PORT = Number(opt("--port") ?? process.env.PORT ?? 4600);
@@ -193,6 +194,7 @@ const routes = [
   ["POST", "/api/projects/:p/settle", async ({ p }, req) => { const { text, back } = await json(req), w = wrong(p, await state(p)); if (!(back ? w.settled : w.list).some((x) => x.done && x.text === text)) throw new Refused("That is not on the list any more"); settle(must(p), text, !!back); return { ok: true }; }],
   ["GET", "/api/projects/:p/checks", ({ p }) => checks(p)],
   ["GET", "/api/projects/:p/script", ({ p }) => script(p)],
+  ["GET", "/api/projects/:p/agent", ({ p }) => { const done = new Set(loadNotes(must(p)).done.map((x) => x.key)); return agentOf(must(p), { dealt: (text) => done.has(keyOf(text)) }); }],
   ["PUT", "/api/projects/:p/lines/:id", async ({ p, id }, req) => { editable(p); return { changed: editLine(must(p), id, await json(req)) }; }],
   ["POST", "/api/projects/:p/lines/:id/right", async ({ p, id }, req) => { editable(p); const { path: at, why, back } = await json(req); if (back) takeBackLineRight(must(p), id, at); else sayLineRight(must(p), id, { path: at, why }); return { ok: true }; }],
   ["GET", "/api/projects/:p/board", ({ p }) => board(p)],

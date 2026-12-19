@@ -25,6 +25,15 @@ export type Project = Omit<Summary, "stages"> & {
 };
 export type Fact = { id: string; claim: string; evidence: string; source_ids: string[]; when: string; confidence: string; disputed: boolean; note: string };
 export type Line = { id: string; chapter: string | null; chapter_title?: string; text: string; fact_ids: string[]; notes: (Note & { scene?: string; instead?: string; sources?: Source[] })[]; right: Settled[]; recorded: boolean; takes?: { n: number; at: string; url: string }[]; at: [number, number] | null };
+// What the script agent did, step by step (tools/lib/agent.mjs).
+export type LineEvent = { step: string; kind: "text" | "stopped" | "passed"; title?: string; text?: string; verdict?: string; why?: string; source?: boolean; at?: string | null };
+export type AgentLine = { id: string; chapter: string; text: string; fact_ids: string[]; caught: number; hand: boolean; events: LineEvent[] };
+export type AgentFact = Fact & { from: "research" | "gaps" | "story" | "you"; used: string[] };
+type Gap = { what: string; why: string; line: string; state: string; fix: string; dealt?: boolean }; type Tally = { verdict: string; n: number }[];
+export type Agent = { early: boolean; question: string | null; answer: string | null; steps: { id: string; group: string; name: string; does: string; state: "done" | "part" | "skipped" | "todo"; look: boolean; result: string }[]; lines: AgentLine[]; cut: { id: string; chapter: string; text: string; step: string }[];
+  research: string; sources: { id: string; title: string; url: string; publisher: string; kind: string; facts: number }[]; facts: AgentFact[]; open: string[]; outline: { chapters: { id: string; title: string; purpose: string; beats: string[]; words: number; ends_with: string }[]; plants: { what: string }[]; questions: { question: string }[]; redone: boolean } | null; gaps: { asked: { chapter: string; question: string }[]; found: number };
+  verdicts: Tally; atSource: number; story: { answered: string | null; understood: string; first: Gap[]; left: Gap[]; aside: Gap[] } | null; shots: { planned: number; now: number; kinds: { visual: string; n: number }[]; hand: number }; continuity: { level: Level; text: string; dealt: boolean }[];
+  board: { pinned: { shot: string; why: string }[]; sets: { shot: string; set: string; date: string }[]; film: { shot: string; query: string }[]; behind: number } | null; screen: { items: number; verdicts: Tally; fixes: { at: string; was: string; now: string; issue: string }[] } | null; titles: { text: string; why: string }[] } | null;
 export type Source = { title: string; publisher: string; url: string; date: string; unseen?: boolean };
 export type News = { at: string; days: number; fresh: boolean; summary: string; changed: number; unclear: number; edited: string[]; items: { id: string; text: string; says: string; status: "holds" | "changed" | "unclear"; now: string; sources: Source[]; rewrite: string }[] } | null;
 export type Link = "direct" | "cause" | "parallel" | "none";
@@ -74,6 +83,7 @@ export const useIdeas = () => q<IdeasData>(["p", IDEAS, "ideas"], "/ideas");
 const whole = (x: Project): Project => (x.wrong ? x : { ...x, wrong: { list: [], settled: [], closed: [] } });
 export const useProject = (p: string) => useQuery<Project, ApiError>({ queryKey: ["p", p, "state"], queryFn: () => api<Project>(`/projects/${p}`), select: whole });
 export const useScript = (p: string) => q<ScriptData>(["p", p, "script"], `/projects/${p}/script`);
+export const useAgent = (p: string) => q<Agent>(["p", p, "agent"], `/projects/${p}/agent`);
 export const useBoard = (p: string) => q<Board>(["p", p, "board"], `/projects/${p}/board`);
 type Left = { shots: number; items: number; usd: number };
 export type Checks = { screen: { at: string | null; left: Left; all: Left } | null; news: { at: string | null; fresh: boolean; edited: number; low: number; high: number } | null; story: { at: string | null; changed: boolean; gaps: number; low: number; high: number } | null };
