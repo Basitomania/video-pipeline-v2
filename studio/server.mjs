@@ -12,9 +12,9 @@ import http from "node:http";
 import path from "node:path";
 import crypto from "node:crypto";
 import { spawn, execFileSync } from "node:child_process";
-import { ACTIONS, REWRITES, ROOT, Refused, films, ideaFor, ideasNow, mapsMissing, projectDir, setup, voiceOf, waiting } from "./actions.mjs";
+import { ACTIONS, REWRITES, ROOT, Refused, capture, films, ideaFor, ideasNow, mapsMissing, projectDir, setup, tool, voiceOf, waiting } from "./actions.mjs";
 import * as jobs from "./jobs.mjs";
-import { EditError, editLine, editScene, history, ownPicture, readLine, rightNow, save, sayLineRight, sayRight, takeBackLineRight, takeBackRight, undo, visualsFor } from "../tools/lib/edit.mjs";
+import { EditError, addScene, cutFilm, editLine, editScene, filmOf as wholeFilm, filmStart, history, marksOf, ownPicture, pageFile, readLine, removeScene, rightNow, save, sayLineRight, sayRight, takeBackLineRight, takeBackRight, undo, visualsFor } from "../tools/lib/edit.mjs";
 import { IDEAS, IdeaError, keepWith, loadSettings, loadVideos, mark, saveSettings } from "../tools/lib/ideas.mjs";
 import { NoteError, addNote, answerNote, corrections, loadNotes, readNotes, remarks, settle } from "../tools/lib/notes.mjs";
 import { newsOf, newsPrice, wordsOf } from "../tools/lib/news.mjs";
@@ -22,6 +22,7 @@ import { filmOf, loadStory, markOf as storyMark, storyPrice } from "../tools/lib
 import { loadRight, loadScreen } from "../tools/lib/onscreen.mjs";
 import { unread } from "../tools/script-agent/onscreen.mjs";
 import { SETS } from "../tools/render3d/clips.mjs";
+import { lineKey, takesDir, takesOf } from "../tools/lib/takes.mjs";
 
 const argv = process.argv.slice(2), opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; }, PORT = Number(opt("--port") ?? process.env.PORT ?? 4600);
 const here = path.join(ROOT, "studio"), dist = path.join(here, "dist"), J = (f) => JSON.parse(fs.readFileSync(f, "utf8")), has = (f) => fs.existsSync(f), mtime = (f) => (has(f) ? fs.statSync(f).mtimeMs : 0);
@@ -100,7 +101,9 @@ function script(slug) {
   // What the news check found about a line, as long as the line still says it.
   const news = newsOf(must(slug)), moved = (l) => (news?.items ?? []).filter((i) => i.id === l.id && i.status !== "holds").map((i) => ({ level: i.status === "changed" ? "fail" : "warn", text: i.status === "changed" ? `No longer so: ${i.now}` : `No recent source: ${i.now}`, instead: i.rewrite || undefined, sources: i.sources }));
   const right = loadRight(must(slug), "script"), read = (l) => { const { notes, right: yes } = readLine(l, facts, scenes, right); return { notes: [...moved(l), ...notes], right: yes }; };
-  return { news, lines: lines.map((l) => ({ ...l, ...read(l), recorded: said[l.id] ? said[l.id].text.trim() === l.text.trim() : false, at: said[l.id] ? [said[l.id].start, said[l.id].end] : null })), facts, sources, sceneLines: Object.fromEntries(scenes.map((s) => [s.id, s.line_id])), voice: cap ? (cap.engine === "elevenlabs" ? "real" : "test") : null, audio: cap ? `/media/project/${slug}/audio/voice.wav?${Math.round(mtime(P("audio", "voice.wav")))}` : null };
+  // Earlier recordings of the words a line has now.
+  const takes = (l) => { if (cap?.engine !== "elevenlabs") return []; const key = lineKey(cap, l.text); return takesOf(P("audio"), key).map((t) => ({ ...t, url: `/media/take/${slug}/${key}.${t.n}.mp3` })); };
+  return { news, lines: lines.map((l) => ({ ...l, ...read(l), takes: takes(l), recorded: said[l.id] ? said[l.id].text.trim() === l.text.trim() : false, at: said[l.id] ? [said[l.id].start, said[l.id].end] : null })), facts, sources, sceneLines: Object.fromEntries(scenes.map((s) => [s.id, s.line_id])), voice: cap ? (cap.engine === "elevenlabs" ? "real" : "test") : null, audio: cap ? `/media/project/${slug}/audio/voice.wav?${Math.round(mtime(P("audio", "voice.wav")))}` : null };
 }
 // Everything that is not right yet: your notes, what the checks found, and what they leave for you to read.
 function wrong(slug, st) {
@@ -119,10 +122,17 @@ let drawing = Promise.resolve();
 const picture = (slug, id) => { drawing = drawing.then(() => new Promise((ok) => { const c = spawn("node", [path.join(ROOT, "tools/notes.mjs"), "--project", `projects/${slug}`, "--picture", id], { cwd: ROOT, stdio: "ignore" }); c.on("error", ok); c.on("close", ok); })).then(() => send("changed", { project: slug })); };
 function board(slug) {
   const P = (...a) => path.join(must(slug), ...a); if (!has(P("scenes.json"))) return null;
+  const cuts = has(P("assets", "footage.json")) ? J(P("assets", "footage.json")) : {}, film = (id, a) => { const src = wholeFilm(must(slug), id, a); return src ? { src, start: filmStart(a, cuts[id]) } : null; };
   const assets = has(P("assets", "assets.json")) ? J(P("assets", "assets.json")) : {}, lines = J(P("lines.json")), right = rightNow(must(slug));
-  return { scenes: J(P("scenes.json")).scenes.map((s) => ({ ...s, right: right[s.id] ?? [], asset: assets[s.id] ?? null, visuals: visualsFor(s, assets[s.id]) })), lines: Object.fromEntries(lines.map((l) => [l.id, l.text])),
+  return { scenes: J(P("scenes.json")).scenes.map((s) => ({ ...s, right: right[s.id] ?? [], asset: assets[s.id] ?? null, film: film(s.id, assets[s.id]), marks: marksOf(assets[s.id]?.highlights), visuals: visualsFor(s, assets[s.id]) })), lines: Object.fromEntries(lines.map((l) => [l.id, l.text])),
     pictures: Object.entries(assets).filter(([, a]) => a.images?.length).map(([id, a]) => ({ id, file: a.images[0], credit: a.credit ?? "" })), assetsAt: Math.round(mtime(P("assets", "assets.json"))),
     sets: Object.fromEntries(Object.entries(SETS).map(([k, v]) => [k, { views: v.views, options: v.options ?? {}, page: !!v.page }])) };
+}
+// A page and every word on it with its place, read by macOS the first time it is asked for (tools/assets/locate.mjs).
+async function page(slug, id) {
+  const dir = must(slug), s = J(path.join(dir, "scenes.json")).scenes.find((x) => x.id === id); if (!s) throw new Refused(`There is no shot ${id}`);
+  const a = J(path.join(dir, "assets", "assets.json"))[id], f = pageFile(dir, a); await capture(tool("assets/locate.mjs", "--read", f));
+  const { width, height, lines } = J(`${f}.ocr.json`); return { file: a.images[0], width, height, lines: lines.map((l) => l.words.map((w) => ({ text: w.text, box: w.box }))), marks: marksOf(a.highlights) };
 }
 function publish(slug) {
   const P = (...a) => path.join(must(slug), ...a), dir = path.join(ROOT, "out", "package", slug), read = (f) => (has(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), "utf8") : null), shorts = has(P("shorts.json")) ? J(P("shorts.json")).shorts : [];
@@ -169,6 +179,8 @@ const body = (req, max = 1e6) => new Promise((ok, no) => { const b = []; let n =
 const json = async (req) => { const t = (await body(req)).toString("utf8"); try { return t ? JSON.parse(t) : {}; } catch { throw new Refused("That request could not be read"); } };
 // The words can be changed while a render runs (it has its own copy), but not while a tool is writing them.
 const editable = (slug) => { must(slug); const j = jobs.busy(slug); if (j && REWRITES.has(j.action)) throw Object.assign(new Refused(`Wait until “${j.label}” is done: it is writing these files`), { status: 409 }); };
+// A new recording moves every shot after it, so the preview follows by itself.
+jobs.bus.on("job", (j) => { if (["voice", "take"].includes(j.action) && j.state === "done") setImmediate(() => replan(j.project)); });
 const replan = (slug) => (has(path.join(projectDir(slug), "audio", "captions.json")) ? jobs.add(slug, "plan", {}) : null); // a second of work, so the preview keeps up
 const routes = [
   ["GET", "/api/projects", () => ({ projects: films().map(summary).sort((a, b) => b.at - a.at), setup: setup() })],
@@ -185,6 +197,10 @@ const routes = [
   ["POST", "/api/projects/:p/lines/:id/right", async ({ p, id }, req) => { editable(p); const { path: at, why, back } = await json(req); if (back) takeBackLineRight(must(p), id, at); else sayLineRight(must(p), id, { path: at, why }); return { ok: true }; }],
   ["GET", "/api/projects/:p/board", ({ p }) => board(p)],
   ["PUT", "/api/projects/:p/scenes/:id", async ({ p, id }, req) => { editable(p); const changed = editScene(must(p), id, await json(req)); return { changed, job: changed ? replan(p) : null }; }],
+  ["POST", "/api/projects/:p/scenes", async ({ p }, req) => { editable(p); const id = addScene(must(p), await json(req)); return { id, job: replan(p) }; }],
+  ["DELETE", "/api/projects/:p/scenes/:id", ({ p, id }) => { editable(p); removeScene(must(p), id); return { removed: id, job: replan(p) }; }],
+  ["GET", "/api/projects/:p/scenes/:id/page", ({ p, id }) => page(p, id)],
+  ["PUT", "/api/projects/:p/scenes/:id/film", async ({ p, id }, req) => { editable(p); const changed = await cutFilm(must(p), id, await json(req)); return { changed, job: changed ? replan(p) : null }; }],
   ["POST", "/api/projects/:p/scenes/:id/right", async ({ p, id }, req) => { editable(p); const { path: at, why, back } = await json(req); if (back) takeBackRight(must(p), id, at); else sayRight(must(p), id, { path: at, why }); return { ok: true }; }],
   ["POST", "/api/projects/:p/scenes/:id/picture", async ({ p, id }, req, url) => { editable(p); ownPicture(must(p), id, await body(req, 40e6), req.headers["content-type"], { credit: url.searchParams.get("credit"), licence: url.searchParams.get("licence") }); return { changed: true, job: replan(p) }; }],
   ["GET", "/api/projects/:p/history", ({ p }) => history(must(p)).reverse().slice(0, 200)],
@@ -226,6 +242,9 @@ const server = http.createServer(async (req, res) => {
     if (req.method !== "GET" && req.method !== "HEAD") return say(405, { error: "Not allowed" });
     const media = name.match(/^\/media\/(project|out|public)\/(.+)$/);
     if (media) { const root = { out: path.join(ROOT, "out"), public: path.join(ROOT, "remotion", "public"), project: path.join(ROOT, "projects") }[media[1]]; if (media[1] === "project" && /\.json$/.test(media[2])) return say(404, { error: "Not found" }); return sendFile(req, res, root, media[2]); }
+    const take = name.match(/^\/media\/take\/([\w-]+)\/([0-9a-f]{16}\.\d+\.mp3)$/);
+    if (take) return sendFile(req, res, takesDir(path.join(must(take[1]), "audio")), take[2]);
+    if (name.startsWith("/media/")) return say(404, { error: "Not found" });
     if (name.startsWith("/assets/")) return sendFile(req, res, dist, name.slice(1), "public, max-age=31536000, immutable");
     return sendFile(req, res, dist, name === "/player.html" ? "player.html" : "index.html");
   } catch (e) {

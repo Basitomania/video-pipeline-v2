@@ -20,9 +20,9 @@ export const projectDir = (slug) => {
 export const films = () => { const d = path.join(ROOT, "projects"); return has(d) ? fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory() && /^[\w][\w-]{0,79}$/.test(e.name) && e.name !== IDEAS).map((e) => e.name) : []; };
 const rel = (slug) => `projects/${slug}`;
 const ids = (v, re, what) => { const list = (Array.isArray(v) ? v : String(v ?? "").split(",")).map((s) => String(s).trim()).filter(Boolean); if (list.some((x) => !re.test(x))) throw new Refused(`That is not a ${what}`); return list; };
-const SCENE = /^C\d+-(S\d+[a-z]?|CARD)$/, CHAPTER = /^C\d+$/, SHORT = /^S\d+$/;
-const tool = (f, ...a) => ["node", [path.join(ROOT, "tools", f), ...a]];
-const capture = async ([cmd, a]) => { const r = await run(cmd, a, { cwd: ROOT, maxBuffer: 1 << 26 }).catch((e) => { throw new Refused((e.stderr || e.message).trim().split("\n").slice(-3).join(" ")); }); return r.stdout; };
+const SCENE = /^C\d+-(S\d+[a-z]?|CARD)$/, CHAPTER = /^C\d+$/, SHORT = /^S\d+$/, LINE = /^C\d+-L\d+[a-z]?$/;
+export const tool = (f, ...a) => ["node", [path.join(ROOT, "tools", f), ...a]];
+export const capture = async ([cmd, a]) => { const r = await run(cmd, a, { cwd: ROOT, maxBuffer: 1 << 26 }).catch((e) => { throw new Refused((e.stderr || e.message).trim().split("\n").slice(-3).join(" ")); }); return r.stdout; };
 
 // ---------------------------------------------------------------- what is set up on this Mac (never the keys themselves)
 export function setup() {
@@ -39,6 +39,7 @@ export function voiceOf(slug) {
   return real(cap(slug)) ?? others.map((s) => real(cap(s))).find(Boolean) ?? { id: null, settings: null };
 }
 const voiceArgs = (slug) => { const v = voiceOf(slug), s = v.settings; return [...(v.id ? ["--voice", v.id] : []), ...(s ? ["--stability", s.stability, "--similarity", s.similarity_boost, "--style", s.style, "--speed", s.speed ?? 1].map(String) : [])]; };
+const againArgs = (p) => { if (p.again === undefined) return []; const l = ids(p.again, LINE, "line"); if (l.length !== 1) throw new Refused("One line at a time"); return ["--again", l[0]]; };
 const needVoice = () => { if (!setup().elevenlabs) throw new Refused("No ElevenLabs key yet. Add ELEVENLABS_API_KEY=... to the .env file in the pipeline folder, then try again."); };
 
 // ---------------------------------------------------------------- downloads waiting for a yes
@@ -125,10 +126,11 @@ export const ACTIONS = {
   "get-maps": { label: () => "Download map data", args: (s) => ["sh", ["-c", 'node tools/maps/terrain.mjs --project "$1" --fetch && node tools/maps/city.mjs --project "$1" --fetch', "maps", rel(s)]],
     quote: async (s) => { const m = await mapsMissing(s); if (!m.tiles && !m.cities.length) throw new Refused("No map data is missing"); return { mb: m.mb, items: [...(m.tiles ? [{ title: `${m.tiles} elevation tiles`, from: "AWS Terrain Tiles", mb: m.mb }] : []), ...m.cities.map((c) => ({ title: c, from: "OpenStreetMap" }))], detail: "Elevation for 3D maps, and streets for city shots" }; },
     approve: async (s) => approveDownloads(projectDir(s), await mapsWaiting(projectDir(s)), { by: "studio" }) },
-  voice: { label: () => "Record the narration", args: (s) => { needVoice(); return tool("voice/run.mjs", "--project", rel(s), ...voiceArgs(s)); },
-    quote: async (s) => { needVoice(); const q = JSON.parse(await capture(tool("voice/run.mjs", "--project", rel(s), "--dry-run", "--json", ...voiceArgs(s)))); if (!q.voice) throw new Refused("No narrator chosen yet. Add ELEVENLABS_VOICE_ID=... to .env");
-      return q.chars ? { usd: q.usd, pays: "ElevenLabs", detail: `${q.todo.length} of ${q.lines} lines, ${q.chars.toLocaleString("en")} characters. The other lines are already recorded. This approves the script as it reads now.`, items: q.todo.map((id) => ({ title: id })), version: scriptKey(projectDir(s)) } : null; },
+  voice: { label: (p) => (p.again ? `Record ${p.again} again` : "Record the narration"), args: (s, p) => { needVoice(); return tool("voice/run.mjs", "--project", rel(s), ...voiceArgs(s), ...againArgs(p)); },
+    quote: async (s, p) => { needVoice(); const q = JSON.parse(await capture(tool("voice/run.mjs", "--project", rel(s), "--dry-run", "--json", ...voiceArgs(s), ...againArgs(p)))); if (!q.voice) throw new Refused("No narrator chosen yet. Add ELEVENLABS_VOICE_ID=... to .env");
+      return q.chars ? { usd: q.usd, pays: "ElevenLabs", detail: p.again ? `${p.again} in the same words, for another reading. The recording it has now is kept, and you can go back to it for free.${q.todo.length > 1 ? ` Lines that changed since they were recorded are recorded too: ${q.todo.filter((id) => id !== p.again).join(", ")}.` : ""} This approves the script as it reads now.` : `${q.todo.length} of ${q.lines} lines, ${q.chars.toLocaleString("en")} characters. The other lines are already recorded. This approves the script as it reads now.`, items: q.todo.map((id) => ({ title: id })), version: scriptKey(projectDir(s)) } : null; },
     approve: (s, p, q) => approve(projectDir(s), "script", { by: "studio", expected: q.version }) },
+  take: { label: (p) => `Use the earlier recording of ${p.line}`, args: (s, p) => { const [l] = ids(p.line, LINE, "line"), n = Number(p.n); if (!l || !Number.isInteger(n) || n < 1) throw new Refused("Choose a recording"); return tool("voice/run.mjs", "--project", rel(s), ...voiceArgs(s), "--take", `${l}:${n}`); } },
   "test-voice": { label: () => "Try it with the free test voice", args: (s) => { if (has(path.join(projectDir(s), "audio", "captions.json")) && J(path.join(projectDir(s), "audio", "captions.json")).engine === "elevenlabs") throw new Refused("This film already has its real voice, and the test voice would replace it"); return tool("voice/run.mjs", "--project", rel(s), "--mock", "--voice", "mock"); } },
   plan: { label: () => "Update the preview", args: (s) => tool("assemble/plan.mjs", "--project", rel(s), "--remotion") },
   three: { label: (p) => `Render 3D${p.scenes ? `: ${p.scenes}` : ""}`, args: (s, p) => { const l = ids(p.scenes, SCENE, "scene"); return tool("render3d/render.mjs", "--project", rel(s), ...(l.length ? ["--only", l.join(",")] : []), ...(p.draft ? ["--draft"] : [])); } },

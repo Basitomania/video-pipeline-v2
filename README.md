@@ -17,8 +17,8 @@ npm run studio                  # builds it when its code changed, then opens ht
 Runs the same tools as the commands below, on the same project files, so both can be used on one film.
 
 - **Overview**: the next thing to do, every stage, chapters, checks, screen time. **Script**: each line beside its facts,
-  its recording, and what to check. **Storyboard**: every shot; change its picture, words, 3D set or starting word, and draft
-  only that shot. **Preview**: the film or a Short played live from its timeline, before any rendering. **Downloads**:
+  its recording, and what to check. **Storyboard**: every shot; change its picture, words, 3D set or starting word, mark
+  words on a page, choose the part of an archive film, add a shot or take one out, and draft only that shot. **Preview**: the film or a Short played live from its timeline, before any rendering. **Downloads**:
   pictures, film, posts and map data waiting for your yes, with licence, source and size. **Corrections**: everything that is
   not right yet (see "When something is wrong"); **Check now** there shows when each check last ran and what it costs. **Publish**: thumbnails, titles, description, Shorts.
   **Runs**: live logs, stop, run again, and everything run from a terminal too. **Ideas**: what to make next (see "0. Ideas").
@@ -29,6 +29,15 @@ Runs the same tools as the commands below, on the same project files, so both ca
   do it: `node tools/notes.mjs --project projects/<slug>` lists the open notes, and `--fixed N3 --say "what was changed"`
   asks you to look. A note also asks you to look when its shot changes, even after it was closed. Only you close one. Notes
   are in `projects/<slug>/notes.json`, their pictures in `notes/` (`tools/lib/notes.mjs`).
+- **Marking words on a page** (Storyboard, a shot shown as a document): press the first word and the last one on the page itself,
+  or type them, then press the spoken word each mark waits for. macOS reads the page the first time. What is marked is also
+  what the shot quotes, so the fact-check of what is on screen reads that shot again.
+- **A shot more or less**: a new one starts on a word of the narration with a picture the film has, words on a card, or a 3D
+  scene. One that would show for under 1.5 seconds is refused, since the film would leave it out. A shot cannot go while
+  another shot, the evidence board or a Short uses its picture; it says which. Your changes go back on after a new plan.
+- **The part of an archive film**: the whole film plays on its shot; stop where it should begin. The part there was is kept.
+- **Record again** (Script page) records a line in the same words, for another reading. It is paid for like any line. The
+  recording it had is kept in `audio/.cache/takes/`, and going back to it is free.
 - **Money and downloads** need your yes on a quote. The server checks it, not only the page: a quote is good for one
   start, for 15 minutes, and only while what it describes has not changed (`studio/actions.mjs`). Your yes is the same
   approval the commands below ask for (see "Your approval").
@@ -279,6 +288,8 @@ captured image. A chapter shows at most one post, and until you capture it the s
 ```bash
 node tools/approve.mjs script --project projects/<slug>          # once you have read script.md
 node tools/voice/run.mjs --project projects/<slug> --voice <id>  # --max-usd 5 refuses if it would cost more
+node tools/voice/run.mjs --project projects/<slug> --voice <id> --again C2-L4    # the same words once more (paid)
+node tools/voice/run.mjs --project projects/<slug> --voice <id> --take C2-L4:1   # back to its earlier recording (free)
 ```
 
 Defaults: normal speed, 0.5s between lines, 1.4s between chapters, pauses inside a line capped at 0.7s.

@@ -16,6 +16,8 @@
 //   --max-pause 0.7                   shorten pauses inside a line to at most this many seconds (0 = leave them)
 //   --stability 0.45 --similarity 0.8 --style 0.15 --speed 1.0
 //   --max-usd 5                       refuse to start if the lines still to record would cost more than this
+//   --again C2-L4,C2-L7               record these lines again in the same words (paid); the recording they had is kept
+//   --take C2-L4:1                    go back to an earlier recording of a line (free)
 //   --dry-run                         count characters and stop (no API call)
 //   --mock                            use macOS `say` instead of the API, to test the plumbing for free
 //
@@ -24,13 +26,13 @@
 // (--mock, --dry-run and --audition do not ask). Each line's audio is cached by its text and voice settings, so a re-run only pays for changed lines.
 import fs from "node:fs";
 import path from "node:path";
-import crypto from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { startRun } from "../lib/runlog.mjs";
 import { checkVoice } from "../lib/checks.mjs";
 import { requireScript } from "../lib/approvals.mjs";
 import { parseLimit } from "../lib/budget.mjs";
+import { keyOf as keyFor, setAside, useTake } from "../lib/takes.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const API = "https://api.elevenlabs.io";
@@ -114,8 +116,12 @@ const chars = (ls) => ls.reduce((n, l) => n + l.length, 0);
 const money = (n) => `~$${((n / 1000) * PRICE_PER_1K).toFixed(2)} at API rates`;
 
 // A line's recording is kept under its words, its voice and the settings.
-const keyOf = (voiceId, text) => crypto.createHash("sha256").update(JSON.stringify([args.mock ? "mock" : "el", voiceId, settings, text])).digest("hex").slice(0, 16);
-function unrecorded(dir, id) { const kept = (t) => ["mp3", "json"].every((x) => fs.existsSync(path.join(dir, ".cache", `${keyOf(id, t)}.${x}`))); return lines.map((text, i) => ({ id: meta[i].id, text })).filter((l) => !kept(l.text)); }
+const keyOf = (voiceId, text) => keyFor(args.mock ? "mock" : "el", voiceId, settings, text);
+// Lines to record again although their words have not changed.
+const again = new Set(typeof args.again === "string" ? args.again.split(",").map((s) => s.trim()).filter(Boolean) : []);
+for (const id of again) if (!meta.some((l) => l.id === id)) { console.error(`--again: there is no line ${id}`); process.exit(1); }
+if ("again" in args && !again.size) { console.error("--again needs a line, e.g. --again C2-L4"); process.exit(1); }
+function unrecorded(dir, id) { const kept = (t) => ["mp3", "json"].every((x) => fs.existsSync(path.join(dir, ".cache", `${keyOf(id, t)}.${x}`))); return lines.map((text, i) => ({ id: meta[i].id, text })).filter((l) => again.has(l.id) || !kept(l.text)); }
 if (args["dry-run"]) {
   // What is still to pay for, given what is kept: --dry-run --json --voice <id>
   if (args.json) {
@@ -136,11 +142,13 @@ const sh = (cmd, a) => execFileSync(cmd, a, { stdio: ["ignore", "pipe", "pipe"] 
 const duration = (f) => Number(sh("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", f]));
 
 // One line of narration -> { mp3, chars: [{c, start, end}] }, cached on disk.
-async function synth(cacheDir, voiceId, text, prev, next) {
+async function synth(cacheDir, voiceId, text, prev, next, fresh) {
   const key = keyOf(voiceId, text);
-  const mp3 = path.join(cacheDir, `${key}.mp3`), meta = path.join(cacheDir, `${key}.json`);
-  if (fs.existsSync(mp3) && fs.existsSync(meta)) return { mp3, chars: JSON.parse(fs.readFileSync(meta, "utf8")), cached: true };
+  const kept = path.join(cacheDir, `${key}.mp3`), meta = path.join(cacheDir, `${key}.json`);
+  if (!fresh && fs.existsSync(kept) && fs.existsSync(meta)) return { mp3: kept, chars: JSON.parse(fs.readFileSync(meta, "utf8")), cached: true };
 
+  // Under another name until it is whole: a request that fails leaves the recording there was.
+  const mp3 = path.join(cacheDir, `${key}.new.mp3`);
   let alignment;
   if (args.mock) {
     // Free plumbing test: macOS `say`, with character times spread evenly over the clip.
@@ -160,8 +168,9 @@ async function synth(cacheDir, voiceId, text, prev, next) {
     const a = r.alignment;
     alignment = a.characters.map((c, i) => ({ c, start: a.character_start_times_seconds[i], end: a.character_end_times_seconds[i] }));
   }
-  fs.writeFileSync(meta, JSON.stringify(alignment));
-  return { mp3, chars: alignment, cached: false };
+  setAside(path.dirname(cacheDir), key);
+  fs.renameSync(mp3, kept); fs.writeFileSync(meta, JSON.stringify(alignment));
+  return { mp3: kept, chars: alignment, cached: false };
 }
 
 // Character timings -> word timings (a word is a run of non-space characters).
@@ -264,7 +273,7 @@ async function render(voiceId, lineSet, outDir, { label } = {}) {
   await Promise.all(Array.from({ length: Number(args.jobs ?? 2) }, async () => {
     while (nextLine < lineSet.length) {
       const i = nextLine++;
-      synthAll[i] = await synth(cacheDir, voiceId, lineSet[i], lineSet[i - 1], lineSet[i + 1]);
+      synthAll[i] = await synth(cacheDir, voiceId, lineSet[i], lineSet[i - 1], lineSet[i + 1], again.has(meta[i]?.id));
       process.stdout.write(`  ${label ?? "voice"} ${synthAll.filter(Boolean).length}/${lineSet.length}\r`);
     }
   }));
@@ -338,6 +347,13 @@ const outDir = args.out ? path.resolve(args.out) : path.join(project ?? path.dir
 fs.mkdirSync(outDir, { recursive: true });
 console.log(`${lines.length} lines, ${chars(lines)} characters, voice ${voiceId}, model ${settings.model_id}${args.mock ? " (mock)" : ""}`);
 const log = project ? startRun(project, "voice", { tool: args.mock ? "voice-mock" : "voice" }) : null;
+if (args.take) {
+  const [, id, n] = String(args.take).match(/^([\w-]+):(\d+)$/) ?? [], i = meta.findIndex((l) => l.id === id);
+  if (i < 0) { console.error("--take needs a line and the number of an earlier recording, e.g. --take C2-L4:1"); process.exit(1); }
+  // The whole narration is put together again, and that must not pay for anything.
+  const todo = unrecorded(outDir, voiceId); if (todo.length) { console.error(`Record ${todo.map((l) => l.id).join(", ")} first: ${todo.length > 1 ? "they have" : "it has"} changed since.`); process.exit(1); }
+  useTake(outDir, keyOf(voiceId, lines[i]), +n); console.log(`${id}: back to recording ${n}`);
+}
 if (!args.mock) {
   const todo = unrecorded(outDir, voiceId), n = chars(todo.map((l) => l.text)), usd = (n / 1000) * PRICE_PER_1K;
   if (todo.length && project) requireScript(project);

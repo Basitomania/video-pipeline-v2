@@ -66,7 +66,7 @@ async function step(name, fn) {
 function cleanUp() {
   for (const c of running) stop(c);
   if (flag("keep")) return;
-  for (const d of [...made, tmp, `${tmp}-2`, `${tmp}-3`]) if (path.basename(d).startsWith("selftest-")) fs.rmSync(d, { recursive: true, force: true });
+  for (const d of [...made, tmp, `${tmp}-2`, `${tmp}-3`, `${tmp}-shots`]) if (path.basename(d).startsWith("selftest-")) fs.rmSync(d, { recursive: true, force: true });
 }
 for (const s of ["SIGINT", "SIGTERM"]) process.on(s, () => { cleanUp(); process.exit(130); });
 
@@ -323,6 +323,16 @@ async function voice() {
   is("an edited line is the only one paid for again", requests("elevenlabs").slice(lines.length).map((r) => r.chars), ["One word did it.".length]);
   W(P("lines.json"), lines); await tool("voice/run.mjs", ...args);
   is("a line recorded before is free", requests("elevenlabs").length, lines.length + 1);
+  // The same words once more, for another reading, and back to the one before it.
+  const paid = () => requests("elevenlabs").length, n0 = paid(), kept = () => fs.readdirSync(P("audio", ".cache", "takes")).filter((f) => f.endsWith(".mp3")).length, { lineKey, takesOf } = await import(path.join(root, "tools/lib/takes.mjs")), key = lineKey(J(P("audio", "captions.json")), lines[2].text), use = P("audio", ".cache", `${key}.mp3`);
+  is("what a line costs again is said first", JSON.parse(await tool("voice/run.mjs", ...args, "--again", lines[2].id, "--dry-run", "--json")).todo, [lines[2].id]);
+  is("recording again waits for your yes to the script too", [await refused(() => tool("voice/run.mjs", ...args, "--again", lines[2].id), /script changed since you approved it/), paid() - n0], [true, 0]); await approve("script");
+  const firstTake = fs.readFileSync(use); await tool("voice/run.mjs", ...args, "--again", lines[2].id);
+  is("only that line is paid for again, and what it had is kept", [paid() - n0, kept(), takesOf(P("audio"), key).map((t) => t.n)], [1, 1, [1]]);
+  is("a take that is not there, or a line that is not, is refused", [await refused(() => tool("voice/run.mjs", ...args, "--take", `${lines[2].id}:9`), /not there any more/), await refused(() => tool("voice/run.mjs", ...args, "--again", "C9-L9"), /no line C9-L9/)], [true, true]);
+  W(P("lines.json"), changed.map((l) => (l.id === "C2-L6" ? { ...l, text: "Never recorded." } : l))); is("going back to a take never pays for a changed line", [await refused(() => tool("voice/run.mjs", ...args, "--take", `${lines[2].id}:1`), /Record C2-L6 first/), paid() - n0], [true, 1]); W(P("lines.json"), lines);
+  fs.writeFileSync(use, Buffer.concat([firstTake, Buffer.from("second")])); await tool("voice/run.mjs", ...args, "--take", `${lines[2].id}:1`);
+  is("an earlier take comes back for free, and the other is kept", [fs.readFileSync(use).equals(firstTake), paid() - n0, takesOf(P("audio"), key).map((t) => t.n)], [true, 1, [2]]);
   return `${cap.duration.toFixed(0)} s of narration`;
 }
 
@@ -377,6 +387,41 @@ function thumb(film, c, jpg) {
   return execFileSync("ffmpeg", ["-v", "error", "-i", jpg, "-vf", `scale=${GW}:${GH}:flags=area,format=gray`, "-f", "rawvideo", "pipe:1"]);
 }
 // What you noted while watching: where it is kept, when it asks you to look again, and that only you close it.
+// The Studio's tools for one shot, on a copy of the film: marks on a page, a shot more or less, another part of a film.
+async function shots() {
+  const dir = `${tmp}-shots`; fs.cpSync(project, dir, { recursive: true, filter: (f) => !/\/(runs|cache)$/.test(f) });
+  const D = (...a) => path.join(dir, ...a), e = await import(path.join(root, "tools/lib/edit.mjs")), no = (fn, why) => { try { fn(); return "it was allowed"; } catch (x) { return (x instanceof e.EditError && why.test(x.message)) || x.message; } }, scenes = () => J(D("scenes.json")).scenes, one = (id) => scenes().find((s) => s.id === id), asset = (id) => J(D("assets", "assets.json"))[id], last = () => e.history(dir).at(-1).n, start = fs.readFileSync(D("scenes.json"), "utf8"), startAssets = JSON.stringify(J(D("assets", "assets.json")));
+  const doc = scenes().find((s) => s.visual === "document" && asset(s.id)?.images?.length), said = J(D("lines.json")).find((l) => l.id === doc.line_id).text.split(" ").slice(0, 3).join(" "), page = D("assets", `${asset(doc.id).images[0]}.ocr.json`);
+  W(page, { width: 1000, height: 1400, lines: [{ words: [{ text: "ten", box: [100, 100, 180, 130] }, { text: "miles", box: [190, 100, 300, 130] }] }, { words: [{ text: "wide", box: [100, 140, 200, 170] }] }] });
+  const mark = (boxes, say) => e.editScene(dir, doc.id, { marks: [{ boxes, say }] });
+  is("words are marked on a page, over two lines of print", [mark([[95, 98, 305, 132], [98, 138, 202, 172]], said), asset(doc.id).highlights, one(doc.id).quote], [true, [{ box: [95, 98, 305, 132], say: said }, [98, 138, 202, 172]], "ten miles wide"]);
+  is("the marks read back as they were set", e.marksOf(asset(doc.id).highlights), [{ boxes: [[95, 98, 305, 132], [98, 138, 202, 172]], say: said }]);
+  is("the same marks again change nothing", mark([[95, 98, 305, 132], [98, 138, 202, 172]], said), false);
+  is("a mark off the page, or for words that are not said, is refused", [no(() => mark([[0, 0, 5000, 10]], said), /not on the page/), no(() => mark([[1, 1, 50, 50]], "zebra crossing"), /not said/)], [true, true]);
+  e.undo(dir, last()); is("undone, the old marks are back", [one(doc.id).quote, JSON.stringify(J(D("assets", "assets.json"))) === startAssets], [J(P("scenes.json")).scenes.find((s) => s.id === doc.id).quote, true]);
+  // ---- a shot more
+  const L = J(D("lines.json")).map((l) => ({ ...l, mine: scenes().filter((s) => s.line_id === l.id).length })).filter((l) => l.mine === 1).sort((a, b) => b.text.length - a.text.length)[0], words = L.text.split(" "), from = words.slice(Math.floor(words.length / 2)).slice(0, 3).join(" "), card = (x) => e.addScene(dir, { line_id: L.id, starts_at: from, visual: "title_card", on_screen_text: ["Halfway"], ...x });
+  const id = card(), order = scenes().map((s) => s.id), host = scenes().find((s) => s.line_id === L.id && s.id !== id).id;
+  is("a shot is added where its words are said", [order.indexOf(id) - order.indexOf(host), one(id).fact_ids, /^C\d+-S\d+[a-z]?$/.test(id)], [1, L.fact_ids ?? [], true]);
+  is("two shots cannot start on the same word", no(card, /already starts there/)); is("nor one on words nobody says", no(() => card({ starts_at: "zebra crossing" }), /is not in/));
+  is("a card needs words and a picture has to be there", [no(() => card({ starts_at: words.at(-1), on_screen_text: [" "] }), /Write what the card says/), no(() => card({ starts_at: words.at(-1), visual: "archive_photo", picture: "C9-S9" }), /Choose a picture/)], [true, true]);
+  is("one that would only flash by is refused, with the reason", no(() => card({ starts_at: words[1] }), /too short to see/));
+  e.undo(dir, last()); is("undone, it is gone", scenes().map((s) => s.id), J(P("scenes.json")).scenes.map((s) => s.id));
+  e.undo(dir, last()); is("and the undo can be undone", !!one(id)); e.undo(dir, last());
+  const pic = card({ visual: "archive_photo", picture: doc.id, on_screen_text: [] }); is("a new shot can show a picture the film has, without its marks", [asset(pic).images, asset(pic).highlights], [asset(doc.id).images, undefined]); is("a number is never used twice", pic !== id); e.undo(dir, last());
+  // ---- a shot less
+  const users = scenes().flatMap((s) => (s.backdrop ? [s.backdrop] : [])), free = scenes().slice(1).find((s) => ["archive_photo", "data_card", "map", "timeline"].includes(s.visual) && !users.includes(s.id) && no(() => { throw new e.EditError("x"); }, /x/) && !JSON.stringify(scenes().filter((x) => x.id !== s.id)).includes(`"${s.id}"`));
+  e.removeScene(dir, free.id); is("a shot is taken out", !one(free.id)); e.undo(dir, last()); is("and put back in its place", [scenes().map((s) => s.id), one(free.id)], [J(P("scenes.json")).scenes.map((s) => s.id), free]);
+  is("one that is behind a card cannot go, and it says where", no(() => e.removeScene(dir, users[0]), /background/)); is("nor the one the film opens on", no(() => e.removeScene(dir, scenes()[0].id), /open on a picture/));
+  // ---- another part of a film (the test film has only the part it shows: here it is the whole film as well)
+  fs.copyFileSync(D("assets", "footage", "C2-S6.mp4"), D("assets", "footage", "C2-S6.src.mp4"));
+  const film = Object.keys(J(D("assets", "assets.json"))).find((x) => e.filmOf(dir, x, asset(x))), was = asset(film).video, cuts = () => (fs.existsSync(D("assets", "footage.json")) ? J(D("assets", "footage.json"))[film] : undefined), began = e.filmStart(asset(film), cuts()); let late = ""; try { await e.cutFilm(dir, film, { start: 1e6 }); } catch (x) { late = x.message; }
+  is("another part of the film is shown", [await e.cutFilm(dir, film, { start: 0.5 }), e.filmStart(asset(film)), fs.existsSync(D("assets", asset(film).video)), await e.cutFilm(dir, film, { start: 0.5 })], [true, 0.5, true, false]); is("a moment past its end is refused", /end of the film/.test(late));
+  e.undo(dir, last()); is("undone, it is the part it was, that is still there, and starts where it did", [asset(film).video, fs.existsSync(D("assets", was)), e.filmStart(asset(film), cuts())], [was, true, began]);
+  is("after all that the film is as it was", [fs.readFileSync(D("scenes.json"), "utf8") === start || JSON.stringify(J(D("scenes.json"))) === JSON.stringify(JSON.parse(start)), JSON.stringify(J(D("assets", "assets.json"))) === startAssets], [true, true]);
+  return `${e.history(dir).length} edits, each undone`;
+}
+
 async function notes() {
   const lib = await import(path.join(root, "tools/lib/notes.mjs")), tf = path.join(made[0], "timeline.json"), was = fs.readFileSync(tf, "utf8"), tl = JSON.parse(was), no = (fn) => { try { fn(); return false; } catch (e) { return e instanceof lib.NoteError; } };
   const c = tl.clips.find((c) => c.id === "C2-S3"), one = () => { const { now, why, frame, shot } = lib.readNotes(project)[0]; return [shot, now, why, frame - c.from]; }, put = (fn) => { const t = JSON.parse(was); fn(t.clips.find((x) => x.id === "C2-S3"), t); W(tf, t); }, answer = (what, text) => lib.answerNote(project, "N1", { do: what, text });
@@ -526,6 +571,7 @@ try {
     const both = await Promise.all([step("Archive pictures", assets), step("Voice", voice), step("Limit, going on, own changes", limits), step("Story", story)]);
     if (both.every(Boolean) && await step("Plan", plan)) {
       await step("Notes and corrections", notes);
+      await step("Changes to a shot", shots);
       await apart; // the render gets the machine to itself
       if (!quick) { const drawn = await step("Render every kind of shot", render); if (drawn) { await step("Fix one shot", correction); await step("Upload package", pack); } }
       await step("Status page", status);

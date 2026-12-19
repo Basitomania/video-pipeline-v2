@@ -79,6 +79,8 @@ export function locate(ocr, phrase) {
 
 // CLI for checking a page by hand: node tools/assets/locate.mjs <image> "<phrase>"
 if (import.meta.url === `file://${process.argv[1]}`) {
+  // --read <image>: only reads the page, so that its words are there for the Studio (<image>.ocr.json).
+  if (process.argv[2] === "--read") { ocrPage(path.resolve(process.argv[3])); process.exit(0); }
   const [image, phrase] = process.argv.slice(2);
   console.log(JSON.stringify(locate(ocrPage(path.resolve(image)), phrase)));
 }

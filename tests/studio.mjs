@@ -5,9 +5,14 @@
 //
 // It edits the project it is given (and undoes it), so give it a copy, whose name starts with "_". Nothing is paid for.
 import http from "node:http";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
 
 const opt = (k, d) => { const i = process.argv.indexOf(k); return i >= 0 ? process.argv[i + 1] : d; }, port = Number(opt("--port", 4600)), P = opt("--project");
 if (!P?.startsWith("_")) { console.error("Give it a copy of a project, named with a leading underscore: --project _test-copy"); process.exit(1); }
+const root = path.resolve(import.meta.dirname, "..");
+// A copy of a film whose cut was approved has that yes too: here it has to be asked for.
+execFileSync("node", ["tools/approve.mjs", "cut", "--project", `projects/${P}`, "--withdraw"], { cwd: root, stdio: "ignore" });
 const ask = (method, path, { body, headers = {}, ours = true } = {}) => new Promise((ok, no) => {
   const data = body === undefined ? null : Buffer.isBuffer(body) ? body : JSON.stringify(body);
   const r = http.request({ host: "127.0.0.1", port, method, path, headers: { host: `localhost:${port}`, ...(ours && method !== "GET" ? { "x-studio": "1", "content-type": "application/json" } : {}), ...(data ? { "content-length": Buffer.byteLength(data) } : {}), ...headers } }, (res) => { const b = []; res.on("data", (d) => b.push(d)); res.on("end", () => { const t = Buffer.concat(b).toString(); let j = null; try { j = JSON.parse(t); } catch { /* a file */ } ok({ code: res.statusCode, json: j, text: t }); }); });
@@ -53,6 +58,26 @@ for (const [what, id, x] of [["a kind it has nothing for", shot.id, { visual: "o
 is("a text file is not taken as a picture", (await ask("POST", `/api/projects/${P}/scenes/${shot.id}/picture?credit=a&licence=b`, { headers: { "content-type": "image/jpeg" }, body: Buffer.from("not a picture") })).code === 400);
 is("the shot is put back", (await post(`/projects/${P}/undo/${(await history())[0].n}`, {})).code === 200);
 const after = (await get(`/projects/${P}/board`)).json.scenes.find((s) => s.id === shot.id); is("exactly as it was", JSON.stringify(after) === JSON.stringify(shot), [after, shot]);
+// ---------------------------------------------------------------- marks on a page, a shot more or less, the part of a film, another take
+const del = (p) => ask("DELETE", `/api${p}`), boardNow = async () => (await get(`/projects/${P}/board`)).json, undoLast = async () => (await post(`/projects/${P}/undo/${(await history())[0].n}`, {})).code === 200, shotsThen = (await boardNow()).scenes;
+const sheet = shotsThen.find((s) => s.visual === "document" && s.marks.length && s.asset?.images?.length);
+if (sheet) {
+  const read = (await get(`/projects/${P}/scenes/${sheet.id}/page`)).json; is("a page comes with its words and its marks", read?.lines?.flat().length > 20 && read.marks.length === sheet.marks.length && read.width > 0, [read?.lines?.length, read?.marks]);
+  const line = read.lines.find((l) => l.length > 2), box = [line[0].box[0], Math.min(line[0].box[1], line[1].box[1]), line[1].box[2], Math.max(line[0].box[3], line[1].box[3])], spoken = b.lines[sheet.line_id].split(" ").slice(0, 2).join(" ");
+  is("words are marked on it", (await scene(sheet.id, { marks: [{ boxes: [box], say: spoken }] })).json?.changed === true); const marked = (await boardNow()).scenes.find((s) => s.id === sheet.id); is("and the shot has that mark", marked.marks.length === 1 && marked.marks[0].say === spoken, marked.marks);
+  is("a mark outside the page is refused", (await scene(sheet.id, { marks: [{ boxes: [[0, 0, 1e6, 10]], say: spoken }] })).code === 400); is("the marks are put back", await undoLast() && JSON.stringify((await boardNow()).scenes.find((s) => s.id === sheet.id)) === JSON.stringify(sheet));
+} else console.log("note  this copy has no page with marks");
+const roomy = Object.entries(b.lines).map(([id, t]) => [id, t.split(/\s+/), shotsThen.filter((s) => s.line_id === id).length]).filter((x) => x[2] === 1).sort((x, y) => y[1].length - x[1].length)[0];
+if (roomy) {
+  const [line_id, said] = roomy, fresh = { line_id, starts_at: said.slice(Math.floor(said.length / 2)).slice(0, 4).join(" "), visual: "title_card", on_screen_text: ["Only for this test"] }, added = await post(`/projects/${P}/scenes`, fresh); is("a shot is added", !!added.json?.id, added);
+  is("and is in the film", (await boardNow()).scenes.some((s) => s.id === added.json.id)); is("a second one on the same word is refused", (await post(`/projects/${P}/scenes`, fresh)).code === 400);
+  is("it is taken out again", (await del(`/projects/${P}/scenes/${added.json.id}`)).code === 200 && !(await boardNow()).scenes.some((s) => s.id === added.json.id)); is("both can be undone", await undoLast() && (await boardNow()).scenes.some((s) => s.id === added.json.id) && await post(`/projects/${P}/undo/${(await history()).find((e) => e.id === added.json.id && !e.before.scene && !e.undoes).n}`, {}).then((r) => r.code === 200));
+}
+is("the film cannot lose the shot it opens on", (await del(`/projects/${P}/scenes/${shotsThen[0].id}`)).code === 400); is("a shot that is not there cannot be taken out", (await del(`/projects/${P}/scenes/C9-S9`)).code === 400);
+const reel = shotsThen.find((s) => s.film); if (reel) { is("another part of a film is cut", (await put(`/projects/${P}/scenes/${reel.id}/film`, { start: 5 })).json?.changed === true && (await boardNow()).scenes.find((s) => s.id === reel.id).film.start === 5); is("a moment that is none is refused", (await put(`/projects/${P}/scenes/${reel.id}/film`, { start: "x" })).code === 400); is("and the part there was comes back", await undoLast() && (await boardNow()).scenes.find((s) => s.id === reel.id).film.start === reel.film.start); } else console.log("note  this copy has no archive film");
+is("the shots are as they were", JSON.stringify((await boardNow()).scenes) === JSON.stringify(shotsThen)); is("every change can be listed", (await history()).every((e) => e.before && e.after));
+is("recording a line again is not free", [400, 409].includes((await job("voice", { again: line.id })).code)); is("one line at a time, and only a line", (await job("voice", { again: "C1-L1,C1-L2" })).code === 400 && (await job("voice", { again: "; rm" })).code === 400); is("a recording has to be chosen", (await job("take", { line: line.id, n: 0 })).code === 400);
+is("a recording is only served from its own folder", (await ask("GET", `/media/take/${P}/..%2f..%2fcaptions.json`)).code !== 200 && (await ask("GET", `/media/take/${P}/0123456789abcdef.1.mp3`)).code === 404);
 // ---------------------------------------------------------------- "This is right"
 // An edit rebuilds the preview, and for that second the page shows its last whole state: ask when it is done.
 for (const t0 = Date.now(); (await get("/jobs")).json.some((j) => j.project === P && ["queued", "running"].includes(j.state)) && Date.now() - t0 < 60000;) await new Promise((r) => setTimeout(r, 100));

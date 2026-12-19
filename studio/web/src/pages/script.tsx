@@ -17,16 +17,16 @@ import { Answered, ScreenNote } from "@/parts/right";
 import { RunButton } from "@/parts/run";
 import { Sources } from "@/pages/ideas";
 
-// The narration of one line, out of the whole recording.
-function Listen({ src, at }: { src: string; at: [number, number] }) {
+// The narration of one line, out of the whole recording; or a recording of its own.
+function Listen({ src, at, quiet }: { src: string; at?: [number, number]; quiet?: boolean }) {
   const ref = useRef<HTMLAudioElement | null>(null), [on, setOn] = useState(false);
   useEffect(() => () => { ref.current?.pause(); }, []);
   const toggle = () => {
     const a = (ref.current ??= new Audio()); if (on) { a.pause(); return; }
-    if (!a.src) { a.src = src; a.ontimeupdate = () => { if (a.currentTime >= at[1] + 0.1) a.pause(); }; a.onpause = () => setOn(false); a.onplay = () => setOn(true); a.onerror = () => toast.error("The recording could not be played"); }
-    a.currentTime = at[0]; void a.play().catch(() => {});
+    if (!a.src) { a.src = src; a.ontimeupdate = () => { if (at && a.currentTime >= at[1] + 0.1) a.pause(); }; a.onpause = () => setOn(false); a.onplay = () => setOn(true); a.onerror = () => toast.error("The recording could not be played"); }
+    a.currentTime = at?.[0] ?? 0; void a.play().catch(() => {});
   };
-  return <Button variant="outline" size="sm" onClick={toggle}>{on ? <Pause /> : <Play />}{on ? "Stop" : "Listen"}</Button>;
+  return <Button variant={quiet ? "ghost" : "outline"} size={quiet ? "xs" : "sm"} onClick={toggle}>{on ? <Pause /> : <Play />}{on ? "Stop" : "Listen"}</Button>;
 }
 
 const FactCard = ({ f, d, remove }: { f: Fact; d: NonNullable<ScriptData>; remove?: () => void }) => (
@@ -52,8 +52,9 @@ function Editor({ p, d, line, close, dirty }: { p: Project; d: NonNullable<Scrip
       <div className="sticky top-0 z-10 flex items-center justify-between border-b bg-card px-5 py-3"><h2>{line.id}</h2><Button variant="ghost" size="icon-sm" aria-label="Close" onClick={close}><X /></Button></div>
       <div className="space-y-6 p-5">
         <div><label htmlFor="line" className="sr-only">Words of {line.id}</label><Textarea id="line" value={text} onChange={(e) => setText(e.target.value)} rows={6} className="resize-y bg-background text-[15px] leading-relaxed md:text-[15px]" />
-          <div className="mt-2.5 flex flex-wrap items-center gap-2"><Button size="sm" disabled={!changed || saving || !text.trim()} onClick={() => void save()}>Save</Button>{changed && <Button size="sm" variant="ghost" onClick={() => { setText(line.text); setFacts(line.fact_ids ?? []); }}>Discard</Button>}{line.at && d.audio && <Listen key={`${line.id}${line.at[0]}`} src={d.audio} at={line.at} />}<span className="ml-auto text-[13px] text-muted-foreground">{many(text.trim().split(/\s+/).filter(Boolean).length, "word")}{line.at && `, ${(line.at[1] - line.at[0]).toFixed(1)} s`}</span></div>
-          {changed && d.voice === "real" && text.trim() !== line.text && <p className="mt-2 text-[13px] text-muted-foreground">Saving is free. The line then needs recording again, about ${Math.max(0.01, text.length * 0.0001).toFixed(2)}.</p>}</div>
+          <div className="mt-2.5 flex flex-wrap items-center gap-2"><Button size="sm" disabled={!changed || saving || !text.trim()} onClick={() => void save()}>Save</Button>{changed && <Button size="sm" variant="ghost" onClick={() => { setText(line.text); setFacts(line.fact_ids ?? []); }}>Discard</Button>}{line.at && d.audio && <Listen key={`${line.at[0]}${d.audio}`} src={d.audio} at={line.at} />}{d.voice === "real" && line.recorded && !changed && <RunButton project={p.slug} action="voice" params={{ again: line.id }} variant="outline" size="sm">Record again</RunButton>}<span className="ml-auto text-[13px] text-muted-foreground">{many(text.trim().split(/\s+/).filter(Boolean).length, "word")}{line.at && `, ${(line.at[1] - line.at[0]).toFixed(1)} s`}</span></div>
+          {changed && d.voice === "real" && text.trim() !== line.text && <p className="mt-2 text-[13px] text-muted-foreground">Saving is free. The line then needs recording again, about ${Math.max(0.01, text.length * 0.0001).toFixed(2)}.</p>}
+          {!!line.takes?.length && !changed && <div className="mt-4"><h3 className="text-[13px] font-medium">Earlier recordings of these words</h3><ul className="mt-1 divide-y text-[13px]">{line.takes.map((t) => <li key={t.n} className="flex items-center gap-2 py-1.5"><span className="flex-1 text-muted-foreground">Replaced {ago(t.at)}</span><Listen src={t.url} quiet /><RunButton project={p.slug} action="take" params={{ line: line.id, n: t.n }} variant="ghost" size="xs">Use this one</RunButton></li>)}</ul></div>}</div>
         <NotesHere slug={p.slug} list={notesOf(p, (n) => n.line === line.id)} />
         {line.notes.length > 0 && <section><h3 className="mb-2 font-medium">Check this</h3><div className="space-y-3"><Notes list={line.notes.filter((n) => !n.path)} />{line.notes.filter((n) => n.path).map((n) => <ScreenNote key={n.path} slug={p.slug} scene={line.id} path={n.path!} level={n.level} says={n.text} line />)}</div>{line.notes.filter((n) => n.instead || n.sources?.length).map((n, i) => <div key={i} className="mt-3 text-[13px]">{n.instead && <><p className="text-muted-foreground">It could say:</p><p className="mt-0.5 text-sm">{n.instead}</p><Button variant="outline" size="xs" className="mt-1.5" onClick={() => setText(n.instead!)}>Use these words</Button></>}{n.sources && <Sources list={n.sources} />}</div>)}</section>}
         {line.right.length > 0 && <Part title="You said this is right"><Answered slug={p.slug} scene={line.id} list={line.right} line /></Part>}
@@ -64,7 +65,14 @@ function Editor({ p, d, line, close, dirty }: { p: Project; d: NonNullable<Scrip
   );
 }
 
-const Was = ({ e }: { e: Edit }) => e.kind === "line" ? <><p className="text-muted-foreground line-through decoration-muted-foreground/50">{e.before.text !== e.after.text ? e.before.text : `Facts: ${e.before.fact_ids.join(", ") || "none"}`}</p><p>{e.before.text !== e.after.text ? e.after.text : `Facts: ${e.after.fact_ids.join(", ") || "none"}`}</p></> : <p className="text-muted-foreground">{Object.keys(e.after.scene).filter((k) => JSON.stringify(e.after.scene[k]) !== JSON.stringify(e.before.scene[k])).map((k) => ({ on_screen_text: "words on screen", starts_at: "where it starts", scene3d: "3D scene", visual: "kind of picture", backdrop: "background" })[k] ?? k).concat(e.after.asset ? ["picture"] : []).join(", ") || "picture"} changed</p>;
+// What an edit did to a shot. One that was added has nothing before it, one that was taken out nothing after it.
+const shotEdit = (e: Edit) => {
+  const was = e.before.scene, is = e.after.scene; if (!was || !is) return is ? "Added to the film" : "Taken out of the film";
+  const what: string[] = Object.keys({ ...was, ...is }).filter((k) => JSON.stringify(is[k]) !== JSON.stringify(was[k]) && !(k === "quote" && e.after.asset)).map((k) => ({ on_screen_text: "words on screen", starts_at: "where it starts", scene3d: "3D scene", visual: "kind of picture", backdrop: "background" })[k] ?? k), a = e.before.asset, z = e.after.asset;
+  if (z || a) what.push(JSON.stringify(a?.images) !== JSON.stringify(z?.images) ? "picture" : a?.video !== z?.video ? "part of the film" : "marked words");
+  return `${what.join(", ") || "picture"} changed`;
+};
+const Was = ({ e }: { e: Edit }) => e.kind === "line" ? <><p className="text-muted-foreground line-through decoration-muted-foreground/50">{e.before.text !== e.after.text ? e.before.text : `Facts: ${e.before.fact_ids.join(", ") || "none"}`}</p><p>{e.before.text !== e.after.text ? e.after.text : `Facts: ${e.after.fact_ids.join(", ") || "none"}`}</p></> : <p className="text-muted-foreground first-letter:uppercase">{shotEdit(e)}</p>;
 export function HistorySheet({ slug }: { slug: string }) {
   const [open, setOpen] = useState(false), q = useEdits(slug, open);
   return <><Button variant="ghost" onClick={() => setOpen(true)}><Clock />Changes</Button><Sheet open={open} onOpenChange={setOpen}><SheetContent className="w-[30rem] gap-0 sm:max-w-[30rem]"><SheetHeader className="border-b"><SheetTitle>Changes</SheetTitle><SheetDescription>Every edit to a line or a shot. Undoing one is an edit too.</SheetDescription></SheetHeader>

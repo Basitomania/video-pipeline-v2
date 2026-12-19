@@ -3,6 +3,8 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { numbersIn, quotesIn } from "./shorts.mjs";
 import { SETS } from "../render3d/clips.mjs";
 import { checkScreen, isRight, loadRight, loadScreen, markOf, saveRight } from "./onscreen.mjs";
@@ -108,7 +110,7 @@ export function editScene(project, id, patch) {
   const sf = path.join(project, "scenes.json"), af = path.join(project, "assets", "assets.json"), doc = J(sf), i = doc.scenes.findIndex((s) => s.id === id);
   if (i < 0) throw new EditError(`There is no scene ${id}`);
   const was = doc.scenes[i], assets = fs.existsSync(af) ? J(af) : {}, ids = new Set(doc.scenes.map((s) => s.id)), s = { ...was };
-  const unknown = Object.keys(patch).filter((k) => !["on_screen_text", "starts_at", "backdrop", "scene3d", "visual", "picture"].includes(k));
+  const unknown = Object.keys(patch).filter((k) => !["on_screen_text", "starts_at", "backdrop", "scene3d", "visual", "picture", "marks"].includes(k));
   if (unknown.length) throw new EditError(`Cannot change ${unknown.join(", ")}`);
   if (patch.on_screen_text) s.on_screen_text = patch.on_screen_text.slice(0, 5).map((t) => text(t, 140, "on-screen text")).filter(Boolean);
   if (patch.starts_at != null) {
@@ -130,12 +132,131 @@ export function editScene(project, id, patch) {
     if (patch.visual === "scene3d" && !s.scene3d) s.scene3d = { set: "study", people: true, view: "wide" };
     s.visual = patch.visual;
   }
+  if (patch.marks) {
+    const a = nextAsset ?? assets[id]; if (s.visual !== "document") throw new EditError("Only a page can have words marked on it");
+    const { highlights, quote } = cleanMarks(project, a, patch.marks, J(path.join(project, "lines.json")).find((l) => l.id === s.line_id)?.text);
+    const { highlights: was, ...rest } = a; nextAsset = { ...rest, ...(highlights.length ? { highlights } : {}) };
+    // What is marked is what the shot quotes: the fact-check reads it, and reads it again when it changes.
+    if (JSON.stringify(was ?? []) === JSON.stringify(highlights)) nextAsset = patch.picture ? nextAsset : undefined; else s.quote = quote;
+  }
   const beforeAsset = assets[id] ?? null;
   if (JSON.stringify(s) === JSON.stringify(was) && !nextAsset) return false;
   ensurePlan(project); doc.scenes[i] = s; save(sf, doc);
   if (nextAsset) { assets[id] = nextAsset; save(af, assets); }
   note(project, { kind: "scene", id, before: { scene: was, ...(nextAsset ? { asset: beforeAsset } : {}) }, after: { scene: s, ...(nextAsset ? { asset: nextAsset } : {}) } });
   return true;
+}
+
+// ---------------------------------------------------------------- the words marked on a page
+// assets.json keeps them as a list of boxes: { box, say } opens a mark, drawn when `say` is spoken, and the plain boxes
+// after it are its further lines of print. Here a mark is { boxes, say }; one that has no `say` comes up by itself.
+export function marksOf(highlights) {
+  const out = [];
+  for (const h of highlights ?? []) if (!Array.isArray(h)) out.push({ boxes: [h.box.slice(0, 4)], say: h.say ?? "" }); else if (out.at(-1)?.say) out.at(-1).boxes.push(h.slice(0, 4)); else out.push({ boxes: [h.slice(0, 4)], say: "" });
+  return out;
+}
+export const pageFile = (project, asset) => { const f = asset?.images?.[0] && path.join(project, "assets", asset.images[0]); if (!f || !fs.existsSync(f)) throw new EditError("There is no page here to mark"); return f; };
+function cleanMarks(project, asset, marks, line) {
+  const read = `${pageFile(project, asset)}.ocr.json`; if (!fs.existsSync(read)) throw new EditError("The page has not been read yet. Open it again");
+  if (!Array.isArray(marks) || marks.length > 8) throw new EditError("Up to 8 marks on a page");
+  const page = J(read), words = page.lines.flatMap((l) => l.words), quotes = [], highlights = [];
+  for (const [i, m] of marks.entries()) {
+    if (!Array.isArray(m?.boxes) || !m.boxes.length || m.boxes.length > 12 || m.boxes.some((b) => !Array.isArray(b) || b.length !== 4 || b.some((v) => !Number.isFinite(v)) || b[0] < 0 || b[1] < 0 || b[2] > page.width || b[3] > page.height || b[2] <= b[0] || b[3] <= b[1])) throw new EditError(`Mark ${i + 1} is not on the page`);
+    const say = text(m.say ?? "", 200, "The words it waits for"), boxes = m.boxes.map((b) => b.map(Math.round));
+    if (say && !bare(line).includes(bare(say))) throw new EditError(`“${say}” is not said in this line`);
+    if (!say && highlights.length) throw new EditError(`Choose the spoken words that mark ${i + 1} waits for`);
+    highlights.push(...(say ? [{ box: boxes[0], say }, ...boxes.slice(1)] : boxes));
+    quotes.push(boxes.flatMap((b) => words.filter((w) => { const x = (w.box[0] + w.box[2]) / 2, y = (w.box[1] + w.box[3]) / 2; return x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]; })).map((w) => w.text).join(" "));
+  }
+  return { highlights, quote: quotes.filter(Boolean).join(" … ").slice(0, 400) };
+}
+
+// ---------------------------------------------------------------- a shot more, a shot less
+const SHORTEST = 1.5; // seconds: the film leaves out a shot that would only flash by (tools/assemble/plan.mjs)
+const place = (lines) => { const at = Object.fromEntries(lines.map((l, i) => [l.id, i])), said = Object.fromEntries(lines.map((l) => [l.id, bare(l.text)])); return (s) => (at[s.line_id] ?? 1e6) * 1e5 + Math.max(0, (said[s.line_id] ?? "").indexOf(bare(s.starts_at))); };
+function insert(scenes, lines, s) { const at = place(lines), k = scenes.findIndex((x) => at(x) > at(s)); scenes.splice(k < 0 ? scenes.length : k, 0, s); }
+// When each shot starts in the recording, in seconds; null where that is not known (not recorded, or reworded since).
+function startsIn(project, lines) {
+  const f = path.join(project, "audio", "captions.json"); if (!fs.existsSync(f)) return () => null;
+  const cap = J(f), span = Object.fromEntries(cap.lines.map((l) => [l.id, l])), said = Object.fromEntries(lines.map((l) => [l.id, l.text.trim()])), tok = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  return (s) => {
+    const l = span[s.line_id]; if (!l || l.text.trim() !== said[s.line_id]) return null;
+    const want = (s.starts_at ?? "").split(/\s+/).map(tok).filter(Boolean), words = cap.words.filter((w) => w.start >= l.start - 0.05 && w.end <= l.end + 0.05);
+    const i = want.length ? words.findIndex((_, k) => want.every((t, j) => tok(words[k + j]?.text ?? "") === t)) : -1;
+    return i >= 0 ? Math.max(l.start, words[i].start - 0.15) : l.start;
+  };
+}
+function roomFor(project, scenes, lines, s) {
+  const at = place(lines), mine = at(s), same = scenes.find((x) => at(x) === mine); if (same) throw new EditError(`${same.id} already starts there`);
+  const start = startsIn(project, lines), t = start(s); if (t === null) return;
+  const before = scenes.filter((x) => at(x) < mine).at(-1), after = scenes.find((x) => at(x) > mine), a = before && start(before), b = after && start(after), secs = (n) => `${Math.max(0, n).toFixed(1)} s`;
+  if (before && a !== null && t - a < SHORTEST) throw new EditError(`That is only ${secs(t - a)} after ${before.id} starts, too short to see. Choose a later word`);
+  if (after && b !== null && b - t < SHORTEST) throw new EditError(`${after.id} starts ${secs(b - t)} later, so this would be too short to see. Choose an earlier word`);
+}
+// What else shows this shot's picture, or hangs on what it pins to the board. Empty when it can go.
+function usersOf(project, scenes, id) {
+  const pins = new Set(scenes.find((s) => s.id === id)?.board?.add?.map((i) => i.id)), out = [];
+  for (const s of scenes) if (s.id !== id) {
+    if (s.backdrop === id) out.push(`${s.id} has its picture in the background`);
+    if (s.scene3d?.paper === id) out.push(`${s.id} has its page on the desk`);
+    if (s.board?.add?.some((i) => i.from === id)) out.push(`${s.id} has its picture on the evidence board`);
+    if (s.board?.links?.some((l) => l.some((x) => pins.has(x)))) out.push(`${s.id} ties a string to what it pins on the evidence board`);
+  }
+  const f = path.join(project, "shorts.json");
+  if (fs.existsSync(f)) for (const x of J(f).shorts) if (x.scenes.some((c) => c.from === id || c.backdrop === id || c.scene3d?.paper === id || c.board?.add?.some((i) => i.from === id))) out.push(`Short ${x.id} uses it`);
+  return out;
+}
+const stillUsed = (project, scenes, id) => { const by = usersOf(project, scenes, id); if (by.length) throw new EditError(`${id} cannot go yet: ${by.slice(0, 3).join("; ")}. Change that first`); };
+
+export function removeScene(project, id) {
+  const sf = path.join(project, "scenes.json"), doc = J(sf), lines = J(path.join(project, "lines.json")), was = doc.scenes.find((s) => s.id === id); if (!was) throw new EditError(`There is no scene ${id}`);
+  const at = place(lines); if (doc.scenes.every((s) => at(s) >= at(was))) throw new EditError("The film has to open on a picture. Change this shot, or where the next one starts");
+  stillUsed(project, doc.scenes, id);
+  // Its picture stays in the folder: other shots can use it, and an undo finds it.
+  ensurePlan(project); save(sf, { ...doc, scenes: doc.scenes.filter((s) => s !== was) });
+  note(project, { kind: "scene", id, before: { scene: was }, after: { scene: null } });
+}
+
+const NEW = ["archive_photo", "document", "title_card", "data_card", "quote_card", "scene3d"];
+// A new shot that starts on words of a line: a picture the film has, words on a card, or a 3D scene. Returns its number.
+export function addScene(project, { line_id, starts_at = "", visual, picture, on_screen_text = [] }) {
+  const P = (...a) => path.join(project, ...a), doc = J(P("scenes.json")), lines = J(P("lines.json")), line = lines.find((l) => l.id === line_id), assets = fs.existsSync(P("assets", "assets.json")) ? J(P("assets", "assets.json")) : {};
+  if (!line) throw new EditError(`There is no line ${line_id}`);
+  if (!NEW.includes(visual)) throw new EditError("A new shot is a picture, words on a card, or a 3D scene");
+  const start = text(starts_at, 200, "start"), words = Array.isArray(on_screen_text) ? on_screen_text.slice(0, 5).map((t) => text(t, 140, "on-screen text")).filter(Boolean) : [], pictured = ["archive_photo", "document"].includes(visual);
+  if (start && !bare(line.text).includes(bare(start))) throw new EditError(`“${start}” is not in ${line_id}`);
+  if (pictured && !assets[picture]?.images?.length) throw new EditError("Choose a picture for it");
+  if (visual.endsWith("_card") && !words.length) throw new EditError("Write what the card says");
+  // A number that has never meant another shot: not now, not in the plan, not for a picture that is still here.
+  const chapter = line.chapter ?? line_id.split("-")[0], taken = new Set([...doc.scenes, ...(fs.existsSync(P("scenes.plan.json")) ? J(P("scenes.plan.json")).scenes : [])].map((s) => s.id).concat(Object.keys(assets), history(project).map((e) => e.id)));
+  const s = { line_id, starts_at: start, visual, description: "Added by hand.", on_screen_text: words, asset_needed: "", asset_query: "", quote: "", map: null, fact_ids: line.fact_ids ?? [], source_ids: [], chapter, ...(visual === "scene3d" ? { scene3d: { set: "study", people: true, view: "wide" } } : {}) };
+  roomFor(project, doc.scenes, lines, s);
+  const at = place(lines), base = (doc.scenes.filter((x) => x.id.startsWith(`${chapter}-`) && at(x) < at(s)).at(-1) ?? doc.scenes.find((x) => x.id.startsWith(`${chapter}-`)))?.id.replace(/[a-z]$/, "") ?? `${chapter}-S1`;
+  const free = (b) => [..."abcdefghijklmnopqrstuvwxyz"].map((x) => b + x).find((x) => !taken.has(x)), top = Math.max(0, ...[...taken].map((x) => +(x.match(new RegExp(`^${chapter}-S(\\d+)`))?.[1] ?? 0)));
+  const id = free(base) ?? `${chapter}-S${top + 1}`, scene = { id, ...s };
+  ensurePlan(project); insert(doc.scenes, lines, scene); save(P("scenes.json"), doc);
+  let asset; if (pictured) { const { images, credit, label } = assets[picture]; asset = { images, credit, ...(label ? { label } : {}) }; assets[id] = asset; save(P("assets", "assets.json"), assets); }
+  note(project, { kind: "scene", id, before: { scene: null, ...(asset ? { asset: null } : {}) }, after: { scene, ...(asset ? { asset } : {}) } });
+  return id;
+}
+
+// ---------------------------------------------------------------- which part of an archive film is shown
+const run = promisify(execFile), CLIP_SECONDS = 20; // longer than any shot, as tools/assets/footage.mjs cuts them
+export const filmOf = (project, id, asset) => { const f = `footage/${id}.src.mp4`; return asset?.video && fs.existsSync(path.join(project, "assets", f)) ? f : null; };
+// Where the part in use starts, in seconds of the whole film: its name says so, else what the search cut.
+export const filmStart = (asset, cut) => +(asset?.video?.match(/\.from-([\d.]+)\.mp4$/)?.[1] ?? cut?.segment?.[0] ?? cut?.cut?.start ?? 0);
+export async function cutFilm(project, id, { start }) {
+  const dir = path.join(project, "assets"), af = path.join(dir, "assets.json"), read = () => { const assets = fs.existsSync(af) ? J(af) : {}, scene = J(path.join(project, "scenes.json")).scenes.find((s) => s.id === id); if (!scene) throw new EditError(`There is no scene ${id}`); const src = filmOf(project, id, assets[id]); if (!src) throw new EditError("The whole film is not here, only the part that is shown"); return { assets, scene, src }; };
+  const { src } = read(), from = Number(start); if (!Number.isFinite(from) || from < 0) throw new EditError("Choose a moment of the film");
+  const total = +(await run("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path.join(dir, src)])).stdout;
+  if (from > total - 2) throw new EditError("That is too close to the end of the film");
+  const at = from.toFixed(1), name = `footage/${id}.from-${at}.mp4`, out = path.join(dir, name), seconds = +Math.min(CLIP_SECONDS, total - from).toFixed(1);
+  if (!fs.existsSync(out)) { const part = path.join(dir, "footage", `${id}.cutting-${process.pid}.mp4`); try { await run("ffmpeg", ["-v", "error", "-y", "-ss", at, "-t", String(seconds), "-i", path.join(dir, src), "-an", "-vf", "scale=-2:1080:flags=lanczos,format=yuv420p", "-c:v", "libx264", "-crf", "18", "-preset", "medium", part]); fs.renameSync(part, out); } finally { fs.rmSync(part, { force: true }); } }
+  const { assets, scene } = read(), was = assets[id]; if (was.video === name) return false; // read again: cutting took a moment
+  // The part there was stays in the folder, so that an undo has it. footage.json keeps what the search cut: the start of this
+  // one is in its name, and goes back with it.
+  const next = { ...was, video: name }; ensurePlan(project); assets[id] = next; save(af, assets);
+  note(project, { kind: "scene", id, before: { scene, asset: was }, after: { scene, asset: next } }); return true;
 }
 
 // A note about what is on screen that is mistaken: you say the words are right, and why. Nothing on screen changes, so there is
@@ -195,8 +316,11 @@ export function undo(project, n) {
     writeLine(project, e.id, e.before);
   } else {
     const sf = path.join(project, "scenes.json"), af = path.join(project, "assets", "assets.json"), doc = J(sf), i = doc.scenes.findIndex((s) => s.id === e.id), assets = fs.existsSync(af) ? J(af) : {};
-    if (i < 0 || !same(doc.scenes[i], e.after.scene) || ("asset" in e.after && !same(assets[e.id], e.after.asset))) throw later();
-    doc.scenes[i] = e.before.scene; save(sf, doc);
+    // A shot that was added has no scene before it, one that was taken out none after it.
+    const to = e.before.scene ?? null, lines = J(path.join(project, "lines.json"));
+    if (!same(doc.scenes[i] ?? null, e.after.scene ?? null) || ("asset" in e.after && !same(assets[e.id] ?? null, e.after.asset ?? null))) throw later();
+    if (!to) { stillUsed(project, doc.scenes, e.id); doc.scenes.splice(i, 1); } else if (i >= 0) doc.scenes[i] = to; else { roomFor(project, doc.scenes, lines, to); insert(doc.scenes, lines, to); }
+    save(sf, doc);
     if ("asset" in e.before) { if (e.before.asset) assets[e.id] = e.before.asset; else delete assets[e.id]; save(af, assets); }
   }
   note(project, { kind: e.kind, id: e.id, undoes: n, before: e.after, after: e.before });
