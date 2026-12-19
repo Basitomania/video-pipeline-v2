@@ -145,7 +145,9 @@ export function applyEdits(plan, lines, edits) {
     scenes[scenes.indexOf(s)] = next; taken.add(s.id); moved[e.id] = s.id; placed.push({ e, to: s.id });
   }
   for (const e of list.filter((e) => e.remove)) {
-    const s = find(e.at, scenes, text); if (!s) continue; // gone from the plan as well
+    const at = find(e.at, scenes, text); if (!at) continue; // gone from the plan as well
+    // Another change of yours may have moved a picture onto the same words: the one you took out is the one of its kind.
+    const s = scenes.find((x) => x.visual === e.at.visual && x.line_id === at.line_id && bare(x.starts_at) === bare(e.at.starts_at)) ?? at;
     if (s.visual !== e.at.visual) { fail(e, `you took ${KIND[e.at.visual] ?? "a picture"} out there; the new plan has ${KIND[s.visual] ?? s.visual}`); continue; }
     scenes = scenes.filter((x) => x !== s); placed.push({ e, to: s.id });
   }

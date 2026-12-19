@@ -20,8 +20,8 @@ import fs from "node:fs";
 import path from "node:path";
 
 const COL = 1000; // cluster spacing on the board, px
-// Where a cluster's items go, relative to its tag, in order: a loose two-column fan.
-const SLOTS = [[-210, 250], [220, 270], [-170, 600], [250, 630], [20, 930], [-280, 960], [300, 980]];
+// Where a cluster's items go, relative to its tag, in order: a loose two-column fan, a row of two at a time so that nothing covers its neighbour.
+const SLOTS = [[-210, 250], [220, 270], [-170, 600], [250, 630], [-200, 930], [230, 960], [20, 1270]];
 const SIZE = { tag: [380, 70], photo: [300, 370], card: [380, 240], note: [270, 270] };
 const hash = (s) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 const jitter = (id, k, amp) => ((hash(id + k) % 1000) / 1000 - 0.5) * 2 * amp;
@@ -65,7 +65,7 @@ export function addToBoard(board, spec, shotId, photoFor) {
     if (!board.items.some((i) => i.id === a) || !board.items.some((i) => i.id === b)) { console.warn(`  ${shotId}: board link ${a}-${b} names an item not on the board, skipped`); continue; }
     if (!board.links.some((l) => (l.a === a && l.b === b) || (l.a === b && l.b === a))) board.links.push({ a, b, since: shotId });
   }
-  const W = 600 + board.clusters.length * COL, H = 1700;
+  const W = 600 + board.clusters.length * COL, H = Math.max(1700, ...board.items.map((i) => i.y + i.h / 2 + 100));
   return {
     size: [W, H], view: spec.view === "all" ? "all" : "new",
     items: board.items.map((i) => ({ ...i, fresh: fresh.has(i.id) })),

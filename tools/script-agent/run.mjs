@@ -2,8 +2,11 @@
 // Research + script agent, built for long videos (works for short ones too).
 //
 //   research -> fact sheet -> outline (chapters) -> top-up research for gaps
+//   (the outline is checked first: does every question a viewer needs answered have a beat and a fact?)
 //   then for every chapter: write -> fact-check at source -> revise + re-check
-//   -> polish for the ear + re-check -> sentence-level scene plan
+//   -> polish for the ear + re-check
+//   then over the whole script: a first-time viewer says what is missing, and it is put in (story.mjs)
+//   then for every chapter: sentence-level scene plan
 //   then over the whole script: continuity check -> evidence board plan -> check of everything written on screen
 //   -> titles, thumbnails and description
 //   -> report: script.md, narration.txt, lines.json, scenes.json, chapters.json
@@ -14,10 +17,11 @@
 //
 // usage:
 //   node tools/script-agent/run.mjs --topic "..." [--angle "..."] [--minutes 35] [--out projects/<slug>]
-//   [--from research|facts|outline|gaps|write|check|revise|polish|scenes|continuity|board|onscreen|package|report]   redo from a stage
+//   [--from research|facts|outline|gaps|write|check|revise|polish|story|scenes|continuity|board|onscreen|package|report]   redo from a stage
 //                    (what it replaces is kept in <out>/stages.before-<time>/; your own changes to pictures and lines are put
 //                    back on top, see tools/lib/overrides.mjs)
 //   [--no-gaps]      skip the top-up research
+//   [--no-story]     skip the two checks of the story
 //   [--jobs 3]       chapters processed at once in the parallel stages
 //   [--mix "3d=30, photos=20"]   the visual mix to plan towards (or a preset: corvid, balanced, documents); kept in
 //                    <out>/visual-mix.json. Without it: that file, else the pipeline's visual-mix.json, else no target.
@@ -35,6 +39,8 @@ import { applyEdits, assemble, capture, describe, editedLine, ensurePlan, savePl
 import { followPictures, followShorts } from "../lib/pictures.mjs";
 import { applyFixes } from "../lib/onscreen.mjs";
 import { checkOnScreen } from "./onscreen.mjs";
+import { checkOutline, checkStory, tell } from "./story.mjs";
+import { mended, roomFor, saySo } from "../lib/story.mjs";
 import { checkScript } from "../lib/checks.mjs";
 import { confirmPosts, postScene } from "../lib/posts.mjs";
 import { checkWords } from "../lib/package.mjs";
@@ -46,14 +52,14 @@ import { FactSheet, Outline, ChapterScript, FactCheck, ChapterScenes, Continuity
 const here = path.dirname(fileURLToPath(import.meta.url));
 // "report" re-runs no model stage: it rebuilds the outputs from saved results,
 // e.g. after a line is corrected by hand in chapters/<id>/polished.json.
-const STAGES = ["research", "facts", "outline", "gaps", "write", "check", "revise", "polish", "scenes", "continuity", "board", "onscreen", "package", "report"];
+const STAGES = ["research", "facts", "outline", "gaps", "write", "check", "revise", "polish", "story", "scenes", "continuity", "board", "onscreen", "package", "report"];
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) => {
   if (a.startsWith("--")) acc.push([a.slice(2), all[i + 1] && !all[i + 1].startsWith("--") ? all[i + 1] : true]);
   return acc;
 }, []));
 if (!args.topic) {
-  console.error('usage: run.mjs --topic "..." [--angle "..."] [--minutes 35] [--out dir] [--from stage] [--mix "3d=30, photos=20"] [--no-gaps] [--jobs 3] [--max-usd 25] [--estimate]');
+  console.error('usage: run.mjs --topic "..." [--angle "..."] [--minutes 35] [--out dir] [--from stage] [--mix "3d=30, photos=20"] [--no-gaps] [--no-story] [--jobs 3] [--max-usd 25] [--estimate]');
   process.exit(1);
 }
 const minutes = Number(args.minutes ?? 3);
@@ -91,7 +97,8 @@ function estimate() {
   // (estimated, not yet measured).
   const research = 0.6 + 0.06 * budget.searches + 0.06 * budget.fetches;
   const perChapter = 2.6 * (budget.words / budget.chapters / 500);
-  const mid = research + 0.6 /* facts */ + 0.5 /* outline */ + 0.3 /* board */ + budget.chapters * (perChapter + (args["no-gaps"] ? 0 : 0.3));
+  const story = args["no-story"] ? 0 : 1.2 + 0.35 * Math.min(4, budget.chapters); // outline check, two readings, research, the chapters it changes (estimated)
+  const mid = story + research + 0.6 /* facts */ + 0.5 /* outline */ + 0.3 /* board */ + budget.chapters * (perChapter + (args["no-gaps"] ? 0 : 0.3));
   return [Math.max(1, Math.round(mid * 0.75)), Math.ceil(mid * 1.35)];
 }
 if (args.estimate) {
@@ -156,8 +163,8 @@ let edits = capture(out);
 // Redoing from a stage: what it replaces is set aside first. Then a run that stops half-way goes on with the same command
 // without --from, and no stage reads a chapter from the version before.
 if (args.from && asks) {
-  const made = { research: ["research.md", "citations.json"], facts: ["facts.base.json", "posts.json"], outline: ["outline.base.json", "outline.json"], gaps: ["gaps.done", "*/gaps.json"], write: ["*/draft.json"],
-    check: ["*/check.json", "*/check-report.md"], revise: ["*/revised.json", "*/recheck.json"], polish: ["*/polished.json", "*/polish-check.json"], scenes: ["*/scenes.json"], continuity: ["continuity.json"], board: ["board.json"],
+  const made = { research: ["research.md", "citations.json"], facts: ["facts.base.json", "posts.json"], outline: ["outline.draft.json", "outline.base.json", "outline.json"], gaps: ["gaps.done", "*/gaps.json"], write: ["*/draft.json"],
+    check: ["*/check.json", "*/check-report.md"], revise: ["*/revised.json", "*/recheck.json"], polish: ["*/polished.json", "*/polish-check.json"], story: ["story.json", "story/view.json", "story/first.json", "story/research.json", "story/view-again.json", "*/story.json", "*/story-check.json"], scenes: ["*/scenes.json"], continuity: ["continuity.json"], board: ["board.json"],
     onscreen: args.from === "onscreen" ? ["onscreen.json"] : [], package: ["upload.json"] };
   const ids = has("chapters") ? fs.readdirSync(file("chapters")).filter((d) => fs.statSync(file(`chapters/${d}`)).isDirectory()) : [];
   const aside = `stages.before-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}`;
@@ -166,6 +173,7 @@ if (args.from && asks) {
     if (!has(name)) continue;
     const to = file(path.join(aside, name)); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.renameSync(file(name), to); moved++;
   }
+  if (from <= STAGES.indexOf("story")) save("story/due", "The story is read again in this run, or in the one that goes on with it.\n");
   if (moved) console.log(`The version before is kept in ${aside}/ (${moved} files)\n`);
 }
 
@@ -275,7 +283,8 @@ function writerFactsOf(facts) {
 if (runStage("outline", "outline.json")) {
   console.log("Outline");
   const { sheet } = writerFactsOf(load("facts.base.json"));
-  const r = await call({
+  // Already planned by a run that stopped before the plan was checked: only the check is left to pay for.
+  if (!has("outline.draft.json")) save("outline.draft.json", (await call({
     stage: "outline",
     effort: "high",
     schema: Outline,
@@ -302,13 +311,36 @@ ${section("cold open")}
 
 ${section("plant")}
 </notes>`,
-  });
-  save("outline.base.json", r.parsed);
-  save("outline.json", r.parsed);
+  })).parsed);
+  let plan = load("outline.draft.json");
+  if (!args["no-story"]) {
+    const checked = await checkOutline({ topic: args.topic, outline: plan, facts: sheet }); plan = checked.outline;
+    for (const n of checked.notes) (/ is still crowded: /.test(n) ? console.warn : console.log)(`  ${n}`);
+  }
+  save("outline.base.json", plan);
+  save("outline.json", plan);
 }
 const cdir = (c, name) => `chapters/${c.id}/${name}`;
 
 // ---------------------------------------------------------------- 4. top-up research
+// Looks up what the fact sheet lacks, and puts what it finds in the sheet's form (numbered from 1 again).
+async function findFacts(stage, where, gaps) {
+  const r = await call({
+    stage,
+    effort: "medium",
+    tools: [WEB_SEARCH(budget.gapSearches), WEB_FETCH(budget.gapFetches)],
+    system: "You are the research producer for a documentary channel. You fill specific gaps with sourced facts and nothing else.",
+    prompt: `Find sourced facts for these gaps ${where} a video about: ${args.topic}
+
+Gaps:
+${gaps.map((g) => `- ${g}`).join("\n")}
+
+Same source rules as the main research: primary sources first, then scholarship, then quality journalism; no opinion, blogs, Substack, partisan or AI-written sites. Open sources with web_fetch before quoting them. If a gap cannot be confirmed, say so under Open questions instead of guessing.
+
+Write the same dossier format: ## Sources (numbered S1...), ## Facts (numbered F1..., each with Claim, Evidence in quotes, Source, When, Confidence, Dispute), ## Open questions.`,
+  });
+  return toFactSheet(stage, r.text, r.citations, 0);
+}
 if (!args["no-gaps"] && runStage("gaps", "gaps.done")) {
   // Start from the outline and fact sheet as they were before any top-up, so a re-run never doubles up.
   const outline = load("outline.base.json");
@@ -321,21 +353,7 @@ if (!args["no-gaps"] && runStage("gaps", "gaps.done")) {
   // Research in parallel, then renumber in chapter order so ids stay stable.
   const found = await pool(needing, JOBS, async (c) => {
     if (has(cdir(c, "gaps.json"))) return load(cdir(c, "gaps.json"));
-    const r = await call({
-      stage: `gaps-${c.id}`,
-      effort: "medium",
-      tools: [WEB_SEARCH(budget.gapSearches), WEB_FETCH(budget.gapFetches)],
-      system: "You are the research producer for a documentary channel. You fill specific gaps with sourced facts and nothing else.",
-      prompt: `Find sourced facts for these gaps in the chapter "${c.title}" of a video about: ${args.topic}
-
-Gaps:
-${c.gaps.map((g) => `- ${g}`).join("\n")}
-
-Same source rules as the main research: primary sources first, then scholarship, then quality journalism; no opinion, blogs, Substack, partisan or AI-written sites. Open sources with web_fetch before quoting them. If a gap cannot be confirmed, say so under Open questions instead of guessing.
-
-Write the same dossier format: ## Sources (numbered S1...), ## Facts (numbered F1..., each with Claim, Evidence in quotes, Source, When, Confidence, Dispute), ## Open questions.`,
-    });
-    const sheet = await toFactSheet(`gaps-${c.id}`, r.text, r.citations, 0);
+    const sheet = await findFacts(`gaps-${c.id}`, `in the chapter "${c.title}" of`, c.gaps);
     save(cdir(c, "gaps.json"), sheet);
     return sheet;
   });
@@ -360,6 +378,17 @@ const facts = load("facts.json");
 const factById = Object.fromEntries(facts.facts.map((f) => [f.id, f]));
 const srcById = Object.fromEntries(facts.sources.map((s) => [s.id, s]));
 const { usable, sheet: writerFacts } = writerFactsOf(facts);
+// Facts found after the outline: numbered on from the sheet's own, then added to everything that reads it. Adding twice changes nothing.
+function numbered(sheet) {
+  const next = (list) => Math.max(0, ...list.map((x) => Number(x.id.slice(1)) || 0)) + 1, s0 = next(facts.sources), f0 = next(facts.facts), sMap = Object.fromEntries(sheet.sources.map((s, i) => [s.id, `S${s0 + i}`]));
+  return { sources: sheet.sources.map((s) => ({ ...s, id: sMap[s.id] })), facts: sheet.facts.map((f, i) => ({ ...f, id: `F${f0 + i}`, source_ids: f.source_ids.map((s) => sMap[s]).filter(Boolean) })), open_questions: sheet.open_questions.map((q) => `Story: ${q}`) };
+}
+function addFacts(sheet) {
+  for (const s of sheet.sources) if (!srcById[s.id]) { srcById[s.id] = s; facts.sources.push(s); if (s.kind !== "other") { usable.add(s.id); writerFacts.sources.push(s); } }
+  for (const f of sheet.facts) if (!factById[f.id]) { factById[f.id] = f; facts.facts.push(f); if (f.source_ids.some((id) => usable.has(id))) writerFacts.facts.push(f); }
+  facts.open_questions = [...new Set([...facts.open_questions, ...sheet.open_questions])];
+  save("facts.json", facts);
+}
 const evidenceFor = (ids) => ids.map((id) => factById[id]).filter(Boolean)
   .map(({ id, claim, evidence, confidence, disputed, note, source_ids }) => ({ id, claim, evidence, confidence, disputed, note,
     sources: source_ids.map((s) => srcById[s]).filter(Boolean).map(({ id: sid, title, publisher, kind, url }) => ({ id: sid, title, publisher, kind, url })) }));
@@ -413,6 +442,7 @@ ${JSON.stringify(packet)}
 }
 const packetOf = (lines) => lines.map((l) => ({ line_id: l.id, text: l.text, cited: evidenceFor(l.fact_ids), ...(l.was ? { earlier_wording: l.was } : {}) }));
 const outlineBrief = (c) => JSON.stringify({ id: c.id, title: c.title, purpose: c.purpose, beats: c.beats, words: c.words, ends_with: c.ends_with, fact_ids: c.fact_ids });
+const questionsOf = (c) => (outline.questions ?? []).filter((q) => q.chapter === c.id).map((q) => q.question);
 const plantsFor = (c) => outline.plants.filter((p) => p.plant_chapter === c.id || p.payoff_chapter === c.id);
 
 // ---------------------------------------------------------------- 5. write (in order)
@@ -433,7 +463,7 @@ for (const [i, c] of chapters.entries()) {
 
 Whole video: ${args.topic}. Central question: ${outline.central_question}
 Chapter plan: ${outlineBrief(c)}
-${plantsFor(c).length ? `Plants and payoffs touching this chapter: ${JSON.stringify(plantsFor(c))}\n` : ""}${i === 0 ? "This is the cold open: start inside a concrete moment, state the twist, ask the central question out loud.\n" : ""}${i === chapters.length - 1 ? "This is the close: answer the question in one or two sentences, give the strongest counterpoint, end on a short memorable line.\n" : ""}
+${plantsFor(c).length ? `Plants and payoffs touching this chapter: ${JSON.stringify(plantsFor(c))}\n` : ""}${questionsOf(c).length ? `After this chapter a viewer who knows nothing else must be able to answer: ${JSON.stringify(questionsOf(c))} Where the facts do not say, leave it open and say so; never guess.\n` : ""}${i === 0 ? "This is the cold open: start inside a concrete moment, state the twist, ask the central question out loud.\n" : ""}${i === chapters.length - 1 ? "This is the close: answer the question in one or two sentences, give the strongest counterpoint, end on a short memorable line.\n" : ""}
 Requirements:
 - Number lines ${c.id}-L1, ${c.id}-L2, ... Each line is one to three sentences.
 - Every line with factual content lists every fact ID it relies on. Use only facts from the fact sheet.
@@ -450,7 +480,7 @@ ${JSON.stringify(writerFacts)}
   save(cdir(c, "draft.json"), { lines: scoped(c, r.parsed.lines) });
 }
 
-// ---------------------------------------------------------------- 6-9. per-chapter stages (parallel)
+// ---------------------------------------------------------------- 6-8. per-chapter stages (parallel)
 await pool(chapters, JOBS, async (c, i) => {
   const draft = load(cdir(c, "draft.json")).lines;
   const neighbours = () => ({
@@ -549,8 +579,72 @@ ${JSON.stringify(writerFacts)}
       : { lines: [], summary: "No lines changed." };
     save(cdir(c, "polish-check.json"), pc);
   }
+});
 
-  // 9. sentence-level scene plan
+// ---------------------------------------------------------------- 9. the story
+// Every line can be true and the film still not answer its own question (Panama, Dec 2026: how a Frenchman came to sign for
+// Panama was never told). Before any picture is planned, a first-time viewer reads the whole script; what they miss is looked up
+// if need be, put in, fact-checked like any other line, and read once more. One round: what is still missing is for you.
+// A script finished before this check existed is left as it is: there, run tools/script-agent/story.mjs, which changes nothing.
+if (asks && !args["no-story"] && (STAGES.indexOf("story") >= from || (!has("story.json") && (!has("script.json") || has("story/due"))))) {
+  console.log("Story");
+  const film = () => ({ title: outline.title_options[0], question: outline.central_question, answer: outline.one_line_answer, questions: outline.questions ?? [], chapters, lines: chapters.flatMap(finalLines), facts: writerFacts });
+  const once = (name) => async (make) => { if (!has(name)) save(name, await make()); return load(name); };
+  if (!has("story/first.json")) save("story/first.json", await checkStory(film(), { once: once("story/view.json") }));
+  const first = load("story/first.json"); tell(first);
+  const missing = first.gaps.filter((g) => g.state === "no_fact");
+  if (missing.length && !args["no-gaps"]) {
+    if (!has("story/research.json")) save("story/research.json", numbered(await findFacts("story-research", "in", missing.map((g) => `${g.what} ${g.fix}`))));
+    addFacts(load("story/research.json"));
+  }
+  const found = has("story/research.json") ? load("story/research.json").facts.map((f) => f.id).filter((id) => writerFacts.facts.some((f) => f.id === id)) : [];
+  const todo = first.gaps.filter((g) => g.state === "have_fact" || found.length), lines = chapters.flatMap(baseLines), room = roomFor(todo, lines);
+  await pool(chapters.filter((c) => room[c.id]), JOBS, async (c) => {
+    const before = baseLines(c), mine = todo.filter((g) => before.some((l) => l.id === g.line));
+    if (!has(cdir(c, "story.json"))) save(cdir(c, "story.json"), { lines: scoped(c, (await call({
+      stage: `story-fix-${c.id}`,
+      effort: "high",
+      schema: ChapterScript,
+      system: styleGuide,
+      prompt: `A first-time viewer of this film was left with questions. Close the ones below in chapter ${c.id} ("${c.title}") and leave the rest of it alone: it is fact-checked and polished.
+
+- Add a line, or change one, where the viewer needs it. Tell it as story, in the voice of the lines around it; never as an explanation tacked on.
+- Use only facts from the fact sheet, with their exact scope, and list every fact ID a line relies on. Low-confidence facts need hedged wording, and disputed ones must say so. A fact with one interested witness is told as that person's account.
+- If the facts do not answer a question, leave it open: say nothing rather than guess.
+- A line that stays keeps its id and its exact words. New lines get new ids after the highest, and stand where they are spoken. For a problem of order, move the lines.
+- The chapter may grow by about ${room[c.id]} words. Cut an aside or a repeated point if that makes room; never a setup's payoff, a dispute, or a qualifier.
+
+<questions>
+${JSON.stringify(mine.map(({ line, what, why, fact_ids, fix, state }) => ({ after: line, question: what, why, fix, fact_ids: state === "no_fact" ? found : fact_ids })))}
+</questions>
+
+<whole_film>
+${chapters.map((x) => `## ${x.id} ${x.title}\n${baseLines(x).map((l) => `${l.id}: ${l.text}`).join("\n")}`).join("\n\n")}
+</whole_film>
+
+<chapter>
+${JSON.stringify(before.map(({ id, text, fact_ids, device }) => ({ id, text, fact_ids, device })))}
+</chapter>
+
+<fact_sheet>
+${JSON.stringify(writerFacts)}
+</fact_sheet>`,
+    })).parsed.lines) });
+    if (has(cdir(c, "story-check.json"))) return;
+    const was = Object.fromEntries(before.map((l) => [l.id, l.text])), changed = load(cdir(c, "story.json")).lines.filter((l) => was[l.id] !== l.text).map((l) => ({ ...l, was: was[l.id] }));
+    save(cdir(c, "story-check.json"), changed.length
+      ? (await checkLines(`story-check-${c.id}`, `These lines of chapter ${c.id} are new, or were changed to tell the viewer something that was missing. Judge each one strictly, and confirm at its source every one that is new: open the source with web_fetch.`, packetOf(changed), 4)).parsed
+      : { lines: [], summary: "No lines changed." });
+  });
+  // Read once more only if something was put in.
+  const mendedAny = chapters.some((c) => has(cdir(c, "story-check.json"))), last = mendedAny ? await checkStory(film(), { name: "-again", once: once("story/view-again.json") }) : first;
+  if (mendedAny) tell(last);
+  save("story.json", { ...last, ...(mendedAny ? { before: { read: first.read, gaps: first.gaps } } : {}) });
+  fs.rmSync(file("story/due"), { force: true });
+}
+
+// ---------------------------------------------------------------- 10. sentence-level scene plan (parallel)
+await pool(chapters, JOBS, async (c) => {
   if (runStage("scenes", cdir(c, "scenes.json"))) {
     console.log(`Scenes ${c.id}`);
     const lines = finalLines(c);
@@ -599,9 +693,13 @@ function lastLines(c, n) {
   return best ? load(cdir(c, best)).lines.slice(-n) : [];
 }
 
-// The chapter as it will be recorded: polished lines, with any line that failed its
-// re-check replaced by the checker's fix (or the accurate pre-polish wording).
+// The chapter as it will be recorded: the polished lines, what the story check put in, then your own changes.
 function finalLines(c) {
+  const lines = baseLines(c), mend = has(cdir(c, "story.json")) && has(cdir(c, "story-check.json"));
+  return (mend ? mended(lines, load(cdir(c, "story.json")).lines, load(cdir(c, "story-check.json")).lines) : lines).map((l) => editedLine(edits, l));
+}
+// Polished lines, with any line that failed its re-check replaced by the checker's fix (or the accurate pre-polish wording).
+function baseLines(c) {
   const reVerdicts = Object.fromEntries(load(cdir(c, "recheck.json")).lines.map((v) => [v.line_id, v]));
   const corrected = Object.fromEntries(load(cdir(c, "revised.json")).lines.map((l) => {
     const v = reVerdicts[l.id];
@@ -618,7 +716,7 @@ function finalLines(c) {
       else if (base) line = { ...base, chapter: c.id, polish_rejected: { ...note, how: "pre-polish wording" } };
       else return [];
     } else if (v?.verdict === "supported" && v.issue) line.later_note = v.issue;
-    return [editedLine(edits, line)];
+    return [line];
   });
 }
 
@@ -692,7 +790,7 @@ function validateScenes(c, lines, scenes) {
   return fixed;
 }
 
-// ---------------------------------------------------------------- 10. continuity
+// ---------------------------------------------------------------- 11. continuity
 // Chapters are edited separately, so a setup can lose its payoff (Panama test, Dec 2026: the
 // "same date as 1901" plant lost its date in polishing). One cheap read of the whole script.
 const all = chapters.flatMap((c) => finalLines(c));
@@ -719,7 +817,7 @@ ${chapters.map((c) => `## ${c.id} ${c.title}\n${all.filter((l) => l.chapter === 
 }
 const continuity = has("continuity.json") ? load("continuity.json") : { plants: [], other_issues: [] };
 
-// ---------------------------------------------------------------- 11. evidence board
+// ---------------------------------------------------------------- 12. evidence board
 // One board across the whole video (tools/assemble/board.mjs pins it up shot by shot). It is planned
 // here, over all chapters, because the chapter scene plans run in parallel and cannot see each other.
 const chapterScenes = chapters.flatMap((c) => has(cdir(c, "scenes.json")) ? load(cdir(c, "scenes.json")).scenes : []);
@@ -940,6 +1038,11 @@ if (has("scenes.json") && JSON.stringify(load("scenes.json").scenes) !== JSON.st
   }
 }
 
+// The plan and your changes to it are saved together, and before the next request: a run that stops there loses none of them.
+save("lines.json", all.map(({ id, chapter, text, fact_ids }) => ({ id, chapter, chapter_title: chapters.find((c) => c.id === chapter).title, text, fact_ids })));
+save("scenes.json", { scenes });
+savePlan(out, plan, all, result, edits);
+
 // ---------------------------------------------------------------- titles, thumbnails, description
 // "report" promises to call no model, so a missing package is written only by a run that reaches this stage.
 if (asks && runStage("package", "upload.json")) {
@@ -980,10 +1083,7 @@ ${chapters.map((c) => `## ${c.id} ${c.title}\n${all.filter((l) => l.chapter === 
   for (const c of checkWords(p)) console.warn(`  ${c.name}: ${c.detail}`);
   save("upload.json", p);
 }
-save("lines.json", all.map(({ id, chapter, text, fact_ids }) => ({ id, chapter, chapter_title: chapters.find((c) => c.id === chapter).title, text, fact_ids })));
 save("narration.txt", all.map((l) => l.text).join("\n\n") + "\n");
-save("scenes.json", { scenes });
-savePlan(out, plan, all, result, edits);
 save("chapters.json", chapters.map(({ id, title }) => ({ id, title, first_line: all.find((l) => l.chapter === id)?.id })));
 save("script.json", { ...outline, chapters: chapters.map((c) => ({ id: c.id, title: c.title, lines: all.filter((l) => l.chapter === c.id) })) });
 
@@ -1004,6 +1104,8 @@ const lowConf = facts.facts.filter((f) => f.confidence === "low" && all.some((l)
 md += `## Before recording\n\n`;
 md += open.length ? `- Read these lines, which the fact-checker rewrote: ${[...new Set(open)].join(", ")}\n` : "- Nothing rewritten by the checker.\n";
 md += lowConf.length ? `- Low-confidence facts in use: ${lowConf.map((f) => `${f.id} (${f.claim})`).join("; ")}\n` : "";
+const gapsLeft = has("story.json") ? load("story.json").gaps : [];
+md += gapsLeft.length ? `- Still missing from the story, as a first-time viewer hears it:\n${gapsLeft.map((g) => `  - ${saySo(g)}`).join("\n")}\n` : "";
 const broken = continuity.plants.filter((p) => p.status !== "lands");
 md += broken.length ? `- Setups that do not pay off:\n${broken.map((p) => `  - ${p.what} (${p.status}${p.plant_line ? `, ${p.plant_line}` : ""}${p.payoff_line ? ` → ${p.payoff_line}` : ""}). Fix: ${p.fix}`).join("\n")}\n` : "";
 md += continuity.other_issues.length ? `- Other continuity notes:\n${continuity.other_issues.map((x) => `  - ${x}`).join("\n")}\n` : "";

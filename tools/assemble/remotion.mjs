@@ -13,7 +13,7 @@
 // Previews go to out/preview/<p>/ with the film's own sound; the whole film is checked when it is done.
 // 3D shots without a right Blender clip are rendered first: a draft in under a minute or two each with --draft,
 // else the finished clip (2 to 8 minutes each). --no-3d skips that and plays what there is.
-// Also: [--transition 10] [--chapter-cards all|skip-first|none] [--bgm auto|none|docu_drone]
+// Also: [--transition 10] [--chapter-cards all|skip-first|opening|none] [--bgm auto|none|docu_drone]
 import path from "node:path";
 import fs from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -35,7 +35,7 @@ for (const k of ["chapter", "only"]) if (k in args && !names(args[k]).length) { 
 const run = (cmd, a, cwd) => { const r = spawnSync(cmd, a, { cwd, stdio: "inherit" }); if (r.status !== 0) process.exit(r.status ?? 1); };
 
 const plan = () => run("node", [path.join(root, "tools/assemble/plan.mjs"), "--project", project, "--remotion", "--transition", String(args.transition ?? 10),
-  "--chapter-cards", String(args["chapter-cards"] ?? "all"), ...(args.bgm ? ["--bgm", String(args.bgm)] : [])], root);
+  ...(args["chapter-cards"] ? ["--chapter-cards", String(args["chapter-cards"])] : []), ...(args.bgm ? ["--bgm", String(args.bgm)] : [])], root);
 plan();
 if (args.studio) { run("npx", ["remotion", "studio", "src/index.ts", `--props=${JSON.stringify({ project: slug, ...(fs.existsSync(path.join(project, "short.json")) ? { format: "tall" } : {}) })}`], path.join(root, "remotion")); process.exit(0); }
 

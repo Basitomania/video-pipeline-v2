@@ -47,7 +47,7 @@ export type Clip = {
   quote?: string;
   city?: CitySpec | null;
   board?: BoardShot | null;
-  backdrop?: { file: string; size: [number, number] | null } | null;
+  backdrop?: { file: string; size: [number, number] | null; vivid?: boolean } | null;
   footage?: { file: string; seconds: number } | null;  // archive film for this scene (tools/assets/footage.mjs)
   post?: string | null;
   scene3d?: Scene3DSpec | null;  // address of a real social post captured by tools/assets/social.mjs
@@ -56,6 +56,7 @@ export type Timeline = {
   project: string; fps: number; width: number; height: number; durationInFrames: number; transitionFrames: number;
   audio: string; clips: Clip[]; chapters: { id: string; title: string; start: number }[];
   captions: { start: number; end: number; text: string }[];
+  chapterCards?: "opening";                          // no chapter cards: the first shot plays over the opening pause
   format?: "tall"; words?: { text: string; start: number; end: number }[];   // a Short: 9:16, captioned word by word
 };
 

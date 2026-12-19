@@ -1,6 +1,6 @@
 import { useEffect, type ReactNode } from "react";
 import { Link, Redirect, Route, Switch, useLocation, useParams } from "wouter";
-import { Clapperboard, FileText, Flag, Film, Gauge, LayoutGrid, Lightbulb, MonitorPlay, ScrollText, ShieldCheck, Square, Upload, RefreshCw, WifiOff } from "lucide-react";
+import { Clapperboard, Download, FileText, Flag, Film, Gauge, LayoutGrid, Lightbulb, MonitorPlay, ScrollText, Square, Upload, RefreshCw, WifiOff } from "lucide-react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { api, useApprovals, useJobs, useLive, useOnline, useOutdated, useProject, type Project } from "@/lib/api";
@@ -8,8 +8,8 @@ import { Loading, Oops } from "@/parts/bits";
 import { place } from "@/lib/format";
 import { RunProvider } from "@/parts/run";
 import { Strip } from "@/parts/strip";
-import { Approvals, waitingCount } from "@/pages/approvals";
 import { Corrections } from "@/pages/corrections";
+import { Downloads, waitingCount } from "@/pages/downloads";
 import { Ideas } from "@/pages/ideas";
 import { Overview } from "@/pages/overview";
 import { Preview } from "@/pages/preview";
@@ -19,7 +19,7 @@ import { Runs } from "@/pages/runs";
 import { Script } from "@/pages/script";
 import { Storyboard } from "@/pages/storyboard";
 
-const PAGES = [["", "Overview", Gauge], ["script", "Script", FileText], ["storyboard", "Storyboard", LayoutGrid], ["preview", "Preview", MonitorPlay], ["corrections", "Corrections", Flag], ["approvals", "Approvals", ShieldCheck], ["publish", "Publish", Upload]] as const;
+const PAGES = [["", "Overview", Gauge], ["script", "Script", FileText], ["storyboard", "Storyboard", LayoutGrid], ["preview", "Preview", MonitorPlay], ["corrections", "Corrections", Flag], ["downloads", "Downloads", Download], ["publish", "Publish", Upload]] as const;
 
 const Item = ({ to, on, icon: I, children, count }: { to: string; on: boolean; icon: typeof Film; children: ReactNode; count?: number }) => (
   <Link href={to} aria-current={on ? "page" : undefined} aria-label={typeof children === "string" ? children : undefined} className={cn("flex h-9 items-center gap-2.5 rounded-md px-2.5 text-sm transition-colors max-md:justify-center", on ? "bg-accent font-medium text-foreground" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground")}>
@@ -56,7 +56,7 @@ function Rail({ slug }: { slug?: string }) {
 }
 function ProjectItems({ slug, page }: { slug: string; page: string }) {
   const { data } = useApprovals(slug), { data: p } = useProject(slug);
-  return PAGES.map(([id, name, I]) => <Item key={id} to={`/film/${slug}${id ? `/${id}` : ""}`} on={page === id} icon={I} count={id === "approvals" && data ? waitingCount(data) : id === "corrections" ? p?.wrong.list.length : undefined}>{name}</Item>);
+  return PAGES.map(([id, name, I]) => <Item key={id} to={`/film/${slug}${id ? `/${id}` : ""}`} on={page === id} icon={I} count={id === "downloads" && data ? waitingCount(data) : id === "corrections" ? p?.wrong.list.length : undefined}>{name}</Item>);
 }
 
 function ProjectPage() {
@@ -66,8 +66,8 @@ function ProjectPage() {
   if (!q.data) return <Loading />;
   const p: Project = q.data, props = { p, sel: sel ?? null };
   if (page === "preview") return <Preview {...props} />; // it draws the strip itself, with the playhead
-  const body = { "": <Overview {...props} />, script: <Script {...props} />, storyboard: <Storyboard {...props} />, corrections: <Corrections {...props} />, approvals: <Approvals {...props} />, publish: <Publish {...props} /> }[page];
-  if (!body) return <Redirect to={`/film/${slug}`} />;
+  const body = { "": <Overview {...props} />, script: <Script {...props} />, storyboard: <Storyboard {...props} />, corrections: <Corrections {...props} />, downloads: <Downloads {...props} />, publish: <Publish {...props} /> }[page];
+  if (!body) return <Redirect to={`/film/${slug}${page === "approvals" ? "/downloads" : ""}`} />; // what Downloads was called before
   return <><div className="min-h-0 flex-1 overflow-y-auto">{body}</div><Strip p={p} selected={page === "storyboard" ? sel : null} onPick={(id) => go(`/film/${slug}/storyboard/${id}`)} /></>;
 }
 

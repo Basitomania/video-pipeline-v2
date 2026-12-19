@@ -9,7 +9,7 @@
 // checked here (the script agent does that at its sources). Answers are kept in news.json (tools/lib/news.mjs).
 import fs from "node:fs";
 import path from "node:path";
-import { wordsOf } from "../lib/news.mjs";
+import { LOOKS as looks, newsPrice, wordsOf } from "../lib/news.mjs";
 import { address, pagesOf } from "../lib/ideas.mjs";
 import { parseLimit, setLimit } from "../lib/budget.mjs";
 import { startRun } from "../lib/runlog.mjs";
@@ -18,7 +18,7 @@ const argv = process.argv.slice(2), opt = (k) => { const i = argv.indexOf(k); re
 if (!opt("--project")) stop("usage: news.mjs --project projects/<p> [--estimate] [--max-usd 1]");
 const project = path.resolve(opt("--project")), P = (f) => path.join(project, f), J = (f) => JSON.parse(fs.readFileSync(P(f), "utf8"));
 if (!fs.existsSync(P("lines.json"))) stop(`No lines.json in ${opt("--project")}: the film's script comes first (tools/script-agent/run.mjs)`);
-const words = wordsOf(project), looks = { searches: 6, fetches: 4 }, mid = 0.15 + 0.06 * (looks.searches + looks.fetches) + words.reduce((n, w) => n + w.text.length, 0) / 4 * 2 * 4e-6 + 0.1, low = mid * 0.6, high = mid * 1.35;
+const words = wordsOf(project), { low, mid, high } = newsPrice(words);
 console.log(`${words.length} lines and titles to read against the news: about $${low.toFixed(2)} to $${high.toFixed(2)} (an estimate, not yet measured)`);
 if (argv.includes("--estimate")) process.exit(0);
 try { setLimit(argv.includes("--max-usd") ? parseLimit(opt("--max-usd")) : high); } catch (e) { stop(e.message); }

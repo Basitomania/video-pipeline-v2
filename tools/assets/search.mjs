@@ -50,7 +50,11 @@ async function get(url, { json = true, timeout = 20000 } = {}) {
         throw Object.assign(new Error(`HTTP ${r.status}`), { wait });
       }
       if (!r.ok) return null;
-      return json ? await r.json() : Buffer.from(await r.arrayBuffer());
+      if (!json) return Buffer.from(await r.arrayBuffer());
+      // Wikimedia can say "too busy" inside a normal answer. That is not "nothing found": ask again.
+      const body = await r.json();
+      if (/busy|maxlag|ratelimit/i.test(body?.error?.code ?? "")) throw Object.assign(new Error(`${new URL(url).hostname} is too busy (${body.error.code}): not searched`), { wait: 5000 * attempt });
+      return body;
     } catch (e) {
       if (attempt === 5) { console.warn(`  ${url.slice(0, 90)}: ${e.message}`); return null; }
       await sleep(e.wait ?? 1500 * attempt);

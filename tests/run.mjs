@@ -17,7 +17,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { spawn, execFileSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { TOPIC, MIX, HAY } from "./film.mjs";
+import { TOPIC, MIX, HAY, MEND } from "./film.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url)), root = path.resolve(here, "..");
 const flag = (f) => process.argv.includes(`--${f}`), quick = flag("quick");
@@ -66,7 +66,7 @@ async function step(name, fn) {
 function cleanUp() {
   for (const c of running) stop(c);
   if (flag("keep")) return;
-  for (const d of [...made, tmp, `${tmp}-2`]) if (path.basename(d).startsWith("selftest-")) fs.rmSync(d, { recursive: true, force: true });
+  for (const d of [...made, tmp, `${tmp}-2`, `${tmp}-3`]) if (path.basename(d).startsWith("selftest-")) fs.rmSync(d, { recursive: true, force: true });
 }
 for (const s of ["SIGINT", "SIGTERM"]) process.on(s, () => { cleanUp(); process.exit(130); });
 
@@ -119,6 +119,15 @@ async function parts() {
   is("a post in dark mode is known", ["P.post.png", "light.png"].map((n) => pageIsDark(path.join(posted, "assets", n))), [true, false]);
   const { pageMarks } = await import(path.join(root, "tools/lib/shorts.mjs")), film = { highlights: [{ box: [1, 2, 3, 4], say: "ten miles" }] }, hears = (say, line) => line.includes(say);
   is("a Short marks a page for its own words", [pageMarks({}, film, "ten miles wide", hears), pageMarks({}, film, "something else", hears), pageMarks({ marks: [{ box: [5, 6, 7, 8], say: "else" }] }, film, "something else", hears), pageMarks({}, {}, "", hears)], [film, { highlights: [[1, 2, 3, 4]] }, { highlights: [{ box: [5, 6, 7, 8], say: "else" }] }, {}]);
+  const { filled: fillIn } = await import(path.join(root, "tools/script-agent/lib.mjs")), { ChapterScenes } = await import(path.join(root, "tools/script-agent/schemas.mjs")), { z } = await import("zod"), shape = z.toJSONSchema(ChapterScenes);
+  const blank = fillIn(shape, { scenes: [{ id: "C1-S1", line_id: "C1-L1", starts_at: "On", visual: "title_card" }] }); is("a field left out empty is filled in, and a missing choice is not", [ChapterScenes.safeParse(blank).success, fillIn(shape, { scenes: [{ id: "C1-S1" }] }).scenes[0].visual], [true, undefined]);
+  // The story checks: what the code decides about a model's answer.
+  const { roomFor, settleOutline, tooFull } = await import(path.join(root, "tools/lib/story.mjs")), ch = (id, words, beats) => ({ id, words, beats, fact_ids: [], gaps: [] });
+  const crowded = { chapters: [ch("C1", 100, ["a", "b", "c", "d", "e"]), ch("C2", 280, ["1", "2", "3", "4", "5", "6"])] }, q = (question, state, after, more) => ({ question, state, chapter: "C2", fact_ids: [], beat: question, after, gap: "", ...more });
+  is("a chapter with more beats than words is noticed, not the cold open", tooFull(crowded.chapters), [{ chapter: "C2", beats: 6, room: 4 }]);
+  const set = settleOutline(crowded, { leave_out: [2, 5, 6].map((beat) => ({ chapter: "C2", beat })), questions: [q("who", "no_beat", 1, { fact_ids: ["F1"] }), q("why", "covered", 3, { fact_ids: ["F99"] }), q("told", "covered", 1, { fact_ids: ["F1"] })] }, ["F1"]).outline.chapters[1];
+  is("beats go and come in their places, and the new ones count", [set.beats, set.fact_ids, set.gaps], [["1", "who", "3", "why", "4"], ["F1"], ["why"]]);
+  const thousand = [{ id: "L1", chapter: "C1", text: "w ".repeat(500) }, { id: "L2", chapter: "C2", text: "w ".repeat(500) }]; is("a script grows only where something is missing, within bounds", [roomFor([{ line: "L2" }], thousand), roomFor([1, 2, 3, 4, 5].map(() => ({ line: "L1" })), thousand)], [{ C2: 50 }, { C1: 200 }]);
   is("a title over YouTube's limit fails", checkWords({ titles: [{ text: "x".repeat(101) }] }).some((p) => p.level === "fail"));
 }
 
@@ -215,8 +224,9 @@ async function limits() {
   W(D("shorts.json"), { shorts: [{ id: "S1", lines: [], scenes: [{ line_id: "S1-L1", from: "C2-S2" }, { line_id: "S1-L1", from: "C2-S5" }] }] });
   const before = requests("claude", dir).length, again = { SELFTEST_REPLAN: "1" };
   is("planning again can be stopped too", await refused(() => agent(["--from", "polish", "--max-usd", "2.2"], again), limit));
+  is("a run stopped before the upload text", await refused(() => agent(["--max-usd", "0.6"], again), /Stopped before package/)); // the changes below must outlive this stop
   await agent(["--max-usd", "50"], again);
-  const late = ["polish", "polish-check", "scenes", "continuity", "board", "package"], only = (list) => count(list.filter((r) => late.includes(r.stage)));
+  const late = ["polish", "polish-check", "story-view", "scenes", "continuity", "board", "package"], only = (list) => count(list.filter((r) => late.includes(r.stage)));
   is("and goes on without starting over", count(requests("claude", dir).slice(before)), only(requests("claude")));
   const now = J(D("scenes.json")).scenes, on = (words) => now.find((x) => x.starts_at === words), kept = J(D("overrides.json"));
   is("your words follow their moment to its new number", [on("a zone ten miles").id, on("a zone ten miles").on_screen_text], ["C2-S4", ["Ten miles, in my words"]]);
@@ -224,6 +234,10 @@ async function limits() {
   is("your picture is added again, and the other is out again", [now.findIndex((x) => x.on_screen_text?.[0] === "And every year after") - now.findIndex((x) => x.starts_at === "The United States would"), !!on("At the end of")], [1, false]);
   is("your line is still yours", J(D("lines.json")).find((l) => l.id === "C2-L5").text, "The canal opened to ships in the August of 1914.");
   is("a change with no place left is kept and explained", kept.unplaced.map((e) => [e.id, /no picture starts on/.test(e.why)]), [["C2-S5", true]]);
+  const { applyEdits } = await import(path.join(root, "tools/lib/overrides.mjs")), say1 = "One two three. Four five six.", shot = (id, visual, starts_at) => ({ id, line_id: "L1", starts_at, visual, [visual]: {} });
+  const both = applyEdits([shot("A", "scene3d", "One two three"), shot("B", "map", "Four five six")], [{ id: "L1", text: say1 }], { lines: [], unplaced: [], scenes: [
+    { id: "A", at: { line_id: "L1", starts_at: "One two three", visual: "scene3d", words: say1 }, set: { starts_at: "Four five six" } }, { id: "B", remove: true, at: { line_id: "L1", starts_at: "Four five six", visual: "map", words: say1 } }] });
+  is("a picture you took out stays out when you moved another onto its words", [both.scenes.map((x) => x.id), both.unplaced.length], [["A"], 0]);
   is("nothing else counts as changed by you", [kept.scenes.length, kept.lines.length], [5, 1]);
   const pics = J(D("assets", "assets.json")), content = (id) => pics[id] && fs.readFileSync(D("assets", pics[id].images[0]), "latin1");
   is("each picture goes with its shot, and none lands on another", [Object.keys(pics).sort(), content("C1-S2"), content("C2-S3"), content("C2-S7")], [["C1-S2", "C2-S3", "C2-S7"], "picture of C1-S2", "picture of C2-S2", "\xff\xd8\x01\x02\x03"]);
@@ -241,6 +255,37 @@ async function limits() {
   const { sayRight } = await import(path.join(root, "tools/lib/edit.mjs")), wrong = async () => new RegExp(`WRONG  ${say.id}:`).test(await read()); is("a wrong number is listed", await wrong());
   sayRight(dir, say.id, { path: "on_screen_text.0", why: "Only for this test" }); const keep = J(D("onscreen.json")); delete keep.checked[say.id]; W(D("onscreen.json"), keep);
   is("but not once you said it is right", await wrong(), false);
+  const sent = requests("claude", dir).length; await read(); is("what was read is not read again", requests("claude", dir).length, sent);
+  const said = await sh("node", [path.join(root, "tools/script-agent/onscreen.mjs"), "--project", dir, "--again"], { env: { ...env, SELFTEST_DIR: dir } });
+  is("unless asked to, and your answers still hold", [requests("claude", dir).length > sent, new RegExp(`WRONG  ${say.id}:`).test(said), Date.now() - new Date(J(D("onscreen.json")).at) < 60000], [true, false, true]);
+  is("nothing here asked for the internet", requests("BLOCKED", dir), []);
+}
+
+// A third copy, whose story has holes: what a first-time viewer misses is looked up, put in, checked, and read once more.
+async function story() {
+  const dir = `${tmp}-3`, D = (...a) => path.join(dir, ...a), only = (stage) => requests("claude", dir).filter((r) => r.stage === stage).length; fs.mkdirSync(dir);
+  const agent = (...extra) => sh("node", [path.join(root, "tools/script-agent/run.mjs"), "--topic", TOPIC, "--minutes", "2", "--out", dir, ...extra], { env: { ...env, SELFTEST_DIR: dir, SELFTEST_STORY: "1", SELFTEST_TOKENS: "15000", SELFTEST_BIG: "scenes" } });
+  is("it stops inside the story at its limit", await refused(() => agent("--max-usd", "5.9"), /Stopped before story-/)); const half = requests("claude", dir).length; await agent("--max-usd", "50");
+  is("and goes on from there", [half > 10, only("research"), only("story-outline"), only("write")], [true, 2, 1, 2]);
+  const lines = J(D("lines.json")), text = Object.fromEntries(lines.map((l) => [l.id, l.text])), s = J(D("story.json"));
+  is("what was missing is in the script", [text["C2-L8"], lines.find((l) => l.id === "C2-L8")?.fact_ids], [MEND, ["F9"]]);
+  is("a new line that is wrong takes the checker's words, or is left out", [text["C2-L5"], text["C1-L5"]], ["The canal opened in August 1914.", undefined]);
+  is("what it looked up is on the fact sheet, with its own number", J(D("facts.json")).facts.map((f) => f.id).slice(-2), ["F8", "F9"]);
+  is("a fact that is not there sends the question to research", s.before.gaps.map((g) => [g.line, g.state]), [["C1-L3", "no_fact"], ["C2-L5", "have_fact"]]);
+  is("one round, and the rest is for you", [only("story-view"), only("story-fix"), s.gaps.map((g) => g.what)], [2, 2, ["What did he gain?"]]);
+  is("it is in script.md too", /Still missing from the story[\s\S]*What did he gain\?/.test(fs.readFileSync(D("script.md"), "utf8")));
+  is("the pictures are planned for the mended script", requests("claude", dir).map((r) => r.stage).lastIndexOf("story-view") < requests("claude", dir).findIndex((r) => r.stage === "scenes"));
+  is("a form the API finds too large is asked for in words, and put right once", [J(D("scenes.json")).scenes.filter((x) => x.chapter === "C1").length, only("scenes")], [4, 4]);
+  // Your own words on a line it added stay through a rebuild.
+  const { editLine } = await import(path.join(root, "tools/lib/edit.mjs")); editLine(dir, "C2-L8", { text: "It changed hands in 1999." }); await agent("--from", "report");
+  is("your words on an added line are kept", J(D("lines.json")).find((l) => l.id === "C2-L8").text, "It changed hands in 1999.");
+  // A script that was finished before this check existed is never rewritten by it.
+  const words = fs.readFileSync(D("lines.json"), "utf8"); for (const f of ["story.json", "chapters/C2/scenes.json"]) fs.rmSync(D(f)); const before = only("story-view"); await agent("--max-usd", "50");
+  is("a finished script is not read again unasked", [only("story-view"), fs.readFileSync(D("lines.json"), "utf8") === words], [before, true]);
+  const said = await sh("node", [path.join(root, "tools/script-agent/story.mjs"), "--project", dir], { env: { ...env, SELFTEST_DIR: dir, SELFTEST_STORY: "1" } });
+  is("run alone it lists and changes nothing", [/No line was changed/.test(said), J(D("story.json")).gaps.length > 0, fs.readFileSync(D("lines.json"), "utf8") === words], [true, true, true]);
+  await sh("node", [path.join(root, "tools/status.mjs"), "--project", dir, "--json"], { env: { ...env, SELFTEST_DIR: dir } });
+  is("what is missing is on the status page, and yours to tick off", J(D("runs", "state.json")).todo.filter((t) => /^Story, /.test(t.text)).every((t) => t.done && !t.step) && J(D("runs", "state.json")).todo.some((t) => /^Story, /.test(t.text)));
   is("nothing here asked for the internet", requests("BLOCKED", dir), []);
 }
 
@@ -292,6 +337,14 @@ async function plan() {
   is("a date on a timeline waits until its year is said", [spokenYears("timeline", dated, (y) => (y === "1979" ? 3.7 : null)), spokenYears("timeline", dated, () => null), spokenYears("data_card", dated, () => 1)], [{ textAt: [null, 3.7] }, {}, {}]);
   is("the last picture is held after the last word", Math.round(10 * (timeline.durationInFrames / timeline.fps - J(P("audio", "captions.json")).duration - 6)) / 10, 3); // 6: two chapter cards
   is("every shot is there, in its kind", Object.fromEntries(timeline.clips.map((c) => [c.id, c.visual])), KINDS);
+  const { cardsOf, mustCredit } = await import(path.join(root, "tools/lib/film.mjs")), { buildPlan } = await import(path.join(root, "tools/assemble/plan.mjs"));
+  is("only a photo that is free without one goes uncredited", ["A. Public domain, via X", "CC0, via X", "No restrictions, via X", "B. CC BY 4.0, via X", "C. CC BY-SA 3.0, public domain in the US", "© Me", "Me. Mine", ""].map(mustCredit), [false, false, false, true, true, true, true, true]);
+  const pd = timeline.clips.filter((c) => /public domain/i.test(c.credit)); is("a page keeps its source", pd.length > 0 && pd.every((c) => ["document", "footage"].includes(c.visual)));
+  // No cards, but the music still has its moment: the first shot starts at once and the voice comes after the same pause.
+  const o = buildPlan(project, { chapterCards: "opening" }), voiceAt = J(P("audio", "captions.json")).lines[0].start, n = o.clips.length;
+  is("the opening plays over the first shot", [o.clips[0].sc.id, o.clips[0].start, Math.round(o.cap.lines[0].start - voiceAt), o.gaps.length], ["C1-S1", 0, 3, 1]);
+  is("with no cards and no chapter titles", [n, o.clips.some((c) => c.card || c.chapter), o.chapterList.map((c) => c.start)[0], o.chapterList.length], [timeline.clips.length - 2, false, 0, 2]);
+  W(P("film.json"), { chapter_cards: "opening" }); is("a film keeps its own choice, and a flag wins", [cardsOf(project), cardsOf(project, "none")], ["opening", "none"]); fs.rmSync(P("film.json")); is("the usual is a card for each", cardsOf(project), "all");
   const words = J(P("audio", "captions.json")).words, sec = (c) => c.from / timeline.fps;
   const spoken = (phrase, pause) => { const w = phrase.split(" "), i = words.findIndex((_, k) => w.every((x, j) => words[k + j]?.text === x)); return words[i].start + pause; };
   // Chapter cards open a 3 s pause before each chapter.
@@ -395,6 +448,14 @@ async function correction() {
 }
 
 async function pack() {
+  // A picture you added yourself is credited like any other: its file is named C1-S2.own1.jpg.
+  const tf = path.join(made[0], "timeline.json"), cf = P("assets", "CREDITS.md"), kept = [tf, cf].map((f) => [f, fs.readFileSync(f, "utf8")]), t = J(tf), shot = t.clips.find((c) => c.id === "C2-S8");
+  shot.mine = "C2-S8.own1.jpg"; W(tf, t); fs.appendFileSync(cf, "\n- C2-S8: My own page. https://example.org/mine\n");
+  await tool("package.mjs"); is("a picture added by hand is in the source list", /My own page: https:\/\/example\.org\/mine/.test(fs.readFileSync(path.join(made[1], "sources.txt"), "utf8")));
+  // A page that is quoted, not free: named in the description, never among the pictures called free.
+  fs.appendFileSync(cf, "- C2-S8: A Magazine, 1977: short excerpt, not public domain. https://example.org/quoted (C2-S8.own1.jpg)\n- C2-S8: My drawing, all rights reserved (C2-S8.own1.jpg)\n"); await tool("package.mjs");
+  { const said = fs.readFileSync(path.join(made[1], "description.txt"), "utf8"); is("a quoted page is credited by name, with or without an address", [/A Magazine, 1977: short excerpt, not public domain: https:\/\/example\.org\/quoted/.test(said), /^My drawing, all rights reserved$/m.test(said)], [true, true]); }
+  for (const [f, was] of kept) fs.writeFileSync(f, was);
   await tool("package.mjs");
   const dir = made[1], text = fs.readFileSync(path.join(dir, "description.txt"), "utf8");
   is("three thumbnails", ["A", "B", "C"].filter((t) => fs.existsSync(path.join(dir, `thumbnail-${t}.jpg`))), ["A", "B", "C"]);
@@ -462,7 +523,7 @@ try {
   const apart = Promise.all([step("Code is valid", code), step("Small parts", parts), step("Git holds no media or keys", gitClean), step("Ideas and the news check", ideas)]);
   await ready;
   if (await step("Script agent", script)) {
-    const both = await Promise.all([step("Archive pictures", assets), step("Voice", voice), step("Limit, going on, own changes", limits)]);
+    const both = await Promise.all([step("Archive pictures", assets), step("Voice", voice), step("Limit, going on, own changes", limits), step("Story", story)]);
     if (both.every(Boolean) && await step("Plan", plan)) {
       await step("Notes and corrections", notes);
       await apart; // the render gets the machine to itself

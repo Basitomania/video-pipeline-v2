@@ -25,6 +25,7 @@ import { checkScript, checkAssets, checkVoice, checkPlan, checkRender, measureFi
 import { costOf } from "./script-agent/price.mjs";
 import { segmentsOf } from "./assemble/segments.mjs";
 import { state as approvalState } from "./lib/approvals.mjs";
+import { loadStory, saySo } from "./lib/story.mjs";
 import { KINDS, loadMix, fromTimeline, fromScenes } from "./lib/mix.mjs";
 
 const argv = process.argv.slice(2), opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; };
@@ -214,6 +215,8 @@ for (const x of sideInfo) {
   else if (x.failedSteps) todo.push({ level: "fail", step: true, text: `${x.name}: ${x.failedSteps} scene(s) failed on the last run. Re-run: ${x.how}` });
 }
 for (const s of stageInfo) if (s.state === "stale") todo.push({ level: "warn", step: true, text: `${s.name} is stale: ${s.stale}. Re-run: ${s.how}` });
+const story = loadStory(project);
+for (const g of story?.gaps ?? []) todo.push({ level: "warn", done: true, text: saySo(g) });
 if (exists(P("continuity.json"))) {
   const cont = J(P("continuity.json"));
   for (const p of (cont.plants ?? []).filter((p) => p.status !== "lands")) todo.push({ level: "warn", done: true, text: `Continuity (${p.status}): ${p.what}${p.fix ? ` · fix: ${p.fix}` : ""}` });

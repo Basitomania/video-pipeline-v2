@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
+import { z } from "zod";
 import { currentRun } from "../lib/runlog.mjs";
 
 export const MODEL = "claude-opus-5-5";
@@ -23,16 +24,44 @@ export const WEB_FETCH = (max) => ({ type: "web_fetch_20260209", name: "web_fetc
  */
 export async function call({ stage, expect, ...request }) {
   const release = hold(stage, expect);
-  try { return await send({ stage, ...request }); } finally { release(); }
+  try { return await send({ stage, ...request }).catch((e) => {
+    // Some plans (a chapter's pictures, Dec 2026) have more kinds of field than the API will enforce. It refuses before anything
+    // is billed; then the same form is asked for in words and checked here.
+    if (!request.schema || !/compiled grammar is too large|schema is too complex/i.test(e?.message ?? "")) throw e;
+    return inWords({ stage, ...request });
+  }); } finally { release(); }
 }
-async function send({ stage, system, prompt, tools, effort = "high", schema, maxContinuations = 6 }) {
-  const user = { role: "user", content: prompt };
+// A field left out because there is nothing to say in it: null where that is allowed, else an empty list or no words. A number or a
+// choice is never made up.
+export function filled(s, v, defs = s.$defs ?? {}) {
+  if (s.$ref) return filled(defs[s.$ref.split("/").at(-1)], v, defs);
+  const kinds = s.anyOf ?? s.oneOf;
+  if (kinds) return v == null ? (kinds.some((k) => k.type === "null") ? null : v) : filled(kinds.find((k) => k.type !== "null"), v, defs);
+  if (v === undefined) return s.type === "array" ? [] : s.type === "string" && !s.enum ? "" : v;
+  if (s.type === "array" && Array.isArray(v)) return v.map((x) => filled(s.items, x, defs));
+  if (s.type === "object" && v && typeof v === "object" && s.properties) return { ...v, ...Object.fromEntries(Object.entries(s.properties).map(([k, x]) => [k, filled(x, v[k], defs)]).filter(([, x]) => x !== undefined)) };
+  return v;
+}
+async function inWords({ schema, prompt, ...request }) {
+  const shape = z.toJSONSchema(schema), form = `${prompt}\n\nAnswer with one JSON object and nothing else. It must match this JSON schema, with every required field present:\n${JSON.stringify(shape)}`;
+  const read = (text) => { try { return schema.safeParse(filled(shape, JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)))); } catch (e) { return { success: false, error: e }; } };
+  let r = await send({ ...request, prompt: form }), got = read(r.text);
+  if (!got.success) { // once more, with what is wrong: the work itself is already paid for
+    console.log(`  [${request.stage}] the answer needs its form put right: ${got.error.message.replace(/\s+/g, " ").slice(0, 300)}`);
+    hold(request.stage, 0)();
+    r = await send({ ...request, effort: "low", prompt: form, then: [{ role: "assistant", content: r.content }, { role: "user", content: `That does not match the schema: ${got.error.message.slice(0, 3000)}\n\nGive the whole object again, corrected, and nothing else.` }] }); got = read(r.text);
+  }
+  if (!got.success) throw new Error(`${request.stage}: the answer does not have the form that was asked for: ${got.error.message.slice(0, 400)}`);
+  return { ...r, parsed: got.data };
+}
+async function send({ stage, system, prompt, tools, effort = "high", schema, maxContinuations = 6, then = [] }) {
+  const asked = [{ role: "user", content: prompt }, ...then];
   const content = [];
   let final;
   const t0 = Date.now();
   for (let i = 0; i <= maxContinuations; i++) {
     if (i) hold(stage, 0)(); // a paused turn goes on only while there is money left
-    const messages = content.length ? [user, { role: "assistant", content: [...content] }] : [user];
+    const messages = content.length ? [...asked, { role: "assistant", content: [...content] }] : asked;
     const stream = client.beta.messages.stream({
       model: MODEL,
       max_tokens: 64000,
@@ -75,7 +104,7 @@ async function send({ stage, system, prompt, tools, effort = "high", schema, max
   const seconds = ((Date.now() - t0) / 1000).toFixed(0);
   console.log(`  [${stage}] done in ${seconds}s, ${fmt(ledger.filter((l) => l.stage === stage))}`);
   currentRun()?.step(stage, { ms: Date.now() - t0, model: final.model, data: total(ledger.filter((l) => l.stage === stage)) });
-  return { text: texts.map((b) => b.text).join(""), citations, seen, parsed: final.parsed_output ?? null, model: final.model };
+  return { text: texts.map((b) => b.text).join(""), content, citations, seen, parsed: final.parsed_output ?? null, model: final.model };
 }
 
 function record(stage, u) {

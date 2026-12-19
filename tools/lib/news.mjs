@@ -11,6 +11,9 @@ export function wordsOf(project) {
   return [...read(P("lines.json"), []).map((l) => ({ id: l.id, text: l.text })), ...(read(P("shorts.json"), { shorts: [] }).shorts).flatMap((s) => [{ id: `${s.id} title`, text: s.title }, ...s.lines.map((l) => ({ id: l.id, text: l.text }))]),
     ...(up ? [...(up.titles ?? []).map((t, i) => ({ id: `Title ${i + 1}`, text: t.text })), ...(up.description ? [{ id: "Description", text: [up.description.hook, ...(up.description.body ?? [])].join(" ") }] : [])] : [])];
 }
+// What a check costs, about, in dollars (an estimate, not yet measured), and how far it may look.
+export const LOOKS = { searches: 6, fetches: 4 };
+export function newsPrice(words) { const mid = 0.15 + 0.06 * (LOOKS.searches + LOOKS.fetches) + words.reduce((n, w) => n + w.text.length, 0) / 4 * 2 * 4e-6 + 0.1; return { low: mid * 0.6, mid, high: mid * 1.35 }; }
 // { at, days, fresh, summary, items: [...], changed, unclear, edited: ids whose words are not the ones that were read }
 export function newsOf(project, now = Date.now()) {
   const n = read(path.join(project, "news.json"), null); if (!n) return null;

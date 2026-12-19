@@ -15,6 +15,7 @@ import { createBoard, addToBoard, boardPhoto } from "./board.mjs";
 import { clipFor } from "../render3d/clips.mjs";
 import { startRun } from "../lib/runlog.mjs";
 import { checkPlan } from "../lib/checks.mjs";
+import { cardsOf, mustCredit } from "../lib/film.mjs";
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 // The audio mixer taken from the explainer-video kit (MIT; see tools/audio/vendor/README.md).
@@ -22,7 +23,7 @@ const MIXER = path.join(root, "tools", "audio", "vendor", "mix_master.py");
 export const FPS = 30;
 const frames = (s) => Math.round(s * FPS);
 
-// opts.chapterCards: "all" | "skip-first" | "none" (default). With cards, the narration clock opens a pause of
+// opts.chapterCards: "all" | "skip-first" | "opening" | "none" (default); tools/lib/film.mjs says what each is. With cards, the narration clock opens a pause of
 // opts.cardSeconds (3) at each chapter: every word after it moves later, and a full-screen chapter card fills the
 // pause (the voice track gets the same silence: padVoice). Without, the chapter's first shot carries a banner.
 export function buildPlan(project, opts = {}) {
@@ -44,6 +45,7 @@ export function buildPlan(project, opts = {}) {
       if (!l.chapter || seen.has(l.chapter)) return;
       seen.add(l.chapter);
       if (cardMode === "skip-first" && seen.size === 1) return;
+      if (cardMode === "opening" && seen.size > 1) return;
       gaps.push({ chapter: l.chapter, n: seen.size, title: l.chapter_title ?? l.chapter, at: seen.size === 1 && i === 0 ? 0 : Math.max(0, cap.lines[i].start - LEAD), len: CARD });
     });
     // Each pause is stretched by under a frame so its chapter's first words land on a whole frame. Then a longer line
@@ -85,7 +87,7 @@ export function buildPlan(project, opts = {}) {
     return i >= 0 ? Math.max(span.start, ws[i].start - 0.15) : span.start;
   }
   const timed = [...scenes.map((sc) => ({ sc, start: startOf(sc) })).filter((c) => c.start !== null),
-    ...gaps.map((g) => ({ sc: { id: `${g.chapter}-CARD`, visual: "chapter_card" }, start: g.start, card: g }))].sort((a, b) => a.start - b.start || (b.card ? 1 : 0) - (a.card ? 1 : 0));
+    ...(cardMode === "opening" ? [] : gaps).map((g) => ({ sc: { id: `${g.chapter}-CARD`, visual: "chapter_card" }, start: g.start, card: g }))].sort((a, b) => a.start - b.start || (b.card ? 1 : 0) - (a.card ? 1 : 0));
   // Merge a scene that would flash by (under 1.5s) into the one before it (a chapter card is never merged away).
   const clips = [];
   for (const c of timed) {
@@ -108,7 +110,8 @@ export function buildPlan(project, opts = {}) {
     if (!l.chapter || chapterList.some((c) => c.id === l.chapter)) continue;
     chapterList.push({ id: l.chapter, title: l.chapter_title ?? l.chapter, start: lineAt[l.id].start });
   }
-  chapterList.forEach((ch, n) => {
+  if (cardMode === "opening" && chapterList[0]) chapterList[0].start = 0; // the music starts with the picture, ahead of the voice
+  else chapterList.forEach((ch, n) => {
     const card = clips.find((c) => c.card?.chapter === ch.id);
     if (card) { card.chapterCard = { n: n + 1, title: ch.title }; ch.start = card.start; return; }
     const clip = clips.find((c) => c.start + c.duration > ch.start + 0.01);
@@ -322,7 +325,7 @@ export function imageSize(file) {
 
 // ---------------------------------------------------------------- Remotion export
 // node tools/assemble/plan.mjs --project projects/<p> --remotion [--transition 10] [--bgm auto|none|docu_drone] [--flat-maps]
-//                               [--chapter-cards all|skip-first|none]   full-screen chapter cards in a 3 s pause (default all)
+//                               [--chapter-cards all|skip-first|opening|none]   else as the film's film.json says (tools/lib/film.mjs)
 // Music: tracks in projects/<p>/music/ are used when present (tools/assemble/music.py); else the synthesized drone.
 // Map shots get 3D terrain when tools/maps/terrain.mjs has every tile they need; --flat-maps turns that off.
 // City shots (visual "city") need their OpenStreetMap area from tools/maps/city.mjs; without it they fall back
@@ -344,7 +347,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const before = fs.existsSync(tlFile) ? { text: fs.readFileSync(tlFile, "utf8"), at: fs.statSync(tlFile).mtime } : null;
   fs.rmSync(pub, { recursive: true, force: true });
   fs.mkdirSync(path.join(pub, "maps"), { recursive: true });
-  const chapterCards = args["chapter-cards"] ?? "all";
+  let chapterCards; try { chapterCards = cardsOf(project, args["chapter-cards"]); } catch (e) { console.error(e.message); process.exit(1); }
   const { clips, chapterList, total, cap, assets, assetDir, timeHighlights, timeSay, gaps } = buildPlan(project, { chapterCards });
   // The source behind each scene, for document cards that have no scan (shown as "text as published by").
   const factsFile = path.join(project, "facts.json");
@@ -371,7 +374,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const bdFile = c.sc.backdrop && assets[c.sc.backdrop]?.images?.[0];
     if (bdFile && fs.existsSync(path.join(assetDir, bdFile))) {
       if (!fs.existsSync(path.join(pub, bdFile))) fs.copyFileSync(path.join(assetDir, bdFile), path.join(pub, bdFile));
-      backdrop = { file: bdFile, size: imageSize(path.join(assetDir, bdFile)) };
+      backdrop = { file: bdFile, size: imageSize(path.join(assetDir, bdFile)), ...(assets[c.sc.backdrop].vivid ? { vivid: true } : {}) }; // "vivid" in assets.json: keep its colours
       backdropCredit = assets[c.sc.backdrop].credit ?? "";
     } else if (c.sc.backdrop) console.warn(`  ${c.sc.id}: backdrop ${c.sc.backdrop} has no image; plain card`);
     let map = null, city = null, boardShot = null, visual = c.sc.visual, footage = null;
@@ -455,7 +458,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       id: c.sc.id, visual, from: c.f0, frames: c.f1 - c.f0, city, board: boardShot,
       text: c.sc.on_screen_text ?? [], ...(a.post && images[0] && pageIsDark(path.join(assetDir, images[0].file)) ? { dark: true } : {}), ...spokenYears(visual, c, timeSay), asset: c.sc.asset_needed ?? "", images, label: a.label ?? "",
       // An org chart shows no photo, so it carries no photo credit (nor a leftover backdrop).
-      credit: org ? "" : scene3dCredit ?? (a.credit || backdropCredit), backdrop: org ? null : backdrop,
+      credit: ((t) => (["document", "footage"].includes(visual) || mustCredit(t) ? t : ""))(org ? "" : scene3dCredit ?? (a.credit || backdropCredit)), backdrop: org ? null : backdrop,
       highlights: timeHighlights(a.highlights, c) ?? [], chapter: c.chapter ?? null, map, video: null, footage, post: a.post ?? null, scene3d,
       quote: c.sc.quote ?? "", org,
       planned: c.sc.visual,
@@ -476,7 +479,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   log.step("music-mix", { ms: Date.now() - tMix, cached: mixed, out: `remotion/public/${slug}/mix.wav` });
   const timeline = {
     project: slug, fps: FPS, width: W, height: H, ...(tall ? { format: "tall", words: cap.words.map((w) => ({ text: w.text, start: +(frames(w.start) / FPS).toFixed(4), end: +(frames(w.end) / FPS).toFixed(4) })) } : {}), durationInFrames: Math.round(total * FPS), transitionFrames: T,
-    audio: "mix.wav", clips: out, chapters: chapterList, blender,
+    audio: "mix.wav", ...(chapterCards === "opening" ? { chapterCards } : {}), clips: out, chapters: chapterList, blender,
     captions: cap.cues.map((q) => ({ start: +(frames(q.start) / FPS).toFixed(4), end: +(frames(q.end) / FPS).toFixed(4), text: q.text })),
   };
   fs.writeFileSync(tlFile, JSON.stringify(timeline, null, 1));

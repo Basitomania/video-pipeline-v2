@@ -71,9 +71,13 @@ const noted = await note("", { what: "film", frame: spotted.from + 5, text: "Onl
 for (const t0 = Date.now(); !(await mine())[0]?.note.picture && Date.now() - t0 < 60000;) await new Promise((r) => setTimeout(r, 200)); is("its picture follows", !!(await mine())[0]?.note.picture);
 is("a page cannot say it is fixed for you", (await note(noted.json.id, { do: "fixed", text: "Done" })).code === 400); is("a note that is not there is refused", (await note("N999", { do: "close" })).code === 400);
 is("the yes to the film mentions it", (await post("/quote", { project: P, action: "render", params: {} })).json?.items?.some((i) => /Only for this test/.test(i.title)));
-await note(noted.json.id, { do: "close" }); is("closed, it leaves the list", (await mine()).length === 0 && (await page()).wrong.closed.length === 1); await note(noted.json.id, { do: "remove" });
+await note(noted.json.id, { do: "close" }); is("closed, it leaves the list", (await mine()).length === 0 && (await page()).wrong.closed.length === first.wrong.closed.length + 1); await note(noted.json.id, { do: "remove" });
 const tick = (await page()).wrong.list.find((x) => x.done), settle = (x) => post(`/projects/${P}/settle`, x); is("only what is on the list can be ticked off", (await settle({ text: "Not there" })).code === 400);
 if (tick) { await settle({ text: tick.text }); is("what you dealt with leaves the list", !(await page()).wrong.list.some((x) => x.text === tick.text) && (await page()).wrong.settled.some((x) => x.text === tick.text)); await settle({ text: tick.text, back: true }); is("and comes back when you undo it", (await page()).wrong.list.some((x) => x.text === tick.text)); } else console.log("note  nothing here to tick off");
+// ---------------------------------------------------------------- "Check now"
+const due = (await get(`/projects/${P}/checks`)).json; is("each check says when it ran and what it costs", due.screen?.all.usd > 0 && due.screen.left.shots <= due.screen.all.shots && due.news?.high > due.news?.low, due);
+const anew = await post("/quote", { project: P, action: "check-screen", params: { again: true } }); if (anew.code === 200) is("the price shown is the price asked", anew.json.usd === due.screen.all.usd && !!anew.json.token, [anew.json, due.screen]);
+is("reading it all again waits for your yes", [400, 409].includes((await job("check-screen", { again: true })).code)); is("a project that is not there has no checks", (await get("/projects/_nowhere/checks")).code === 400);
 // ---------------------------------------------------------------- your yes to the film, and what cancels it
 is("the full-size film does not start without a yes", (await job("render", {})).code === 409);
 is("a draft does not ask", (await post("/quote", { project: P, action: "render", params: { draft: true } })).json?.free === true);

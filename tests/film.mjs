@@ -25,6 +25,7 @@ const C2 = [
   line("C2-L6", "At the end of 1999, the canal passed to Panama.", ["F8"], "payoff"),
   line("C2-L7", "One word had made the deal last: perpetuity.", ["F3"], "close"),
 ];
+export const MEND = "The canal changed hands at the end of 1999, as a record shows.";
 export const HAY = "One of them, John Hay, was the American Secretary of State.";
 
 const sheet = {
@@ -110,6 +111,17 @@ const STAGES = [
   ["write", (s, p) => p.startsWith("Write the narration"), (p) => ({ lines: p.includes("chapter C1 of") ? C1 : C2 })],
   // The first report has no JSON block, so the agent has to ask for it in a second request.
   ["check", (s, p) => s.includes("You are the fact-checker") && p.startsWith("Check every line"), (p) => report(p, { "C1-L2": ["wrong", "Hay was not President", HAY] }, !p.includes("chapter C1"))],
+  // With $SELFTEST_STORY the film has holes: see story() in run.mjs.
+  ["story-outline", (s, p) => p.startsWith("This is the plan for a video"), () => ({ questions: [{ question: "Who signed?", state: "covered", chapter: "C1", fact_ids: ["F1"], after: 0 }] })],
+  ["story-view", (s) => s.includes("watching a documentary for the first time"), (p) => (!process.env.SELFTEST_STORY ? { question: "Who?", answer: "Nobody quite did.", answered: "yes", gaps: [], ending: "It is settled." }
+    : { question: "Who?", answer: "", answered: "partly", ending: "Not yet.", gaps: p.includes(MEND) ? [{ kind: "motive", line: "C2-L4", what: "What did he gain?", why: "It is his reason." }]
+      : [{ kind: "unexplained", line: "C1-L3", what: "Who is the other one?", why: "He signs." }, { kind: "unfinished", line: "C2-L5", what: "What came of the canal?", why: "It is set up." }, { kind: "order", line: "C2-L7", what: "What was the weather?", why: "None." }] })],
+  ["story-sort", (s) => s.includes("decide what to do about each"), (p) => ({ gaps: p.includes(MEND) ? [{ gap: 1, state: "no_fact", weakens: true, line: "C2-L4", fix: "Find out." }]
+    : [{ gap: 1, state: "have_fact", weakens: true, line: "C1-L3", fact_ids: ["F99"], fix: "Say who he is." }, // WRONG: there is no F99, so it has to be looked up
+      { gap: 2, state: "have_fact", weakens: true, line: "C2-L5", fact_ids: ["F6"], fix: "Say it opened." }, { gap: 3, state: "on_purpose", weakens: false, line: "C2-L7" }, { gap: 9, state: "have_fact", weakens: true, line: "C2-L1", fact_ids: ["F2"] }] })], // WRONG: nobody asked a ninth question
+  ["story-fix", (s, p) => p.startsWith("A first-time viewer of this film"), (p) => { const was = between(p, "chapter"); return { lines: p.includes("in chapter C1 ") ? [...was, line("C1-L5", "He was a king.", ["F1"])] // WRONG, and there are no right words for it: left out
+    : [...swap(was, "C2-L5", "The canal opened in May 1914."), line("C2-L8", MEND, ["F9"])] }; }], // WRONG: May; the checker corrects it
+  ["story-check", (s, p) => s.includes("You are the fact-checker") && p.includes("are new, or were changed"), (p) => report(p, { "C1-L5": ["unsupported", "No king", ""], "C2-L5": ["wrong", "It was August", "The canal opened in August 1914."] })],
   ["recheck", (s, p) => s.includes("You are the fact-checker") && p.startsWith("These lines"), (p) => report(p, { "C1-L2": ["wrong", "Hay was not Vice President", HAY] })],
   ["polish-check", (s, p) => s.includes("You are the fact-checker") && p.startsWith("An editor"), (p) => report(p, { "C2-L4": ["overstated", "The hedge disappeared", ""] })],
   ["check-convert", (s) => s.includes("Convert a fact-check report"), (p) => ({ summary: "converted", lines: p.match(/Line IDs: (.*)/)[1].split(", ").map((id) => ({ line_id: id, verdict: id === "C1-L2" ? "wrong" : "supported", issue: id === "C1-L2" ? "Hay was not President" : "", fix: id === "C1-L2" ? HAY : "" })) })],

@@ -62,9 +62,12 @@ function writeLine(project, id, next) {
   const P = (...a) => path.join(project, ...a), lines = J(P("lines.json")), line = lines.find((l) => l.id === id);
   const was = line.text; Object.assign(line, next); save(P("lines.json"), lines);
   save(P("narration.txt"), lines.map((l) => l.text).join("\n\n") + "\n");
-  const dir = line.chapter ? P("chapters", line.chapter) : null, polished = dir && path.join(dir, "polished.json"), check = dir && path.join(dir, "polish-check.json");
-  if (polished && fs.existsSync(polished)) { const d = J(polished), l = d.lines?.find((l) => l.id === id); if (l) { Object.assign(l, next); save(polished, d); } }
-  if (check && fs.existsSync(check)) { const d = J(check), l = d.lines?.find((l) => l.line_id === id); if (l) { Object.assign(l, { verdict: "supported", issue: "", fix: "" }); save(check, d); } }
+  const dir = line.chapter ? P("chapters", line.chapter) : null;
+  for (const [words, verdicts] of [["polished.json", "polish-check.json"], ["story.json", "story-check.json"]]) if (dir) {
+    const f = path.join(dir, words), check = path.join(dir, verdicts);
+    if (fs.existsSync(f)) { const d = J(f), l = d.lines?.find((l) => l.id === id); if (l) { Object.assign(l, next); save(f, d); } }
+    if (fs.existsSync(check)) { const d = J(check), l = d.lines?.find((l) => l.line_id === id); if (l) { Object.assign(l, { verdict: "supported", issue: "", fix: "" }); save(check, d); } }
+  }
   if (fs.existsSync(P("script.json"))) { const d = J(P("script.json")); for (const c of d.chapters ?? []) for (const l of c.lines ?? []) if (l.id === id) Object.assign(l, next); save(P("script.json"), d); }
   if (fs.existsSync(P("script.md")) && next.text) { const s = fs.readFileSync(P("script.md"), "utf8"), a = `**${id}** ${was}`; if (s.includes(a)) save(P("script.md"), s.replace(a, () => `**${id}** ${next.text}`)); }
 }

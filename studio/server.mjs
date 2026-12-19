@@ -17,8 +17,10 @@ import * as jobs from "./jobs.mjs";
 import { EditError, editLine, editScene, history, ownPicture, readLine, rightNow, save, sayLineRight, sayRight, takeBackLineRight, takeBackRight, undo, visualsFor } from "../tools/lib/edit.mjs";
 import { IDEAS, IdeaError, keepWith, loadSettings, loadVideos, mark, saveSettings } from "../tools/lib/ideas.mjs";
 import { NoteError, addNote, answerNote, corrections, loadNotes, readNotes, remarks, settle } from "../tools/lib/notes.mjs";
-import { newsOf } from "../tools/lib/news.mjs";
-import { loadRight } from "../tools/lib/onscreen.mjs";
+import { newsOf, newsPrice, wordsOf } from "../tools/lib/news.mjs";
+import { filmOf, loadStory, markOf as storyMark, storyPrice } from "../tools/lib/story.mjs";
+import { loadRight, loadScreen } from "../tools/lib/onscreen.mjs";
+import { unread } from "../tools/script-agent/onscreen.mjs";
 import { SETS } from "../tools/render3d/clips.mjs";
 
 const argv = process.argv.slice(2), opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; }, PORT = Number(opt("--port") ?? process.env.PORT ?? 4600);
@@ -105,6 +107,13 @@ function wrong(slug, st) {
   const P = (f) => path.join(must(slug), f), notes = readNotes(must(slug)), lines = script(slug)?.lines ?? [];
   return corrections({ notes, todo: st.todo, lines, news: newsOf(must(slug)), filmed: !!st.video, history: has(P("script.md")) ? remarks(fs.readFileSync(P("script.md"), "utf8")) : [], done: loadNotes(must(slug)).done });
 }
+function storyNow(dir) { const film = filmOf(dir); if (!film) return null; const s = loadStory(dir); return { at: s?.at ?? null, changed: !!s && s.mark !== storyMark(film.lines), gaps: s?.gaps.length ?? 0, ...storyPrice(film) }; }
+// The checks by Claude: when each last ran, what has changed since, and about what it costs to run it now. Free to ask.
+function checks(slug) {
+  const P = (f) => path.join(must(slug), f), news = newsOf(must(slug)), film = ["scenes.json", "lines.json", "facts.json"].every((f) => has(P(f))) && { project: must(slug), scenes: J(P("scenes.json")).scenes, lines: J(P("lines.json")), chapters: has(P("chapters.json")) ? J(P("chapters.json")) : [] };
+  return { screen: film ? { at: loadScreen(must(slug)).at ?? (mtime(P("onscreen.json")) ? new Date(mtime(P("onscreen.json"))).toISOString() : null), left: unread(film), all: unread({ ...film, again: true }) } : null,
+    news: has(P("lines.json")) ? { at: news?.at ?? null, fresh: !!news?.fresh, edited: news?.edited.length ?? 0, ...newsPrice(wordsOf(must(slug))) } : null, story: storyNow(must(slug)) };
+}
 // The picture of a note's moment, made apart from the jobs: it is one frame, and the note should not wait for a render.
 let drawing = Promise.resolve();
 const picture = (slug, id) => { drawing = drawing.then(() => new Promise((ok) => { const c = spawn("node", [path.join(ROOT, "tools/notes.mjs"), "--project", `projects/${slug}`, "--picture", id], { cwd: ROOT, stdio: "ignore" }); c.on("error", ok); c.on("close", ok); })).then(() => send("changed", { project: slug })); };
@@ -170,6 +179,7 @@ const routes = [
   ["POST", "/api/projects/:p/notes", async ({ p }, req) => { const { what, frame, text } = await json(req), n = addNote(must(p), { what, frame, text }); picture(p, n.id); return { id: n.id, shot: n.shot }; }],
   ["POST", "/api/projects/:p/notes/:id", async ({ p, id }, req) => { const { do: what, text } = await json(req); if (what === "fixed") throw new Refused("Look at it, then close the note"); answerNote(must(p), id, { do: what, text }); if (what === "still") picture(p, id); return { ok: true }; }],
   ["POST", "/api/projects/:p/settle", async ({ p }, req) => { const { text, back } = await json(req), w = wrong(p, await state(p)); if (!(back ? w.settled : w.list).some((x) => x.done && x.text === text)) throw new Refused("That is not on the list any more"); settle(must(p), text, !!back); return { ok: true }; }],
+  ["GET", "/api/projects/:p/checks", ({ p }) => checks(p)],
   ["GET", "/api/projects/:p/script", ({ p }) => script(p)],
   ["PUT", "/api/projects/:p/lines/:id", async ({ p, id }, req) => { editable(p); return { changed: editLine(must(p), id, await json(req)) }; }],
   ["POST", "/api/projects/:p/lines/:id/right", async ({ p, id }, req) => { editable(p); const { path: at, why, back } = await json(req); if (back) takeBackLineRight(must(p), id, at); else sayLineRight(must(p), id, { path: at, why }); return { ok: true }; }],

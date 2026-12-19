@@ -4,6 +4,7 @@
 //
 //   node tools/script-agent/onscreen.mjs --project projects/<p> --estimate        how many shots are unread, and the cost
 //   node tools/script-agent/onscreen.mjs --project projects/<p> [--max-usd 2]     read them (paid)
+//   ... --again                                                                  read every shot, also those that were read
 //
 // Only shots whose words, line or facts changed since they were last read are read. Run alone it changes no picture: what is
 // wrong is listed, with the words the facts allow, for you to change. Answers are kept in onscreen.json. A note that is itself
@@ -47,13 +48,14 @@ function parcels(scenes, lines, chapters, saved) {
   for (const p of out) { const home = merged.find((m) => m.chapter === p.chapter && m.n + p.n <= MOST); if (home) { home.list.push(...p.list); home.n += p.n; } else merged.push(p); }
   return merged;
 }
-export function unread({ project, scenes, lines, chapters = [] }) { const p = parcels(scenes, lines, chapters, loadScreen(project)); return { shots: p.reduce((n, x) => n + x.list.length, 0), items: p.reduce((n, x) => n + x.n, 0), usd: +(p.length * PER_REQUEST).toFixed(2) }; }
+const NONE = { checked: {} }; // `again`: as if nothing had been read yet
+export function unread({ project, scenes, lines, chapters = [], again = false }) { const p = parcels(scenes, lines, chapters, again ? NONE : loadScreen(project)); return { shots: p.reduce((n, x) => n + x.list.length, 0), items: p.reduce((n, x) => n + x.n, 0), usd: +(p.length * PER_REQUEST).toFixed(2) }; }
 
 // Reads what is unread and saves the answers. Returns the corrections: [{ at, path, was, now, verdict, issue }], where
 // `now` is empty when there is nothing to put in its place.
-export async function checkOnScreen({ project, scenes, lines, facts, chapters = [], jobs = 3 }) {
+export async function checkOnScreen({ project, scenes, lines, facts, chapters = [], jobs = 3, again = false }) {
   const [{ call }, { ScreenCheck }] = await Promise.all([import("./lib.mjs"), import("./schemas.mjs")]);
-  const file = path.join(project, "onscreen.json"), list = parcels(scenes, lines, chapters, loadScreen(project)), byId = Object.fromEntries(facts.facts.map((f) => [f.id, f])), found = [], right = loadRight(project);
+  const file = path.join(project, "onscreen.json"), list = parcels(scenes, lines, chapters, again ? NONE : loadScreen(project)), byId = Object.fromEntries(facts.facts.map((f) => [f.id, f])), found = [], right = loadRight(project);
   const title = Object.fromEntries((facts.sources ?? []).map((x) => [x.id, x.title])), af = path.join(project, "assets", "assets.json"), assets = fs.existsSync(af) ? J(af) : {};
   if (!list.length) return found;
   const prune = new Set([...scenes.map((s) => s.id), ...chapters.map((c) => `${c.id}-CARD`)]);
@@ -106,7 +108,7 @@ ${JSON.stringify([...ids].map((id) => byId[id]).filter(Boolean).map(({ id, claim
           for (const { i, a } of got) if (a && BAD.has(a.verdict) && !isRight(right, i.path, x.mark)) found.push({ at: x.s.id, path: i.path, was: i.text, now: a.fix.trim() === i.text ? "" : a.fix.trim(), verdict: a.verdict, issue: a.issue });
         }
         for (const id of Object.keys(saved.checked)) if (!prune.has(id)) delete saved.checked[id];
-        fs.writeFileSync(`${file}.tmp`, JSON.stringify(saved, null, 1)); fs.renameSync(`${file}.tmp`, file);
+        saved.at = new Date().toISOString(); fs.writeFileSync(`${file}.tmp`, JSON.stringify(saved, null, 1)); fs.renameSync(`${file}.tmp`, file);
       } catch (e) { failed ??= e; }
     }
   };
@@ -117,10 +119,10 @@ ${JSON.stringify([...ids].map((id) => byId[id]).filter(Boolean).map(({ id, claim
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const argv = process.argv.slice(2), opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; };
-  if (!opt("--project")) { console.error("usage: onscreen.mjs --project projects/<p> [--estimate] [--max-usd 2]"); process.exit(1); }
+  if (!opt("--project")) { console.error("usage: onscreen.mjs --project projects/<p> [--again] [--estimate] [--max-usd 2]"); process.exit(1); }
   const project = path.resolve(opt("--project")), P = (f) => path.join(project, f);
   for (const f of ["facts.json", "lines.json", "scenes.json"]) if (!fs.existsSync(P(f))) { console.error(`No ${f} in ${opt("--project")}: the film's script comes first (tools/script-agent/run.mjs)`); process.exit(1); }
-  const film = { project, scenes: J(P("scenes.json")).scenes, lines: J(P("lines.json")), facts: J(P("facts.json")), chapters: fs.existsSync(P("chapters.json")) ? J(P("chapters.json")) : [] }, left = unread(film);
+  const film = { project, scenes: J(P("scenes.json")).scenes, lines: J(P("lines.json")), facts: J(P("facts.json")), chapters: fs.existsSync(P("chapters.json")) ? J(P("chapters.json")) : [], again: argv.includes("--again") }, left = unread(film);
   if (argv.includes("--estimate")) { console.log(left.shots ? `${left.items} items on ${left.shots} shots to read: about $${left.usd.toFixed(2)} (an estimate, not yet measured)` : "Everything on screen has been read as it now stands."); process.exit(0); }
   const { startRun } = await import("../lib/runlog.mjs"), { parseLimit, setLimit } = await import("../lib/budget.mjs"), { checkScript } = await import("../lib/checks.mjs");
   let limit; try { limit = argv.includes("--max-usd") ? parseLimit(opt("--max-usd")) : Math.max(0.5, left.usd * 2); } catch (e) { console.error(e.message); process.exit(1); }

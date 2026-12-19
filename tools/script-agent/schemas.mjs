@@ -193,6 +193,44 @@ export const Continuity = z.object({
   other_issues: z.array(z.string()).describe("Repeated points across chapters, dangling references, contradictions between chapters; empty if none"),
 });
 
+// The story checks (tools/script-agent/story.mjs): the plan before writing, then the script as a first-time viewer hears it.
+export const OutlineCheck = z.object({
+  questions: z.array(z.object({
+    question: z.string(),
+    state: z.enum(["covered", "no_beat", "no_fact"]),
+    chapter: z.string().describe("The chapter that answers it, or should"),
+    fact_ids: z.array(z.string()).describe("The facts that answer it; empty for no_fact"),
+    beat: z.string().describe("no_beat and no_fact: the beat to add, one sentence; else empty"),
+    after: z.number().describe("The number of the beat it goes after; 0 for first in the chapter"),
+    gap: z.string().describe("no_fact: exactly what to find out; else empty"),
+  })).describe("4 to 8, in the order the film should answer them"),
+  leave_out: z.array(z.object({ chapter: z.string(), beat: z.number().describe("The beat's number in the plan"), why: z.string() })),
+});
+export const ViewerRead = z.object({
+  question: z.string(),
+  answer: z.string(),
+  answered: z.enum(["yes", "partly", "no"]),
+  gaps: z.array(z.object({
+    kind: z.enum(["unanswered", "unexplained", "motive", "unfinished", "order"]),
+    line: z.string().describe("The id of the line where it is noticed"),
+    what: z.string().describe("The question the viewer is left with"),
+    why: z.string().describe("Why the main question needs it, one sentence"),
+  })),
+  ending: z.string(),
+});
+export const StorySort = z.object({
+  gaps: z.array(z.object({
+    gap: z.number().describe("The number of the viewer's question; 0 for one they did not notice"),
+    what: z.string().describe("The question, in plain words"),
+    why: z.string(),
+    state: z.enum(["answered", "have_fact", "no_fact", "on_purpose"]),
+    weakens: z.boolean(),
+    line: z.string(),
+    fact_ids: z.array(z.string()),
+    fix: z.string(),
+  })),
+});
+
 // The check of what is written on screen (tools/script-agent/onscreen.mjs).
 export const ScreenCheck = z.object({
   items: z.array(z.object({

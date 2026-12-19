@@ -7,7 +7,7 @@ import { useApprovals, type Project } from "@/lib/api";
 import { ago, clock, many, money, plain, size, took } from "@/lib/format";
 import { Notes, Page, State, stageLevel, stageWord } from "@/parts/bits";
 import { RunButton } from "@/parts/run";
-import { waitingCount } from "@/pages/approvals";
+import { waitingCount } from "@/pages/downloads";
 import { Found } from "@/pages/corrections";
 
 // The one thing to do now. Everything else on the page is there to be checked, not worked through.
@@ -18,7 +18,7 @@ function Next({ p }: { p: Project }) {
     st.script.state === "not run" ? ["Write the script", "Claude researches the topic and plans every picture. You see the cost first.", act("script", "See the cost")]
     : st.script.state === "failed" ? ["The script did not finish", "What it finished is kept, so it carries on from there.", act("script", "Carry on")]
     : st.assets.state === "not run" ? ["Find the pictures", "Searches public archives for every photo and document. Nothing is downloaded yet.", act("find-pictures", "Search the archives")]
-    : n > 0 ? [`${many(n, "thing")} to approve`, "Pictures, film, posts or map data are picked and waiting for your yes.", go("approvals", "Review them")]
+    : n > 0 ? [`${many(n, "thing")} to download`, "Pictures, film, posts or map data are picked and waiting for your yes.", go("downloads", "Review them")]
     : ["not run", "stale", "check failed"].includes(st.voice.state) ? [st.voice.state === "not run" ? "Record the narration" : "Record the changed lines", st.voice.stale ?? "Read the script through first: recording costs money, reading does not.", <><RunButton project={p.slug} action="voice">See the cost</RunButton>{st.voice.state === "not run" && <RunButton project={p.slug} action="test-voice" variant="outline">Use the free test voice</RunButton>}</>]
     : ["not run", "stale", "failed"].includes(st.plan.state) ? ["Update the preview", "Puts your latest words and pictures on the timeline. Takes a few seconds.", act("plan", "Update it")]
     : notes.length && (!p.video || p.video.old || changed > 0) ? [`${many(notes.length, "note")} to settle before you render`, "You said something was wrong. Look at what has changed and close what is right now.", <>{go("corrections", "See them")}<RunButton project={p.slug} action="render" variant="outline">Render anyway</RunButton></>]

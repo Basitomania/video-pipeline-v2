@@ -71,6 +71,9 @@ const whole = (x: Project): Project => (x.wrong ? x : { ...x, wrong: { list: [],
 export const useProject = (p: string) => useQuery<Project, ApiError>({ queryKey: ["p", p, "state"], queryFn: () => api<Project>(`/projects/${p}`), select: whole });
 export const useScript = (p: string) => q<ScriptData>(["p", p, "script"], `/projects/${p}/script`);
 export const useBoard = (p: string) => q<Board>(["p", p, "board"], `/projects/${p}/board`);
+type Left = { shots: number; items: number; usd: number };
+export type Checks = { screen: { at: string | null; left: Left; all: Left } | null; news: { at: string | null; fresh: boolean; edited: number; low: number; high: number } | null; story: { at: string | null; changed: boolean; gaps: number; low: number; high: number } | null };
+export const useChecks = (p: string, on: boolean) => q<Checks>(["p", p, "checks"], `/projects/${p}/checks`, on);
 export const useApprovals = (p: string) => q<Approvals>(["p", p, "approvals"], `/projects/${p}/approvals`);
 export const usePublish = (p: string) => q<Publish>(["p", p, "publish"], `/projects/${p}/publish`);
 export const useEdits = (p: string, on: boolean) => q<Edit[]>(["p", p, "history"], `/projects/${p}/history`, on);

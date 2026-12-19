@@ -8,6 +8,7 @@ import { api, refresh, type Project, type Wrong } from "@/lib/api";
 import { ago, many, plain } from "@/lib/format";
 import { Empty, Page, Tab } from "@/parts/bits";
 import { NoteCard } from "@/parts/notes";
+import { CheckNow } from "@/parts/checks";
 import { ScreenNote } from "@/parts/right";
 import { RunButton } from "@/parts/run";
 
@@ -35,7 +36,7 @@ const Group = ({ title, note, children }: { title: string; note: string; childre
 export function Corrections({ p }: { p: Project; sel: string | null }) {
   const [closed, setClosed] = useState(false), { list, settled, closed: shut } = p.wrong, mine = list.filter((x) => x.note).map((x) => x.note!), look = mine.filter((n) => n.now === "look"), open = mine.filter((n) => n.now === "open"), found = list.filter((x) => !x.note);
   return (
-    <Page title="Corrections" note="What is not right yet. Your notes come from the Preview: pause the film and press “Something’s wrong”. A note closes only when you have looked and said so." actions={p.film && <Button asChild variant="outline"><Link href={`/film/${p.slug}/preview`}>Watch the film</Link></Button>}>
+    <Page title="Corrections" note="What is not right yet. Your notes come from the Preview: pause the film and press “Something’s wrong”. A note closes only when you have looked and said so." actions={<>{p.film && <Button asChild variant="outline"><Link href={`/film/${p.slug}/preview`}>Watch the film</Link></Button>}<CheckNow slug={p.slug} /></>}>
       <div className="mb-6 flex gap-1"><Tab on={!closed} pick={() => setClosed(false)} label="To do" n={list.length} /><Tab on={closed} pick={() => setClosed(true)} label="Closed" n={shut.length + settled.length} /></div>
       {closed ? shut.length + settled.length ? <>{!!shut.length && <Group title="Your notes" note="If one of these shots changes, its note asks you to look again.">{[...shut].reverse().map((n) => <NoteCard key={n.id} slug={p.slug} n={n} />)}</Group>}{!!settled.length && <Group title="Dealt with" note="These come back if the check says something new."><ul className="space-y-3">{settled.map((x) => <li key={x.id} className="flex items-start gap-2 text-[13px] leading-snug"><Check className="mt-0.5 size-3.5 shrink-0 text-ok" /><div className="min-w-0 flex-1"><p className="max-w-[76ch] break-words">{plain(x.text)}</p><p className="text-muted-foreground">{ago(x.at!)}</p></div><Button variant="ghost" size="xs" onClick={() => void settle(p.slug, x.text, true)}><Undo2 />Undo</Button></li>)}</ul></Group>}</> : <Empty title="Nothing closed yet" />
         : list.length ? <>{!!look.length && <Group title="Look again" note="These may be right now. Watch the moment, then say so.">{look.map((n) => <NoteCard key={n.id} slug={p.slug} n={n} />)}</Group>}{!!open.length && <Group title="Your notes" note="Waiting for a fix. Change the shot or the words here, or ask Claude Code to “fix the open notes”.">{open.map((n) => <NoteCard key={n.id} slug={p.slug} n={n} />)}</Group>}{!!found.length && <Group title="From the checks" note="The checks know only the fact sheet, so they can be mistaken.">{found.map((x) => <Found key={`${x.kind}${x.id}`} slug={p.slug} x={x} />)}</Group>}</>

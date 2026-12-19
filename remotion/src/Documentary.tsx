@@ -29,10 +29,17 @@ export const Documentary: React.FC<{ project: string; timeline: Timeline | null 
         })}
       </TransitionSeries>
       <Captions timeline={timeline} />
+      <Opening timeline={timeline} />
       <Ending timeline={timeline} />
       <Audio src={staticFile(`${project}/${timeline.audio}`)} />
     </AbsoluteFill>
   );
+};
+
+// Without a chapter card, the first shot rises out of black while the music comes up, ahead of the voice.
+const Opening: React.FC<{ timeline: Timeline }> = ({ timeline }) => {
+  const t = useCurrentFrame() / timeline.fps;
+  return timeline.chapterCards !== "opening" || t > 1.5 ? null : <AbsoluteFill style={{ background: "#000", opacity: 1 - ease(0.1, 1.5, t) }} />;
 };
 
 // A film closes on black rather than stopping on its last picture. A Short does not: it loops.

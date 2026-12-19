@@ -18,9 +18,9 @@ Runs the same tools as the commands below, on the same project files, so both ca
 
 - **Overview**: the next thing to do, every stage, chapters, checks, screen time. **Script**: each line beside its facts,
   its recording, and what to check. **Storyboard**: every shot; change its picture, words, 3D set or starting word, and draft
-  only that shot. **Preview**: the film or a Short played live from its timeline, before any rendering. **Approvals**:
-  pictures, film, posts and map data, with licence, source and size. **Corrections**: everything that is not right yet
-  (see "When something is wrong"). **Publish**: thumbnails, titles, description, Shorts.
+  only that shot. **Preview**: the film or a Short played live from its timeline, before any rendering. **Downloads**:
+  pictures, film, posts and map data waiting for your yes, with licence, source and size. **Corrections**: everything that is
+  not right yet (see "When something is wrong"); **Check now** there shows when each check last ran and what it costs. **Publish**: thumbnails, titles, description, Shorts.
   **Runs**: live logs, stop, run again, and everything run from a terminal too. **Ideas**: what to make next (see "0. Ideas").
 - **The strip** along the bottom is the film: a filled block is a shot rendered as it stands, a hollow one has changed since.
 - **When something is wrong**, pause the Preview and press **Something's wrong** (or N): the note keeps the shot, the moment
@@ -84,9 +84,9 @@ node tools/script-agent/run.mjs --topic "..." --minutes 35 --estimate
 node tools/script-agent/run.mjs --topic "..." --minutes 35 --out projects/<slug>
 ```
 
-Research → fact sheet → outline (chapters) → top-up research for gaps → per chapter:
-write → fact-check at source → revise and re-check → polish and re-check → scene plan,
-then one continuity read of the whole script (do the setups pay off? repeats? contradictions?), one evidence-board plan over the whole video (which text-card scenes become board shots),
+Research → fact sheet → outline (chapters), checked for holes → top-up research for gaps → per chapter:
+write → fact-check at source → revise and re-check → polish and re-check, then the story check over the whole script,
+then a scene plan per chapter, one continuity read of the whole script (do the setups pay off? repeats? contradictions?), one evidence-board plan over the whole video (which text-card scenes become board shots),
 and a fact-check of everything written on screen.
 Everything is saved under `projects/<slug>/chapters/<id>/`, so a stopped run goes on when you give the same command again: only
 what is missing is made. `--from <stage>` redoes a stage onward; what it replaces is kept in `stages.before-<time>/`.
@@ -98,6 +98,27 @@ known when it ends, so the last ones can go over by as much as they cost more th
 Read `script.md` before recording: it lists every line the fact-checker rewrote and why, and any
 continuity problems with a suggested one-line fix (these are not applied automatically).
 To correct a line, change it in the Studio or in `lines.json`. `--from report` rebuilds the other files without any model call.
+
+### Does it answer its own question?
+
+Every line can be true and the film still leave out how or why. Two checks look for that (`tools/script-agent/story.mjs`,
+`tools/lib/story.mjs`); `--no-story` skips them.
+
+- **The outline, before writing.** The central question is broken into the questions a viewer needs answered, and each needs a
+  beat and a fact. What has no fact is researched. A beat needs about 70 words, so a crowded chapter loses the ones the answer
+  needs least; the log says what was left out, and when the film is too short for its story.
+- **The script, before any picture is planned.** A first-time viewer, who gets only the spoken words, says what they are
+  still asking. An editor compares that with the facts: told already, known but not told, not known, or left out on purpose. At most
+  five gaps that weaken the answer are closed: looked up if need be, written in (the script may grow by a fifth), fact-checked at the
+  source. Then it is read once more. What is still missing is listed in `script.md` and on Corrections, for you.
+
+A script that was finished before is never rewritten by this unless you ask with `--from story` (paid; its pictures are planned
+again after it). To only see what is missing:
+
+```bash
+node tools/script-agent/story.mjs --project projects/<slug> --estimate    # the cost, and stop
+node tools/script-agent/story.mjs --project projects/<slug>               # check (paid, about $0.15 for a 7-minute film); changes nothing
+```
 
 ### Your own changes
 
@@ -126,6 +147,7 @@ changing pictures, read the changed ones:
 ```bash
 node tools/script-agent/onscreen.mjs --project projects/<slug> --estimate    # what is unread, and the cost
 node tools/script-agent/onscreen.mjs --project projects/<slug>               # read it (paid); changes nothing itself
+node tools/script-agent/onscreen.mjs --project projects/<slug> --again       # read every shot again, not only what changed
 ```
 
 The status page also checks, for free, that the numbers on screen are in the facts behind them.
@@ -304,7 +326,13 @@ box and link from cited facts; otherwise the scene becomes a data card).
 large serif) in a 3-second pause that the plan opens in the narration: every word after it moves later and the voice
 track gets the same silence, so the music carries the beat (its chapter crossfade lands there). The chapter list for
 YouTube points at the cards. `--chapter-cards skip-first` keeps the cold open going straight into the first line;
-`--chapter-cards none` goes back to a banner over the chapter's first shot (works on both `plan.mjs` and `remotion.mjs`).
+`--chapter-cards opening` has no cards or chapter titles at all: the music still plays alone for three seconds at the start, over
+the first shot; `--chapter-cards none` goes back to a banner over the chapter's first shot. To keep a choice for a film, put it in
+`projects/<slug>/film.json`: `{ "chapter_cards": "opening" }`. YouTube's chapter list is the same either way.
+
+**Credits on screen.** A photo whose licence asks for no credit (public domain, CC0) shows none; it is in the package's
+`sources.txt`. One that asks for it, or whose licence is not clear, always does. Pages, posts, archive film and street maps always
+say where they are from (`tools/lib/film.mjs`).
 
 **Country fills.** A map's `fills` wash countries in red (the subject) or gold (a second party) as the narrator
 names them: `{ "countries": ["Panama"], "label": "", "color": "red", "say": "declared independence", "fact_ids": ["F17"] }`.

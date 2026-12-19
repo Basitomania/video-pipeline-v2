@@ -25,10 +25,13 @@ function fill(schema, value, defs) {
 function claude(body) {
   const b = JSON.parse(body), system = typeof b.system === "string" ? b.system : (b.system ?? []).map((x) => x.text).join("\n");
   const prompt = typeof b.messages[0].content === "string" ? b.messages[0].content : b.messages[0].content.map((x) => x.text ?? "").join("\n");
-  const { stage, reply } = answer(system, prompt), schema = b.output_config?.format?.schema;
+  const { stage, reply } = answer(system, prompt), words = prompt.match(/match this JSON schema[^\n]*\n(\{.*\})$/s), schema = b.output_config?.format?.schema ?? (words ? JSON.parse(words[1]) : undefined);
+  // The API refuses a form with too many kinds of field; the same form asked for in words is answered, the first time badly.
+  if (process.env.SELFTEST_BIG === stage && !words) return json({ type: "error", error: { type: "invalid_request_error", message: "The compiled grammar is too large, which would cause performance issues." } }, 400);
   // An answer may come with search results, as { text, found: [addresses] }.
   const found = reply.found ?? []; if (reply.found) { note({ service: "claude", stage, prompt }); return stream(b.model, [{ type: "web_search_tool_result", tool_use_id: "srvtoolu_test", content: found.map((url) => ({ type: "web_search_result", url, title: "Found", encrypted_content: "", page_age: null })) }], reply.text); }
   let text = typeof reply === "string" ? reply : JSON.stringify(schema ? fill(schema, reply, schema.$defs ?? schema.definitions) : reply);
+  if (words) text = b.messages.length > 1 ? `Here it is:\n\`\`\`json\n${text}\n\`\`\`` : '{"scenes": [{"id": 1}]}';
   // A long search can be paused by the server: the first research answer stops half-way, and the agent must resume it.
   let stop = "end_turn";
   if (stage === "research") { const half = Math.floor(text.length / 2), resumed = b.messages.length > 1; text = resumed ? text.slice(half) : text.slice(0, half); if (!resumed) stop = "pause_turn"; }

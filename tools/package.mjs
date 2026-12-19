@@ -17,6 +17,7 @@ import { promisify } from "node:util";
 import { buildPlan, chapterStamps, imageSize } from "./assemble/plan.mjs";
 import { startRun } from "./lib/runlog.mjs";
 import { ROOT } from "./lib/checks.mjs";
+import { mustCredit } from "./lib/film.mjs";
 import { checkWords, LIMITS } from "./lib/package.mjs";
 
 const argv = process.argv.slice(2), opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; };
@@ -83,7 +84,7 @@ await Promise.all(todo.map(async (t) => {
 fs.rmSync(work, { recursive: true, force: true });
 
 // ---------------------------------------------------------------- chapters and subtitles, on the film's clock
-const cards = tl.clips.filter((c) => c.visual === "chapter_card").length, mode = !cards ? "none" : cards < tl.chapters.length ? "skip-first" : "all";
+const cards = tl.clips.filter((c) => c.visual === "chapter_card").length, mode = tl.chapterCards ?? (!cards ? "none" : cards < tl.chapters.length ? "skip-first" : "all");
 const warn = console.warn; console.warn = () => {}; // the plan's own warnings belong to the plan step
 const { cap } = buildPlan(project, { chapterCards: mode }); console.warn = warn;
 const lineStart = Object.fromEntries(J(P("lines.json")).map((l, i) => [l.id, cap.lines[i].start]));
@@ -103,12 +104,13 @@ const facts = J(P("facts.json")), factById = Object.fromEntries(facts.facts.map(
 const citedIds = new Set(J(P("lines.json")).flatMap((l) => l.fact_ids).flatMap((id) => factById[id]?.source_ids ?? []));
 const sources = facts.sources.filter((s) => citedIds.has(s.id) && s.kind !== "other");
 // Credits only for pictures the film shows: the files in its timeline, matched to CREDITS.md by scene.
-const shown = new Set((JSON.stringify(tl.clips).match(/C\d+-S\d+[a-z]?(?=\.(?:jpg|png|webp|post|footage))/g) ?? []));
+const shown = new Set((JSON.stringify(tl.clips).match(/C\d+-S\d+[a-z]?(?=\.(?:jpg|png|webp|post|footage|own\d))/g) ?? []));
 const credits = has(P("assets", "CREDITS.md")) ? fs.readFileSync(P("assets", "CREDITS.md"), "utf8").split("\n").flatMap((l) => {
   const m = l.match(/^- ([\w-]+): (.*)$/); if (!m || !shown.has(m[1])) return [];
-  const url = m[2].match(/https?:\/\/\S+$/)?.[0] ?? ""; return url ? [{ what: clean(m[2].replace(url, "").replace(/\.(jpe?g|png|tiff?)\b/i, "")).replace(/[.\s]+$/, "").replace(/^post by/, "Post by"), url }] : [];
+  // A picture added by hand ends with its file's name, and may have no address.
+  const line = m[2].replace(/\s*\([\w-]+\.own\d+\.\w+\)\s*$/, ""), own = line !== m[2], url = line.match(/https?:\/\/\S+$/)?.[0] ?? ""; return url || own ? [{ own, what: clean(line.replace(url, "").replace(/\.(jpe?g|png|tiff?)\b/i, "")).replace(/[.\s]+$/, "").replace(/^post by/, "Post by"), url }] : [];
 }) : [];
-const unique = [...new Map(credits.map((c) => [c.url, c])).values()];
+const unique = [...new Map(credits.map((c) => [c.url || c.what, c])).values()];
 const music = has(P("music", "CREDITS.txt")) ? fs.readFileSync(P("music", "CREDITS.txt"), "utf8").split("\n").map(clean).filter(Boolean) : [];
 const maps = [tl.clips.some((c) => c.map) && "Maps: Natural Earth (today's borders)", tl.clips.some((c) => c.map?.terrain) && "Elevation: Mapzen / AWS Terrain Tiles (SRTM, GMTED, ETOPO1)",
   tl.clips.some((c) => c.city) && "City buildings: © OpenStreetMap contributors (ODbL)"].filter(Boolean);
@@ -116,20 +118,20 @@ const made = [tl.clips.some((c) => c.scene3d || c.city) && "3D scenes are illust
 // As full as fits. Step by step: shorter titles; public-domain pictures as one line naming the collections (they need no
 // credit; a licence that does, like CC BY, is always spelled out); then the most used sources, with the whole list in
 // sources.txt for the first comment.
-const needsCredit = (c) => /\bCC[ -]?BY|attribution|GFDL|^post by/i.test(c.what);
+const needsCredit = (c) => /\bCC[ -]?BY|attribution|GFDL|^post by|\bnot (in the )?public domain/i.test(c.what) || (c.own && mustCredit(c.what) && !/government work|for this film/i.test(c.what));
 const house = (u) => ({ "commons.wikimedia.org": "Wikimedia Commons", "en.wikisource.org": "Wikisource", "archive.org": "Internet Archive", "www.loc.gov": "Library of Congress" }[new URL(u).host] ?? new URL(u).host.replace(/^www\./, ""));
 const uses = (s) => facts.facts.filter((f) => f.source_ids.includes(s.id)).length;
 const block = (head, lines) => (lines.length ? `\n${head}\n${lines.join("\n")}\n` : "");
 // A long publisher loses its bracketed details (author, volume) rather than being cut off inside them.
 const by = (p) => cut(p.length > 50 ? p.replace(/\s*\([^)]*\)\s*$/, "") : p, 50);
 const source = (s, n, publisher = true) => `${cut(clean(s.title), n)}${publisher ? `, ${by(clean(s.publisher))}` : ""}: ${s.url}`;
-const picture = (c, n) => `${cut(c.what, n)}: ${c.url}`;
+const picture = (c, n) => cut(c.what, n) + (c.url ? `: ${c.url}` : "");
 function describe({ n, pictures, keep = sources.length, publisher = true }) {
   const must = unique.filter(needsCredit), rest = unique.filter((c) => !needsCredit(c));
   const best = [...sources].sort((a, b) => uses(b) - uses(a)).slice(0, keep), listed = sources.filter((s) => best.includes(s));
   return [clean(pack.description.hook), "", pack.description.body.map(clean).join("\n\n"), block("CHAPTERS", stamps.split("\n")),
     block("SOURCES", [...listed.map((s) => source(s, n, publisher)), ...(keep < sources.length ? [`The other ${sources.length - keep} are in the first comment.`] : [])]),
-    block("PICTURES", pictures ? unique.map((c) => picture(c, n)) : [...must.map((c) => picture(c, 200)), ...(rest.length ? [`Photos, film and pages in the public domain or free of known restrictions, from ${[...new Set(rest.map((c) => house(c.url)))].join(", ")}.`] : [])]),
+    block("PICTURES", pictures ? unique.map((c) => picture(c, n)) : [...must.map((c) => picture(c, 200)), ...(rest.length ? [`Photos, film and pages in the public domain or free of known restrictions, from ${[...new Set(rest.filter((c) => c.url).map((c) => house(c.url)))].join(", ")}.`] : [])]),
     block("MAPS AND MUSIC", [...maps, ...music]), made.length ? `\n${made.join(" ")}` : "", `\n${pack.hashtags.join(" ")}`].join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
 }
 const steps = [{ n: 200, pictures: true }, { n: 100, pictures: true }, { n: 100, pictures: false }, { n: 60, pictures: false }, ...[200, 100, 80, 65, 50].map((n) => ({ n, pictures: false, publisher: false }))];

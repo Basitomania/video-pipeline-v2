@@ -45,7 +45,7 @@ export const Shot: React.FC<{ clip: Clip; project: string; fps: number }> = ({ c
   return (
     <AbsoluteFill>
       <Backdrop t={t} />
-      {card && clip.backdrop && <PhotoGround file={src(clip.backdrop.file)} t={t} D={D} />}
+      {card && clip.backdrop && <PhotoGround file={src(clip.backdrop.file)} vivid={clip.backdrop.vivid} t={t} D={D} />}
       {body}
       {clip.chapter && <ChapterBanner chapter={clip.chapter} t={t} />}
       {/* A document page carries its source in its own strip. */}
@@ -55,12 +55,13 @@ export const Shot: React.FC<{ clip: Clip; project: string; fps: number }> = ({ c
 };
 
 // A photo or page behind a card: full frame, toned down and softened so the card reads, drifting slowly.
-const PhotoGround: React.FC<{ file: string; t: number; D: number }> = ({ file, t, D }) => {
+// "vivid" keeps the colours, for a picture that is its colours (a flag).
+const PhotoGround: React.FC<{ file: string; vivid?: boolean; t: number; D: number }> = ({ file, vivid, t, D }) => {
   const u = Math.min(1, t / Math.max(D, 1));
   return (
     <AbsoluteFill style={{ overflow: "hidden", opacity: ease(0, 0.6, t) }}>
       <Img src={file} style={{ position: "absolute", inset: -40, width: "calc(100% + 80px)", height: "calc(100% + 80px)", objectFit: "cover", objectPosition: "50% 30%",
-        filter: "grayscale(0.85) sepia(0.25) brightness(0.36) contrast(1.05) blur(1.5px)", transform: `scale(${1.06 + 0.07 * u}) translateX(${-14 * u}px)` }} />
+        filter: vivid ? "saturate(0.9) brightness(0.5) blur(1px)" : "grayscale(0.85) sepia(0.25) brightness(0.36) contrast(1.05) blur(1.5px)", transform: `scale(${1.06 + 0.07 * u}) translateX(${-14 * u}px)` }} />
       <AbsoluteFill style={{ background: "radial-gradient(ellipse 70% 65% at 50% 45%, #0a090866 0%, #0a0908d9 100%)" }} />
     </AbsoluteFill>
   );
