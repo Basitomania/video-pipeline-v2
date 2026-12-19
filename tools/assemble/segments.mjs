@@ -51,7 +51,7 @@ const codeCache = {};
 const codeHash = (visual) => (codeCache[visual] ??= sha(codeFiles(visual).map((f) => path.relative(src, f) + fs.readFileSync(f, "utf8")).join("\0")));
 
 // Every file a clip names, wherever in its spec the name is, by content.
-function filesIn(value, pub, found = new Set()) {
+export function filesIn(value, pub, found = new Set()) {
   if (typeof value === "string") { if (value && value.length < 200 && /\.\w{2,5}$/.test(value) && fs.existsSync(path.join(pub, value))) found.add(value); }
   else if (value && typeof value === "object") for (const v of Object.values(value)) filesIn(v, pub, found);
   return found;
@@ -139,6 +139,25 @@ export async function renderSegments(project, segments, { quality = "final", onD
     fs.rmSync(serveUrl, { recursive: true, force: true }); // the bundle; its public folder is only a link
   }
   return todo.length;
+}
+
+// One frame of the film as it stands, as a picture half the film's size. From the shot's kept clip when it has one, which takes
+// a moment; else drawn, which takes about as long as starting a render.
+export async function frameOf(project, timeline, frame, out) {
+  const find = (q) => segmentsOf(project, timeline, q).find((s) => frame >= s.from && frame < s.from + s.frames), kept = ["final", "draft"].map(find).find((s) => s?.cached), width = Math.round(timeline.width / 2);
+  fs.mkdirSync(path.dirname(out), { recursive: true }); const tmp = `${out}.${process.pid}.tmp.jpg`;
+  try {
+    if (kept) execFileSync("ffmpeg", ["-v", "error", "-y", "-i", kept.file, "-vf", `select=eq(n\\,${frame - kept.from}),scale=${width}:-2`, "-frames:v", "1", "-q:v", "3", tmp]);
+    else {
+      const require = createRequire(path.join(remotionDir, "package.json")), { bundle } = require("@remotion/bundler"), { renderStill, selectComposition } = require("@remotion/renderer");
+      const serveUrl = await bundle({ entryPoint: path.join(src, "index.ts"), publicDir: path.join(remotionDir, "public"), symlinkPublicDir: true });
+      try {
+        const common = { serveUrl, inputProps: { project: path.basename(project), ...(timeline.format ? { format: timeline.format } : {}) }, browserExecutable: chrome(), chromiumOptions: { gl: "angle" }, logLevel: "error" };
+        await renderStill({ ...common, composition: await selectComposition({ ...common, id: "Documentary" }), frame, output: tmp, imageFormat: "jpeg", jpegQuality: 85, scale: 0.5 });
+      } finally { fs.rmSync(serveUrl, { recursive: true, force: true }); }
+    }
+    fs.renameSync(tmp, out); return !!kept;
+  } finally { fs.rmSync(tmp, { force: true }); }
 }
 
 export const packets = (f) => +execFileSync("ffprobe", ["-v", "error", "-count_packets", "-select_streams", "v:0", "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", f]).toString().trim().replace(/,$/, "");

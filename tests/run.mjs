@@ -323,6 +323,32 @@ function thumb(film, c, jpg) {
   execFileSync("ffmpeg", ["-v", "error", "-y", "-ss", at, "-i", film, "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "3", jpg]);
   return execFileSync("ffmpeg", ["-v", "error", "-i", jpg, "-vf", `scale=${GW}:${GH}:flags=area,format=gray`, "-f", "rawvideo", "pipe:1"]);
 }
+// What you noted while watching: where it is kept, when it asks you to look again, and that only you close it.
+async function notes() {
+  const lib = await import(path.join(root, "tools/lib/notes.mjs")), tf = path.join(made[0], "timeline.json"), was = fs.readFileSync(tf, "utf8"), tl = JSON.parse(was), no = (fn) => { try { fn(); return false; } catch (e) { return e instanceof lib.NoteError; } };
+  const c = tl.clips.find((c) => c.id === "C2-S3"), one = () => { const { now, why, frame, shot } = lib.readNotes(project)[0]; return [shot, now, why, frame - c.from]; }, put = (fn) => { const t = JSON.parse(was); fn(t.clips.find((x) => x.id === "C2-S3"), t); W(tf, t); }, answer = (what, text) => lib.answerNote(project, "N1", { do: what, text });
+  is("a note needs words, and a moment in the film", [no(() => lib.addNote(project, { frame: c.from, text: " " })), no(() => lib.addNote(project, { frame: 1e9, text: "Too late" })), no(() => lib.addNote(project, { text: "No moment" })), no(() => lib.addNote(project, { what: "../x", frame: 1, text: "Elsewhere" })), no(() => lib.addNote(project, { what: "S9", frame: 1, text: "No such Short" })), lib.readNotes(project).length], [true, true, true, true, true, 0]);
+  lib.addNote(project, { frame: c.from + 20, text: "Wrong number" }); is("it knows its shot and line", [one(), lib.readNotes(project)[0].line], [["C2-S3", "open", null, 20], J(P("scenes.json")).scenes.find((s) => s.id === "C2-S3").line_id]);
+  put((x, t) => { for (const y of t.clips) y.from += 45; for (const q of [...(t.captions ?? []), ...(t.words ?? [])]) { q.start += 1.5; q.end += 1.5; } }); is("a shot that only moved keeps its note where it was", one(), ["C2-S3", "open", null, 65]);
+  put((x) => { x.text = ["Other words"]; }); is("a shot that changed asks you to look", one(), ["C2-S3", "look", "changed", 20]);
+  answer("still", "The colour too"); is("still wrong: open again, for the shot as it is now", [one().slice(1, 3), lib.readNotes(project)[0].log.at(-1).text], [["open", null], "The colour too"]);
+  is("who fixed it has to say what was changed", no(() => answer("fixed", ""))); answer("fixed", "New colour"); is("and then you look, it is not closed", one().slice(1, 3), ["look", "fixed"]);
+  answer("close"); is("you close it", [one().slice(1, 3), lib.openNotes(project).length], [["closed", null], 0]);
+  fs.writeFileSync(tf, was); is("a closed one asks again if the shot changes", one().slice(1, 3), ["look", "again"]);
+  W(tf, { ...tl, clips: tl.clips.filter((x) => x.id !== "C2-S3") }); is("a shot that is gone is said to be gone", [lib.readNotes(project)[0].why, lib.readNotes(project)[0].frame], ["gone", null]);
+  fs.renameSync(tf, `${tf}.away`); is("while the preview is rebuilt, nothing is said to have changed, or written", [lib.readNotes(project)[0].now, no(() => answer("close"))], ["closed", true]); fs.renameSync(`${tf}.away`, tf); fs.writeFileSync(tf, was);
+  // The Studio asks what is missing whenever the project changes: an answer that changes the project would set it off again, for ever.
+  const logged = () => fs.statSync(P("runs", "events.jsonl")).size, size0 = logged(); await tool("maps/city.mjs"); await tool("maps/terrain.mjs"); is("asking what is missing writes nothing down", logged(), size0);
+  is("the list for whoever fixes it", /N1 {2}Film {2}C2-S3 .*\n +Wrong number/.test(await tool("notes.mjs")));
+  // The one list: steps of the work stay out, what you ticked off stays off until it says something else.
+  const todo = [{ level: "warn", text: "Voice is stale", step: true }, { level: "info", text: "A remark", done: true }, { level: "fail", text: "Broken", scene: "C1-S1" }], lines = [{ id: "C1-L1", notes: [{ level: "warn", path: "numbers", text: "15 is in none" }] }], all = (d) => lib.corrections({ notes: lib.readNotes(project), todo, lines, filmed: true, done: lib.loadNotes(project).done, ...d });
+  is("notes, checks, lines and the news in one list", all().list.map((x) => x.kind), ["note", "check", "check", "line", "check"]);
+  lib.settle(project, "A remark"); is("what you dealt with leaves it", [all().list.length, all().settled.map((x) => x.text), no(() => lib.settle(project, "A remark"))], [4, ["A remark"], true]);
+  is("other words come back", lib.corrections({ todo: [{ level: "info", text: "Another remark", done: true }], done: lib.loadNotes(project).done }).list.length, 1); lib.settle(project, "A remark", true); is("and it can be taken back", all().list.length, 5);
+  is("the fact-checker's remarks know their line", lib.remarks("**C1-L1** Text\n> Rewritten: why\n> Later note: x\n\n**C1-L2** More\n> Other"), [{ line: "C1-L1", text: "Rewritten: why" }, { line: "C1-L2", text: "Other" }]);
+  answer("remove"); is("a note can be deleted, and its number is not used again", [lib.readNotes(project).length, lib.addNote(project, { frame: c.from + 20, text: "Again" }).id], [0, "N2"]); fs.rmSync(P("notes.json"));
+}
+
 async function render() {
   const film = P("film-out.mp4"), draft = () => tool("assemble/remotion.mjs", "--draft", ...(flag("blender") ? [] : ["--no-3d"]), "--out", film);
   await draft();
@@ -360,6 +386,10 @@ async function correction() {
   const s = J(P("scenes.json")), before = JSON.stringify(s, null, 2); s.scenes.find((x) => x.id === "C2-S3").on_screen_text = ["Ten miles"]; W(P("scenes.json"), s);
   is("a corrected shot renews itself and the next one only", await list(), ["C2-S3", "C2-S4"]);
   is("and cancels the yes to the cut", state(project, "cut"), "changed");
+  // The picture of a note's moment: drawn when the shot has changed since it was rendered, else cut from its kept clip.
+  const { addNote } = await import(path.join(root, "tools/lib/notes.mjs")), { frameOf } = await import(path.join(root, "tools/assemble/segments.mjs")), size = (f) => execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=width,height", "-of", "csv=p=0", f]).toString().trim();
+  const t = readTimeline(), at = (id) => t.clips.find((c) => c.id === id).from + 30; addNote(project, { frame: at("C2-S3"), text: "See this" }); const tf = path.join(made[0], "timeline.json"); fs.renameSync(tf, `${tf}.away`); setTimeout(() => fs.renameSync(`${tf}.away`, tf), 1500); await tool("notes.mjs", "--picture", "N1"); // asked while the preview is being rebuilt, it waits
+  is("a note gets its picture", size(P("notes", "N1.jpg")), `${t.width / 2},${t.height / 2}`); is("a shot rendered as it stands is not drawn again", [await frameOf(project, t, at("C2-S8"), P("notes", "kept.jpg")), size(P("notes", "kept.jpg"))], [true, `${t.width / 2},${t.height / 2}`]); fs.rmSync(P("notes"), { recursive: true }); fs.rmSync(P("notes.json"));
   fs.writeFileSync(P("scenes.json"), before); await tool("assemble/plan.mjs", "--remotion");
   is("put back as it was, the yes holds", state(project, "cut"), "approved");
 }
@@ -434,6 +464,7 @@ try {
   if (await step("Script agent", script)) {
     const both = await Promise.all([step("Archive pictures", assets), step("Voice", voice), step("Limit, going on, own changes", limits)]);
     if (both.every(Boolean) && await step("Plan", plan)) {
+      await step("Notes and corrections", notes);
       await apart; // the render gets the machine to itself
       if (!quick) { const drawn = await step("Render every kind of shot", render); if (drawn) { await step("Fix one shot", correction); await step("Upload package", pack); } }
       await step("Status page", status);

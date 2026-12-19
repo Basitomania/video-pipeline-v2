@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { cn } from "cn";
-import type { Project } from "@/lib/api";
+import { notesOf, type Project } from "@/lib/api";
 import { clock, kind } from "@/lib/format";
 
 // The whole film, one block for each shot, as wide as it is long. Filled: rendered as it stands. Hollow: changed since, so
@@ -8,7 +8,7 @@ import { clock, kind } from "@/lib/format";
 export function Strip({ p, selected, frame, onPick }: { p: Project; selected?: string | null; frame?: number | null; onPick: (id: string, frame: number) => void }) {
   const box = useRef<HTMLDivElement>(null), [over, setOver] = useState<{ id: string; x: number } | null>(null);
   if (!p.film || !p.shots.length) return null;
-  const total = p.film.frames, level = Object.fromEntries(p.scenes.map((s) => [s.id, s.level])), hot = over && p.shots.find((s) => s.id === over.id), todo = p.shots.filter((s) => !s.rendered).length;
+  const total = p.film.frames, level = Object.fromEntries([...p.scenes.map((s) => [s.id, s.level]), ...notesOf(p, () => true).map((n) => [n.shot, "fail"])]), hot = over && p.shots.find((s) => s.id === over.id), todo = p.shots.filter((s) => !s.rendered).length;
   return (
     <div className="relative border-t bg-rail px-4 pt-2 pb-3">
       <div className="mb-1 flex h-5 text-xs text-muted-foreground">{p.film.chapters.map((c, i) => { const end = p.film!.chapters[i + 1]?.start ?? p.film!.seconds; return <span key={c.id} className="truncate pr-3" style={{ width: `${((end - c.start) / p.film!.seconds) * 100}%` }}>{c.title}</span>; })}</div>

@@ -16,6 +16,7 @@ import { ACTIONS, REWRITES, ROOT, Refused, films, ideaFor, ideasNow, mapsMissing
 import * as jobs from "./jobs.mjs";
 import { EditError, editLine, editScene, history, ownPicture, readLine, rightNow, save, sayLineRight, sayRight, takeBackLineRight, takeBackRight, undo, visualsFor } from "../tools/lib/edit.mjs";
 import { IDEAS, IdeaError, keepWith, loadSettings, loadVideos, mark, saveSettings } from "../tools/lib/ideas.mjs";
+import { NoteError, addNote, answerNote, corrections, loadNotes, readNotes, remarks, settle } from "../tools/lib/notes.mjs";
 import { newsOf } from "../tools/lib/news.mjs";
 import { loadRight } from "../tools/lib/onscreen.mjs";
 import { SETS } from "../tools/render3d/clips.mjs";
@@ -99,6 +100,14 @@ function script(slug) {
   const right = loadRight(must(slug), "script"), read = (l) => { const { notes, right: yes } = readLine(l, facts, scenes, right); return { notes: [...moved(l), ...notes], right: yes }; };
   return { news, lines: lines.map((l) => ({ ...l, ...read(l), recorded: said[l.id] ? said[l.id].text.trim() === l.text.trim() : false, at: said[l.id] ? [said[l.id].start, said[l.id].end] : null })), facts, sources, sceneLines: Object.fromEntries(scenes.map((s) => [s.id, s.line_id])), voice: cap ? (cap.engine === "elevenlabs" ? "real" : "test") : null, audio: cap ? `/media/project/${slug}/audio/voice.wav?${Math.round(mtime(P("audio", "voice.wav")))}` : null };
 }
+// Everything that is not right yet: your notes, what the checks found, and what they leave for you to read.
+function wrong(slug, st) {
+  const P = (f) => path.join(must(slug), f), notes = readNotes(must(slug)), lines = script(slug)?.lines ?? [];
+  return corrections({ notes, todo: st.todo, lines, news: newsOf(must(slug)), filmed: !!st.video, history: has(P("script.md")) ? remarks(fs.readFileSync(P("script.md"), "utf8")) : [], done: loadNotes(must(slug)).done });
+}
+// The picture of a note's moment, made apart from the jobs: it is one frame, and the note should not wait for a render.
+let drawing = Promise.resolve();
+const picture = (slug, id) => { drawing = drawing.then(() => new Promise((ok) => { const c = spawn("node", [path.join(ROOT, "tools/notes.mjs"), "--project", `projects/${slug}`, "--picture", id], { cwd: ROOT, stdio: "ignore" }); c.on("error", ok); c.on("close", ok); })).then(() => send("changed", { project: slug })); };
 function board(slug) {
   const P = (...a) => path.join(must(slug), ...a); if (!has(P("scenes.json"))) return null;
   const assets = has(P("assets", "assets.json")) ? J(P("assets", "assets.json")) : {}, lines = J(P("lines.json")), right = rightNow(must(slug));
@@ -157,7 +166,10 @@ const routes = [
   ["GET", "/api/ideas", () => { const v = loadVideos(ideasDir), rivals = {}; for (const s of v) for (const [id, l] of Object.entries(s.rivals)) rivals[id] = l.map((x) => s.videos.find((y) => y.id === x)).filter(Boolean).map((y) => ({ ...y, read: s.at })); return { ...ideasNow(), rivals, settings: loadSettings(ideasDir), setup: setup(), films: films() }; }],
   ["PUT", "/api/ideas/settings", async (_, req) => saveSettings(ideasDir, await json(req))],
   ["PUT", "/api/ideas/:id", async ({ id }, req) => { const { status } = await json(req); if (!["new", "saved", "dismissed"].includes(status)) throw new Refused("An idea can be saved, dismissed or put back"); mark(ideasDir, id, status); return { ok: true }; }],
-  ["GET", "/api/projects/:p", ({ p }) => { must(p); return state(p).then((s) => ({ ...summary(p), ...s, voiceReady: !!voiceOf(p).id })); }],
+  ["GET", "/api/projects/:p", ({ p }) => { must(p); return state(p).then((s) => ({ ...summary(p), ...s, wrong: wrong(p, s), voiceReady: !!voiceOf(p).id })); }],
+  ["POST", "/api/projects/:p/notes", async ({ p }, req) => { const { what, frame, text } = await json(req), n = addNote(must(p), { what, frame, text }); picture(p, n.id); return { id: n.id, shot: n.shot }; }],
+  ["POST", "/api/projects/:p/notes/:id", async ({ p, id }, req) => { const { do: what, text } = await json(req); if (what === "fixed") throw new Refused("Look at it, then close the note"); answerNote(must(p), id, { do: what, text }); if (what === "still") picture(p, id); return { ok: true }; }],
+  ["POST", "/api/projects/:p/settle", async ({ p }, req) => { const { text, back } = await json(req), w = wrong(p, await state(p)); if (!(back ? w.settled : w.list).some((x) => x.done && x.text === text)) throw new Refused("That is not on the list any more"); settle(must(p), text, !!back); return { ok: true }; }],
   ["GET", "/api/projects/:p/script", ({ p }) => script(p)],
   ["PUT", "/api/projects/:p/lines/:id", async ({ p, id }, req) => { editable(p); return { changed: editLine(must(p), id, await json(req)) }; }],
   ["POST", "/api/projects/:p/lines/:id/right", async ({ p, id }, req) => { editable(p); const { path: at, why, back } = await json(req); if (back) takeBackLineRight(must(p), id, at); else sayLineRight(must(p), id, { path: at, why }); return { ok: true }; }],
@@ -207,7 +219,7 @@ const server = http.createServer(async (req, res) => {
     if (name.startsWith("/assets/")) return sendFile(req, res, dist, name.slice(1), "public, max-age=31536000, immutable");
     return sendFile(req, res, dist, name === "/player.html" ? "player.html" : "index.html");
   } catch (e) {
-    if (e instanceof Refused || e instanceof EditError || e instanceof IdeaError || e?.name === "NotApproved") return say(e.status ?? 400, { error: e.message });
+    if (e instanceof Refused || e instanceof EditError || e instanceof IdeaError || e instanceof NoteError || e?.name === "NotApproved") return say(e.status ?? 400, { error: e.message });
     console.error(e); say(500, { error: e.message ?? "Something went wrong" });
   }
 });

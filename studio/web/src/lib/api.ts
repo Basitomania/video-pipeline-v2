@@ -10,9 +10,13 @@ export type ShotInfo = { id: string; visual: string; chapter: string | null; fro
 // With a path it is about one thing on screen or in a line, and can be answered "This is right"; `says` is the note without its check's name.
 export type Note = { level: Level; text: string; tool?: string; step?: string | null; path?: string; item?: string; says?: string };
 export type Settled = { path: string; item: string; why: string; at: string };
+// What you said was wrong while watching, and where it stands now: open, look (it may be right: say so) or closed.
+export type MyNote = { id: string; at: string; text: string; what: string; shot: string; line: string | null; heard: string; state: string; now: "open" | "look" | "closed"; why: "changed" | "fixed" | "again" | "gone" | null; visual: string | null; frame: number | null; time: number | null; picture: number | null; log: { at: string; what: string; text?: string }[] };
+// One thing on the Corrections page: a note of yours, or something a check found.
+export type Wrong = { kind: "note" | "screen" | "check" | "line"; id: string; level: Level; text: string; note?: MyNote; scene?: string; line?: string; path?: string; act?: string; read?: { line: string; text: string }[]; done?: boolean; at?: string };
 export type Run = { run: string; tool: string; stage: string; t: string; status: string; ms?: number; cost: number; argv: string[]; notes: Note[] };
 export type Project = Omit<Summary, "stages"> & {
-  todo: (Note & { scene?: string })[]; checks: Record<string, { name: string; level: Level; detail: string; step?: string }[]>; stages: Stage[]; voiceReady: boolean;
+  todo: (Note & { scene?: string; step?: boolean })[]; wrong: { list: Wrong[]; settled: Wrong[]; closed: MyNote[] }; checks: Record<string, { name: string; level: Level; detail: string; step?: string }[]>; stages: Stage[]; voiceReady: boolean;
   side: { id: string; name: string; parent: string; state: string; needed: number; spent: number; failedSteps: number; last: Last }[];
   spent: { total: number; since: string | null; notCounted: string[] }; film: { seconds: number; fps: number; frames: number; chapters: { id: string; title: string; start: number; seconds: number; shots: number; final: number; draft: number; look: string[]; unfinished3d: string[]; preview: string | null }[] } | null;
   video: { file: string; at: string; mb: number; old: boolean } | null; shots: ShotInfo[]; scenes: { id: string; level: Level; source: string; notes: Note[]; onScreen: boolean }[]; thumbs: Record<string, string>;
@@ -62,7 +66,9 @@ const q = <T,>(key: unknown[], url: string, on = true) => useQuery<T, ApiError>(
 export const useProjects = () => q<{ projects: Summary[]; setup: Setup }>(["projects"], "/projects");
 export const IDEAS = "_ideas"; // where the ideas are kept, beside the films
 export const useIdeas = () => q<IdeasData>(["p", IDEAS, "ideas"], "/ideas");
-export const useProject = (p: string) => q<Project>(["p", p, "state"], `/projects/${p}`);
+// The page can be newer than the program that answers it, until that is restarted: it may not know about notes yet.
+const whole = (x: Project): Project => (x.wrong ? x : { ...x, wrong: { list: [], settled: [], closed: [] } });
+export const useProject = (p: string) => useQuery<Project, ApiError>({ queryKey: ["p", p, "state"], queryFn: () => api<Project>(`/projects/${p}`), select: whole });
 export const useScript = (p: string) => q<ScriptData>(["p", p, "script"], `/projects/${p}/script`);
 export const useBoard = (p: string) => q<Board>(["p", p, "board"], `/projects/${p}/board`);
 export const useApprovals = (p: string) => q<Approvals>(["p", p, "approvals"], `/projects/${p}/approvals`);
@@ -93,3 +99,5 @@ export function useLive() {
     return () => es.close();
   }, []);
 }
+// Your notes on the film (not its Shorts) that are not closed.
+export const notesOf = (p: Project, on: (n: MyNote) => boolean) => p.wrong.list.flatMap((x) => (x.note?.what === "film" && on(x.note) ? [x.note] : []));

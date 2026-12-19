@@ -9,9 +9,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { api, refresh, useBoard, useJobs, type Board, type Project, type Scene, type Scene3D } from "@/lib/api";
+import { api, notesOf, refresh, useBoard, useJobs, type Board, type Project, type Scene, type Scene3D } from "@/lib/api";
 import { clock, kind, many, nice } from "@/lib/format";
 import { Empty, Loading, Notes, Oops, Page, Part, State, Tab } from "@/parts/bits";
+import { NotesHere } from "@/parts/notes";
 import { Answered, ScreenNote } from "@/parts/right";
 import { RunButton } from "@/parts/run";
 import { HistorySheet } from "@/pages/script";
@@ -56,6 +57,7 @@ function Editor({ p, b, s, close, dirty }: { p: Project; b: NonNullable<Board>; 
         <div><div className="aspect-video overflow-hidden rounded-md bg-well">{drafts?.length ? <video key={drafts[0].id} src={`/media/out/preview/${p.slug}/${s.id}.draft.mp4?${drafts[0].id}`} controls className="size-full" /> : p.thumbs[s.id] ? <img src={`/media/project/${p.slug}/runs/${p.thumbs[s.id]}`} alt={s.description} className="size-full object-cover" /> : <p className="grid h-full place-items-center text-[13px] text-muted-foreground">Not rendered yet</p>}</div>
           <p className="mt-1.5 text-[13px] text-muted-foreground">{drafts?.length ? "The last draft of this shot." : p.thumbs[s.id] ? "As it was in the last render." : "Render a draft, or see it live without rendering."}{shot && !shot.rendered && (drafts?.length || p.thumbs[s.id]) && " The shot has changed since."}</p>
           <div className="mt-2.5 flex flex-wrap gap-2"><RunButton project={p.slug} action="render" params={{ only: s.id, draft: true }} variant="outline" size="sm" disabled={changed || !shot}>Render a draft</RunButton><Button asChild variant="outline" size="sm" className={cn((changed || !shot) && "pointer-events-none opacity-50")}><Link href={`/film/${p.slug}/preview/${s.id}`}><MonitorPlay />See it live</Link></Button></div></div>
+        <NotesHere slug={p.slug} list={notesOf(p, (n) => n.shot === s.id)} />
         {!!info?.notes.filter((n) => ["warn", "fail"].includes(n.level)).length && <Part title="Check this"><div className="space-y-3"><Notes list={info.notes.filter((n) => ["warn", "fail"].includes(n.level) && !n.path)} />{info.notes.filter((n) => n.path).map((n) => <ScreenNote key={n.path} slug={p.slug} scene={s.id} path={n.path!} level={n.level} says={n.says ?? n.text} />)}</div></Part>}
         {!!s.right?.length && <Part title="You said this is right"><Answered slug={p.slug} scene={s.id} list={s.right} /></Part>}
         <Part title="Starts on"><StartsAt line={b.lines[s.line_id] ?? ""} value={d.starts} set={(v) => up({ starts: v })} /><p className="mt-1.5 text-[13px] text-muted-foreground">Press a word of {s.line_id} to change the picture there.</p></Part>
@@ -79,7 +81,7 @@ export function Storyboard({ p, sel }: { p: Project; sel: string | null }) {
   useEffect(() => { if (sel) document.getElementById(`s-${sel}`)?.scrollIntoView({ block: "nearest" }); }, [sel, q.data]);
   if (q.isError) return <Oops error={q.error} retry={() => void q.refetch()} />; if (q.isPending) return <Loading />;
   if (!q.data) return <Page title="Storyboard"><Empty title="No shots yet">The script agent plans a picture for every sentence when it writes the script.</Empty></Page>;
-  const b = q.data, shots = Object.fromEntries(p.shots.map((s) => [s.id, s])), level = Object.fromEntries(p.scenes.map((s) => [s.id, s.level])), look = b.scenes.filter((s) => ["warn", "fail"].includes(level[s.id])), changed = b.scenes.filter((s) => shots[s.id] && !shots[s.id].rendered), shown = only === "look" ? look : only === "changed" ? changed : b.scenes, s = b.scenes.find((x) => x.id === sel);
+  const b = q.data, shots = Object.fromEntries(p.shots.map((s) => [s.id, s])), level = Object.fromEntries(p.scenes.map((s) => [s.id, s.level === "ok" && notesOf(p, (n) => n.shot === s.id).length ? "warn" : s.level])), look = b.scenes.filter((s) => ["warn", "fail"].includes(level[s.id])), changed = b.scenes.filter((s) => shots[s.id] && !shots[s.id].rendered), shown = only === "look" ? look : only === "changed" ? changed : b.scenes, s = b.scenes.find((x) => x.id === sel);
   const open = (id: string | null) => { if (dirty.current && !confirm("Leave this shot without saving it?")) return; dirty.current = false; go(`/film/${p.slug}/storyboard${id ? `/${id}` : ""}`); }, chapter = (id: string) => p.film?.chapters.find((c) => c.id === id.split("-")[0])?.title ?? id.split("-")[0];
   const groups = Object.entries(Object.groupBy(shown, (x) => x.id.split("-")[0]));
   return (

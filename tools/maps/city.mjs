@@ -162,8 +162,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (pi < 0) { console.error("usage: city.mjs --project projects/<p> [--fetch]"); process.exit(1); }
   const project = path.resolve(args[pi + 1]);
   const slug = path.basename(project);
-  const { startRun } = await import("../lib/runlog.mjs");
-  const log = startRun(project, "assets", { tool: "city" });
   const scenes = JSON.parse(fs.readFileSync(path.join(project, "scenes.json"), "utf8")).scenes.filter((s) => s.visual === "city" && s.city);
   if (!scenes.length) { console.log("No city shots (visual \"city\" with a city spec)."); process.exit(0); }
   const missing = [];
@@ -174,6 +172,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   }
   if (!missing.length) { console.log("All city areas are here."); process.exit(0); }
   if (!args.includes("--fetch")) { console.log(`${missing.length} area(s) missing: about 1-5 MB each from the public Overpass API. If that is fine: node tools/approve.mjs maps --project ${args[pi + 1]}, then run with --fetch.`); process.exit(0); }
+  // Only a download is logged. The Studio asks for the list whenever the project changes, the log included: logging that too would never end.
+  const { startRun } = await import("../lib/runlog.mjs"), log = startRun(project, "assets", { tool: "city" });
   const { cityKey, requireDownloads } = await import("../lib/approvals.mjs");
   requireDownloads(project, missing.map((s) => ({ key: cityKey(s.city), scene: s.id, title: "streets from OpenStreetMap" })), "maps");
   for (const s of missing) {

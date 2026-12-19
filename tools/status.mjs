@@ -192,33 +192,35 @@ const sceneRows = scenes.map((s) => {
 });
 
 // ---------------------------------------------------------------- what needs you
+// `step`: the next bit of work, which the Overview leads to. The rest is something to put right (tools/lib/notes.mjs gathers it);
+// `done`: only you can say it is dealt with, so the Studio lets you tick it off; `act`: what answers it.
 const todo = [];
-for (const [stage, list] of Object.entries(checks)) for (const c of list) if (c.level === "fail") todo.push({ level: "fail", text: `${stage}: ${c.step ? c.step + " " : ""}${c.name}: ${c.detail}`, ...(c.step ? { scene: c.step } : {}), ...(c.path ? { path: c.path, item: c.item, says: c.detail } : {}) });
-for (const c of checks.script) if (c.level === "warn" && ["What is on screen was fact-checked", "Your changes fit the plan"].includes(c.name)) todo.push({ level: "warn", text: `${c.name === "Your changes fit the plan" ? "A change of yours did not fit the new plan: " : ""}${c.detail}` });
-for (const [what, name] of [["script", "The script"], ["cut", "The cut"]]) if (approvalState(project, what) === "changed") todo.push({ level: "info", text: `${name} changed since you approved it: node tools/approve.mjs ${what} --project projects/${slug}` });
+for (const [stage, list] of Object.entries(checks)) for (const c of list) if (c.level === "fail") todo.push({ level: "fail", text: `${stage}: ${c.step ? c.step + " " : ""}${c.name}: ${c.detail}`, ...(c.step ? { scene: c.step } : stage !== "script" || /^missing/.test(c.detail) ? { step: true } : {}), ...(c.path ? { path: c.path, item: c.item, says: c.detail } : {}) });
+for (const c of checks.script) if (c.level === "warn" && ["What is on screen was fact-checked", "Your changes fit the plan"].includes(c.name)) todo.push({ level: "warn", done: true, ...(c.name === "What is on screen was fact-checked" ? { act: "check-screen" } : {}), text: `${c.name === "Your changes fit the plan" ? "A change of yours did not fit the new plan: " : ""}${c.detail}` });
+for (const [what, name] of [["script", "The script"], ["cut", "The cut"]]) if (approvalState(project, what) === "changed") todo.push({ level: "info", step: true, text: `${name} changed since you approved it: node tools/approve.mjs ${what} --project projects/${slug}` });
 if (exists(P("assets", "plan.json"))) {
   const plan = J(P("assets", "plan.json")), cand = exists(P("assets", "candidates.json")) ? J(P("assets", "candidates.json")) : {};
   const waiting = Object.entries(plan).filter(([id, p]) => p.pick != null && cand[id]?.found?.[p.pick] && !(assets[id]?.images ?? []).length);
-  if (waiting.length) todo.push({ level: "warn", text: `${waiting.length} picked pictures not downloaded yet (${waiting.map(([id]) => id).join(", ")}): review assets/review.html, then search.mjs --download` });
+  if (waiting.length) todo.push({ level: "warn", step: true, text: `${waiting.length} picked pictures not downloaded yet (${waiting.map(([id]) => id).join(", ")}): review assets/review.html, then search.mjs --download` });
 }
 if (exists(P("assets", "footage.json"))) {
   const waiting = Object.entries(J(P("assets", "footage.json"))).filter(([id, e]) => e.pick != null && !exists(P("assets", "footage", `${id}.mp4`)));
-  if (waiting.length) todo.push({ level: "warn", text: `${waiting.length} film picks not downloaded yet (${waiting.map(([id]) => id).join(", ")}): footage.mjs --download after approval` });
+  if (waiting.length) todo.push({ level: "warn", step: true, text: `${waiting.length} film picks not downloaded yet (${waiting.map(([id]) => id).join(", ")}): footage.mjs --download after approval` });
 }
 const live3d = (tl?.clips ?? []).filter((c) => c.visual === "scene3d" && (tl.blender?.[c.id] ?? (c.scene3d?.clip ? "final" : "live")) !== "final");
-if (live3d.length) todo.push({ level: "warn", text: `${live3d.length} 3D shots without a finished Blender clip (${live3d.map((c) => `${c.id}: ${tl.blender?.[c.id] ?? "live"}`).join(", ")}): node tools/render3d/render.mjs --project projects/${slug}` });
+if (live3d.length) todo.push({ level: "warn", step: true, text: `${live3d.length} 3D shots without a finished Blender clip (${live3d.map((c) => `${c.id}: ${tl.blender?.[c.id] ?? "live"}`).join(", ")}): node tools/render3d/render.mjs --project projects/${slug}` });
 for (const x of sideInfo) {
-  if (x.state === "failed") todo.push({ level: "fail", text: `${x.name} failed on its last run${x.last?.events.find((e) => e.type === "error") ? `: ${x.last.events.find((e) => e.type === "error").msg.split("\n")[0].slice(0, 160)}` : ""}. Re-run: ${x.how}` });
-  else if (x.failedSteps) todo.push({ level: "fail", text: `${x.name}: ${x.failedSteps} scene(s) failed on the last run. Re-run: ${x.how}` });
+  if (x.state === "failed") todo.push({ level: "fail", step: true, text: `${x.name} failed on its last run${x.last?.events.find((e) => e.type === "error") ? `: ${x.last.events.find((e) => e.type === "error").msg.split("\n")[0].slice(0, 160)}` : ""}. Re-run: ${x.how}` });
+  else if (x.failedSteps) todo.push({ level: "fail", step: true, text: `${x.name}: ${x.failedSteps} scene(s) failed on the last run. Re-run: ${x.how}` });
 }
-for (const s of stageInfo) if (s.state === "stale") todo.push({ level: "warn", text: `${s.name} is stale: ${s.stale}. Re-run: ${s.how}` });
+for (const s of stageInfo) if (s.state === "stale") todo.push({ level: "warn", step: true, text: `${s.name} is stale: ${s.stale}. Re-run: ${s.how}` });
 if (exists(P("continuity.json"))) {
   const cont = J(P("continuity.json"));
-  for (const p of (cont.plants ?? []).filter((p) => p.status !== "lands")) todo.push({ level: "warn", text: `Continuity (${p.status}): ${p.what}${p.fix ? ` · fix: ${p.fix}` : ""}` });
-  for (const o of cont.other_issues ?? []) todo.push({ level: "info", text: `Continuity note: ${typeof o === "string" ? o : JSON.stringify(o)}` });
+  for (const p of (cont.plants ?? []).filter((p) => p.status !== "lands")) todo.push({ level: "warn", done: true, text: `Continuity (${p.status}): ${p.what}${p.fix ? ` · fix: ${p.fix}` : ""}` });
+  for (const o of cont.other_issues ?? []) todo.push({ level: "info", done: true, text: `Continuity note: ${typeof o === "string" ? o : JSON.stringify(o)}` });
 }
 const rewritten = exists(P("script.md")) ? (fs.readFileSync(P("script.md"), "utf8").match(/^> (?!Later note)/gm) ?? []).length : 0;
-if (rewritten) todo.push({ level: "info", text: `${rewritten} fact-checker notes in script.md to read before recording` });
+if (rewritten) todo.push({ level: "info", done: true, read: true, text: `${rewritten} fact-checker notes in script.md to read before recording` });
 
 // ---------------------------------------------------------------- chapters and the visual mix
 const kept = tl ? { final: segmentsOf(project, tl, "final"), draft: segmentsOf(project, tl, "draft") } : null;
@@ -235,11 +237,11 @@ const mixNow = tl ? fromTimeline(tl) : scenes.length ? fromScenes(scenes, lines)
 
 // ---------------------------------------------------------------- posts to approve, and the upload package
 const postsWaiting = scenes.filter((s) => s.post_url && assets[s.id]?.post !== s.post_url);
-if (postsWaiting.length) todo.push({ level: "warn", text: `${postsWaiting.length} social post${postsWaiting.length > 1 ? "s" : ""} to approve (${postsWaiting.map((s) => s.id).join(", ")}): see them with node tools/assets/social.mjs --project projects/${slug}, then add --capture` });
+if (postsWaiting.length) todo.push({ level: "warn", step: true, text: `${postsWaiting.length} social post${postsWaiting.length > 1 ? "s" : ""} to approve (${postsWaiting.map((s) => s.id).join(", ")}): see them with node tools/assets/social.mjs --project projects/${slug}, then add --capture` });
 const packFile = P("upload.json"), packDir = path.join(outDir, "package", slug), packPage = path.join(packDir, "index.html");
 const pack = exists(packFile) ? J(packFile) : null, packStale = exists(packPage) && mtime(packPage) < Math.max(mtime(tlFile), mtime(packFile));
-if (video && pack && !exists(packPage)) todo.push({ level: "info", text: `The upload package is written but not built: node tools/package.mjs --project projects/${slug}` });
-if (packStale) todo.push({ level: "warn", text: `The upload package is older than the cut or its words, so chapters and subtitles may be off: node tools/package.mjs --project projects/${slug}` });
+if (video && pack && !exists(packPage)) todo.push({ level: "info", step: true, text: `The upload package is written but not built: node tools/package.mjs --project projects/${slug}` });
+if (packStale) todo.push({ level: "warn", step: true, text: `The upload package is older than the cut or its words, so chapters and subtitles may be off: node tools/package.mjs --project projects/${slug}` });
 
 // ---------------------------------------------------------------- Shorts (tools/shorts.mjs)
 const shortsFile = P("shorts.json"), shortsDir = path.join(packDir, "shorts"), shortsPage = path.join(shortsDir, "index.html");
@@ -249,7 +251,7 @@ const shorts = (exists(shortsFile) ? J(shortsFile).shorts : []).map((s) => {
   return { ...s, voice: !cap ? "none" : !said ? "old" : cap.engine === "mock-say" ? "test" : "real", seconds: cap?.duration, file: exists(file) ? file : null, stale: exists(file) && cap && mtime(file) < mtime(cf) };
 });
 const unvoiced = shorts.filter((s) => s.voice !== "real");
-if (unvoiced.length) todo.push({ level: "info", text: `${unvoiced.map((s) => s.id).join(", ")}: no real voice yet. Cost and lengths: node tools/shorts.mjs --project projects/${slug} --list` });
+if (unvoiced.length) todo.push({ level: "info", step: true, text: `${unvoiced.map((s) => s.id).join(", ")}: no real voice yet. Cost and lengths: node tools/shorts.mjs --project projects/${slug} --list` });
 
 // ---------------------------------------------------------------- the same, as data
 if (argv.includes("--json")) {

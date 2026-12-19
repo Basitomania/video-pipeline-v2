@@ -64,6 +64,16 @@ if (all.length) {
   is("and is shown on its shot", (await get(`/projects/${P}/board`)).json.scenes.find((s) => s.id === one.scene).right[0]?.why === "It says so on the page");
   is("undoing brings it back", (await right(one.scene, { path: one.path, back: true })).code === 200 && (await doubt()).length === all.length);
 } else console.log("note  this copy has no note about what is on screen, so \"This is right\" was only refused, not used");
+// ---------------------------------------------------------------- notes, and the one list
+const page = async () => (await get(`/projects/${P}`)).json, note = (id, x) => post(`/projects/${P}/notes${id ? `/${id}` : ""}`, x), first = await page(), spotted = first.shots[3], mine = async () => (await page()).wrong.list.filter((x) => x.kind === "note");
+is("a note needs words and a moment", (await note("", { what: "film", frame: spotted.from, text: "" })).code === 400 && (await note("", { what: "film", frame: 1e9, text: "Too late" })).code === 400 && (await note("", { what: "../..", frame: 1, text: "Elsewhere" })).code === 400);
+const noted = await note("", { what: "film", frame: spotted.from + 5, text: "Only for this test" }); is("a note is saved on its shot", noted.json?.shot === spotted.id && (await mine()).some((x) => x.text === "Only for this test" && x.note.now === "open"), noted);
+for (const t0 = Date.now(); !(await mine())[0]?.note.picture && Date.now() - t0 < 60000;) await new Promise((r) => setTimeout(r, 200)); is("its picture follows", !!(await mine())[0]?.note.picture);
+is("a page cannot say it is fixed for you", (await note(noted.json.id, { do: "fixed", text: "Done" })).code === 400); is("a note that is not there is refused", (await note("N999", { do: "close" })).code === 400);
+is("the yes to the film mentions it", (await post("/quote", { project: P, action: "render", params: {} })).json?.items?.some((i) => /Only for this test/.test(i.title)));
+await note(noted.json.id, { do: "close" }); is("closed, it leaves the list", (await mine()).length === 0 && (await page()).wrong.closed.length === 1); await note(noted.json.id, { do: "remove" });
+const tick = (await page()).wrong.list.find((x) => x.done), settle = (x) => post(`/projects/${P}/settle`, x); is("only what is on the list can be ticked off", (await settle({ text: "Not there" })).code === 400);
+if (tick) { await settle({ text: tick.text }); is("what you dealt with leaves the list", !(await page()).wrong.list.some((x) => x.text === tick.text) && (await page()).wrong.settled.some((x) => x.text === tick.text)); await settle({ text: tick.text, back: true }); is("and comes back when you undo it", (await page()).wrong.list.some((x) => x.text === tick.text)); } else console.log("note  nothing here to tick off");
 // ---------------------------------------------------------------- your yes to the film, and what cancels it
 is("the full-size film does not start without a yes", (await job("render", {})).code === 409);
 is("a draft does not ask", (await post("/quote", { project: P, action: "render", params: { draft: true } })).json?.free === true);

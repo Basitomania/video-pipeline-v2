@@ -19,9 +19,16 @@ Runs the same tools as the commands below, on the same project files, so both ca
 - **Overview**: the next thing to do, every stage, chapters, checks, screen time. **Script**: each line beside its facts,
   its recording, and what to check. **Storyboard**: every shot; change its picture, words, 3D set or starting word, and draft
   only that shot. **Preview**: the film or a Short played live from its timeline, before any rendering. **Approvals**:
-  pictures, film, posts and map data, with licence, source and size. **Publish**: thumbnails, titles, description, Shorts.
+  pictures, film, posts and map data, with licence, source and size. **Corrections**: everything that is not right yet
+  (see "When something is wrong"). **Publish**: thumbnails, titles, description, Shorts.
   **Runs**: live logs, stop, run again, and everything run from a terminal too. **Ideas**: what to make next (see "0. Ideas").
 - **The strip** along the bottom is the film: a filled block is a shot rendered as it stands, a hollow one has changed since.
+- **When something is wrong**, pause the Preview and press **Something's wrong** (or N): the note keeps the shot, the moment
+  and a picture of it, for the film and for Shorts. Corrections lists your notes together with what the checks found, and the
+  Overview does not say "Ready to upload" while any of it is open. Fix it on the Storyboard or Script page, or have Claude Code
+  do it: `node tools/notes.mjs --project projects/<slug>` lists the open notes, and `--fixed N3 --say "what was changed"`
+  asks you to look. A note also asks you to look when its shot changes, even after it was closed. Only you close one. Notes
+  are in `projects/<slug>/notes.json`, their pictures in `notes/` (`tools/lib/notes.mjs`).
 - **Money and downloads** need your yes on a quote. The server checks it, not only the page: a quote is good for one
   start, for 15 minutes, and only while what it describes has not changed (`studio/actions.mjs`). Your yes is the same
   approval the commands below ask for (see "Your approval").

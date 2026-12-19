@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { approve, approveDownloads, cutKey, filmWaiting, mapsWaiting, picturesWaiting, postsWaiting, scriptKey, shortKey, state } from "../tools/lib/approvals.mjs";
 import { checkPlan, checkScript } from "../tools/lib/checks.mjs";
 import { IDEAS, briefOf, loadIdeas } from "../tools/lib/ideas.mjs";
+import { openNotes } from "../tools/lib/notes.mjs";
 
 export const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const run = promisify(execFile), J = (f) => JSON.parse(fs.readFileSync(f, "utf8")), has = (f) => fs.existsSync(f);
@@ -134,8 +135,8 @@ export const ACTIONS = {
     // Only the whole film at full size asks: it is the one you will upload.
     quote: (s, p) => { const d = projectDir(s); if (p.draft || ids(p.chapter, CHAPTER, "chapter").length || ids(p.only, SCENE, "shot").length) return null;
       const is = state(d, "cut"); if (is === "approved") return null; if (is === "nothing yet") throw new Refused("Update the preview first, so there is something to approve");
-      const look = [...checkScript(d), ...checkPlan(d).filter((c) => c.name !== "3D shot rendered in Blender")].filter((c) => c.level !== "ok");
-      return { heading: "Approve this cut?", yes: "Approve and render", version: cutKey(d), detail: `${is === "changed" ? "It changed since you last approved it. " : ""}The film is rendered exactly as the preview shows it now; any change after this asks again.${look.length ? " Worth a look first:" : " Every check passed."}`, items: look.slice(0, 30).map((c) => ({ ...(c.step ? { scene: c.step } : {}), title: `${c.name}: ${c.detail.replace(/(: see them with)? \(?(run )?(node )?tools\/.*$/s, "")}` })) }; },
+      const look = [...checkScript(d), ...checkPlan(d).filter((c) => c.name !== "3D shot rendered in Blender")].filter((c) => c.level !== "ok"), notes = openNotes(d).filter((n) => n.what === "film");
+      return { heading: "Approve this cut?", yes: "Approve and render", version: cutKey(d), detail: `${is === "changed" ? "It changed since you last approved it. " : ""}The film is rendered exactly as the preview shows it now; any change after this asks again.${notes.length ? ` You have ${notes.length} open note${notes.length > 1 ? "s" : ""} on it.` : ""}${look.length || notes.length ? " Worth a look first:" : " Every check passed."}`, items: [...notes.map((n) => ({ scene: n.shot, title: `Your note: ${n.text}` })), ...look.slice(0, 30).map((c) => ({ ...(c.step ? { scene: c.step } : {}), title: `${c.name}: ${c.detail.replace(/(: see them with)? \(?(run )?(node )?tools\/.*$/s, "")}` }))] }; },
     approve: (s, p, q) => approve(projectDir(s), "cut", { by: "studio", expected: q.version }) },
   package: { label: () => "Build the upload package", args: (s) => tool("package.mjs", "--project", rel(s)) },
   "write-shorts": { label: () => "Write Shorts", args: (s, p) => tool("script-agent/shorts.mjs", "--project", rel(s), "--count", String(shortCount(p))),
@@ -146,7 +147,7 @@ export const ACTIONS = {
   "plan-shorts": { label: () => "Update the Shorts preview", args: (s) => tool("shorts.mjs", "--project", rel(s), "--plan") },
   "render-shorts": { label: (p) => `Render ${p.shorts || "the Shorts"}`, args: (s, p) => tool("shorts.mjs", "--project", rel(s), ...shortsOnly(p)),
     quote: async (s, p) => { await capture(tool("shorts.mjs", "--project", rel(s), ...shortsOnly(p), "--list")); const list = shortDirs(s, p); if (list.every((x) => state(x.dir, "short") === "approved")) return null;
-      return { heading: list.length > 1 ? "Approve these Shorts?" : "Approve this Short?", yes: "Approve and render", version: shortVersions(s, p), detail: "Rendered exactly as they are now; any change after this asks again.", items: list.map((x) => ({ scene: x.id, title: x.title })) }; },
+      return { heading: list.length > 1 ? "Approve these Shorts?" : "Approve this Short?", yes: "Approve and render", version: shortVersions(s, p), detail: "Rendered exactly as they are now; any change after this asks again.", items: [...list.map((x) => ({ scene: x.id, title: x.title })), ...openNotes(projectDir(s)).filter((n) => list.some((x) => x.id === n.what)).map((n) => ({ scene: n.shot, title: `Your note: ${n.text}` }))] }; },
     approve: approveShorts },
 };
 const shortCount = (p) => { const n = Number(p.count ?? 3); if (!(n >= 1 && n <= 5)) throw new Refused("1 to 5 Shorts"); return n; };

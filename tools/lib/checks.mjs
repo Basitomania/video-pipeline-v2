@@ -36,7 +36,7 @@ export function checkScript(project) {
   if (fs.existsSync(path.join(project, "facts.json"))) {
     const { notes, unread, bare: alone } = checkScreen(scenes, lines, J(path.join(project, "facts.json")).facts, loadScreen(project), loadRight(project));
     for (const n of notes) out.push({ ...(n.level === "fail" ? fail : warn)("What is on screen rests on facts", n.text, n.id), ...(n.path ? { path: n.path, item: n.item } : {}) });
-    out.push(unread.length ? warn("What is on screen was fact-checked", `${unread.length} shots show names, dates, numbers or labels that were not checked as they now stand${alone.length ? ` (${alone.length} name no fact of their own)` : ""}: ${unread.slice(0, 6).join(", ")}${unread.length > 6 ? "…" : ""}: see them with node tools/script-agent/onscreen.mjs --project projects/${path.basename(project)} --estimate`) : ok("What is on screen was fact-checked"));
+    out.push(unread.length ? warn("What is on screen was fact-checked", `${unread.length} ${unread.length === 1 ? "shot shows" : "shots show"} names, dates, numbers or labels that were not checked as they now stand${alone.length ? ` (${alone.length} name no fact of their own)` : ""}: ${unread.slice(0, 6).join(", ")}${unread.length > 6 ? "…" : ""}: see them with node tools/script-agent/onscreen.mjs --project projects/${path.basename(project)} --estimate`) : ok("What is on screen was fact-checked"));
   }
   for (const e of loadEdits(project).unplaced) out.push(warn("Your changes fit the plan", `${describe(e)}: ${e.why}`));
   return out;
