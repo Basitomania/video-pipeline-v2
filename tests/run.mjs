@@ -550,6 +550,12 @@ async function status() {
   const out = await tool("status.mjs");
   is("the status page knows every stage", (out.match(/(Script|Assets|Voice|Plan): done/g) ?? []).length, 4);
   is("the status page is written", fs.existsSync(P("runs", "status.html")));
+  // What a shot is told to check: a warning about it, not one about the shot that had its number in an older plan.
+  const log = P("runs", "events.jsonl"), was = fs.readFileSync(log, "utf8"), from = was.split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.tool === "script-agent").at(-1), told = (id) => J(P("runs", "state.json")).scenes.find((s) => s.id === id).notes.map((n) => n.text);
+  for (const [step, msg] of [["C2-S3", "your change did not fit the new plan: C2-S3, on “Old words”: backdrop: gone"], ["C2-S4", "a real warning"]]) fs.appendFileSync(log, JSON.stringify({ ...from, type: "warn", step, msg }) + "\n");
+  await tool("status.mjs", "--json"); is("an old plan's message is not pinned on the shot that has its number now", [told("C2-S3").some((t) => /did not fit/.test(t)), told("C2-S4").includes("a real warning")], [false, true]); fs.writeFileSync(log, was);
+  const aside = path.join(tmp, "aside"); await sh("node", ["--input-type=module", "-e", `const { startRun } = await import(${JSON.stringify(pathToFileURL(path.join(root, "tools/lib/runlog.mjs")).href)}); startRun(${JSON.stringify(aside)}, "plan", { tool: "t" }); console.warn("words not spoken in C2-S14a today");`]);
+  is("a warning finds a shot whose number has a letter", fs.readFileSync(path.join(aside, "runs", "events.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((e) => e.type === "warn")?.step, "C2-S14a");
   // Playing a whole film to check it is slow, so it is done once per film, not after every edit.
   if (fs.existsSync(P("film-out.mp4"))) {
     const film = path.join(root, "out", `${path.basename(project)}.mp4`), kept = P("runs", "render-check.json"), tl = path.join(made[0], "timeline.json");

@@ -58,7 +58,7 @@ export function startRun(project, stage, { tool = stage, argv = process.argv.sli
     if (!msg) return;
     if (type === "warn") warnings++; else errors++;
     // Filed under the scene it names: at the start ("  C1-S3: ...") or anywhere ("not spoken in C1-S15").
-    const lead = msg.match(SCENE)?.[1], named = lead ?? msg.match(/\b(C\d+-S\d+)\b/)?.[1];
+    const lead = msg.match(SCENE)?.[1], named = lead ?? msg.match(/\b(C\d+-S\d+[a-z]?)\b/)?.[1];
     write({ type, step: named, msg: (lead ? msg.replace(SCENE, "").replace(/^:\s*/, "") : msg.replace(/^warning:\s*/i, "")).slice(0, 500) });
   };
   console.warn = capture("warn");

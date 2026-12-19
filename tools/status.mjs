@@ -158,9 +158,12 @@ const day = (t) => new Date(t).toLocaleDateString(undefined, { day: "numeric", m
 // Warnings and steps come from the latest run of each tool, so a fixed problem disappears after a re-run.
 const latestByTool = new Map(); for (const r of runList) latestByTool.set(r.tool, r);
 const perScene = new Map();
+// A change of yours that found no place names the shot it was made on, by its old number: that is another shot now. It is told
+// on Corrections (checks.script), where you can say it is dealt with, and never on a shot.
+const homeless = (msg) => /^your change did not fit the new plan/i.test(msg ?? "");
 const note = (id, n) => { if (!id) return; if (!perScene.has(id)) perScene.set(id, []); perScene.get(id).push(n); };
 for (const r of latestByTool.values()) for (const e of r.events) {
-  if (e.type === "warn" || e.type === "error") note(e.step, { level: e.type === "error" ? "fail" : "warn", text: e.msg, tool: r.tool });
+  if ((e.type === "warn" || e.type === "error") && !homeless(e.msg)) note(e.step, { level: e.type === "error" ? "fail" : "warn", text: e.msg, tool: r.tool });
   if (e.type === "step" && e.status === "fallback") note(e.step, { level: "warn", text: `planned ${e.data.planned}, shown as ${e.data.visual}`, tool: r.tool });
   if (e.type === "step" && r.tool === "render3d") note(e.step, { level: "info", text: e.cached ? "Blender clip (cached)" : `Blender render ${dur(e.ms)} (${e.data?.s_per_frame} s/frame)`, tool: r.tool });
 }
