@@ -1,5 +1,6 @@
 // Changes to a project by hand: a line's words, a scene's picture. Each one is checked, saved everywhere the words are
 // kept, and noted in projects/<p>/edits.jsonl with what was there before, so it can be undone. Used by the Studio app.
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { numbersIn, quotesIn } from "./shorts.mjs";
@@ -16,6 +17,7 @@ export class EditError extends Error {}
 
 // ---------------------------------------------------------------- what a line may not do
 // A number or quotation its facts do not hold, a fact that is not there, a picture waiting for words that are gone.
+// The first two can be mistaken (a number worked out from two dates): those have a path, and you can say they are right.
 export function checkLine(line, facts, scenes) {
   const out = [], byId = Object.fromEntries(facts.map((f) => [f.id, f])), cited = (line.fact_ids ?? []).map((id) => byId[id]).filter(Boolean);
   const missing = (line.fact_ids ?? []).filter((id) => !byId[id]);
@@ -23,13 +25,34 @@ export function checkLine(line, facts, scenes) {
   if (cited.length) {
     const ground = cited.map((f) => `${f.claim} ${f.evidence} ${f.when} ${f.note}`).join(" "), known = numbersIn(ground);
     const odd = [...numbersIn(line.text)].filter((n) => n > 2 && !known.has(n));
-    if (odd.length) out.push({ level: "warn", text: `${odd.join(", ")} ${odd.length > 1 ? "are" : "is"} in none of its facts. Worked out, or wrong?` });
-    for (const q of quotesIn(line.text)) if (!bare(ground).includes(bare(q))) out.push({ level: "warn", text: `‘${q}’ is not word for word in its facts` });
+    if (odd.length) out.push({ level: "warn", path: "numbers", item: odd.join(", "), text: `${odd.join(", ")} ${odd.length > 1 ? "are" : "is"} in none of its facts. Worked out, or wrong?` });
+    for (const q of quotesIn(line.text)) if (!bare(ground).includes(bare(q))) out.push({ level: "warn", path: `quote:${q}`, item: `‘${q}’`, text: `‘${q}’ is not word for word in its facts` });
   }
   // The planner tries the whole phrase, then its first long word (plan.mjs startOf); a warning only when both are gone.
   const gone = (say) => !bare(line.text).includes(bare(say)) && !bare(line.text).split(" ").includes(bare(say).split(" ").find((w) => w.length > 4));
   for (const s of scenes.filter((s) => s.line_id === line.id && s.starts_at)) if (gone(s.starts_at)) out.push({ level: "warn", scene: s.id, text: `${s.id} waits for “${s.starts_at}”, which the line no longer says. It will start with the line.` });
   return out;
+}
+// Changes when the line, the facts it cites or what those facts say change: then what you said no longer holds.
+const lineMark = (line, facts) => crypto.createHash("sha256").update(JSON.stringify([line.text, (line.fact_ids ?? []).map((id) => { const f = facts.find((f) => f.id === id); return [id, f?.claim, f?.evidence, f?.when, f?.note]; })])).digest("hex").slice(0, 16);
+// The same, without what you said is right; that is listed apart: { notes, right: [{ path, item, why, at }] }.
+export function readLine(line, facts, scenes, right = []) {
+  const mark = lineMark(line, facts), said = (n) => n.path && right.find((r) => r.line === line.id && r.path === n.path && r.mark === mark), all = checkLine(line, facts, scenes);
+  return { notes: all.filter((n) => !said(n)), right: all.flatMap((n) => { const r = said(n); return r ? [{ path: n.path, item: n.item, why: r.why, at: r.at }] : []; }) };
+}
+function lineOf(project, id) {
+  const P = (f) => path.join(project, f), line = J(P("lines.json")).find((l) => l.id === id); if (!line) throw new EditError(`There is no line ${id}`);
+  return { line, facts: J(P("facts.json")).facts, right: loadRight(project, "script") };
+}
+export function sayLineRight(project, id, { path: at, why }) {
+  const reason = text(why ?? "", 300, "Why it is right"); if (reason.length < 3) throw new EditError("Say in a few words how you know it is right");
+  const { line, facts, right } = lineOf(project, id), n = readLine(line, facts, [], right).notes.find((x) => x.path && x.path === at);
+  if (!n) throw new EditError("That note is gone: the line or its facts have changed");
+  saveRight(project, [...right.filter((r) => r.line !== id || r.path !== at), { line: id, path: at, text: n.item, mark: lineMark(line, facts), why: reason, at: new Date().toISOString() }], "script");
+}
+export function takeBackLineRight(project, id, at) {
+  const { line, facts, right } = lineOf(project, id); if (!readLine(line, facts, [], right).right.some((r) => r.path === at)) throw new EditError("That was already taken back");
+  saveRight(project, right.filter((r) => r.line !== id || r.path !== at), "script");
 }
 
 // ---------------------------------------------------------------- one line

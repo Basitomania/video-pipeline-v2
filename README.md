@@ -128,6 +128,9 @@ none of them says. In the Studio, press **This is right** beside the note (on th
 know. The note goes, your reason is kept in `onscreen-right.json`, and nothing is rendered or paid for again. It holds for
 those words only: change them, their line or their facts and the check speaks up again. Undo it on the shot.
 
+The Script page has the same button for a number or quotation in a spoken line that its facts do not hold, such as a number
+worked out from two dates. Those answers are kept in `script-right.json`.
+
 ## Your approval
 
 Paid and final steps refuse to run until you have approved exactly what there is now. Any edit cancels it.

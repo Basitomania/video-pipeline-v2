@@ -7,7 +7,7 @@ export type Summary = { slug: string; topic: string | null; minutes: number | nu
 export type Last = { t: string; ms: number; status: string; error: string | null } | null;
 export type Stage = { id: string; name: string; state: string; stale: string | null; when: string | null; fails: number; warns: number; spent: number | null; last: Last };
 export type ShotInfo = { id: string; visual: string; chapter: string | null; from: number; frames: number; rendered: boolean; draft: boolean; three: string | null };
-// With a path it is about one thing on screen, and can be answered "This is right"; `says` is the note without its check's name.
+// With a path it is about one thing on screen or in a line, and can be answered "This is right"; `says` is the note without its check's name.
 export type Note = { level: Level; text: string; tool?: string; step?: string | null; path?: string; item?: string; says?: string };
 export type Settled = { path: string; item: string; why: string; at: string };
 export type Run = { run: string; tool: string; stage: string; t: string; status: string; ms?: number; cost: number; argv: string[]; notes: Note[] };
@@ -20,7 +20,7 @@ export type Project = Omit<Summary, "stages"> & {
   shorts: { id: string; title: string; voice: "real" | "old" | "test" | "none"; seconds?: number; stale: boolean; file: string | null }[]; runs: Run[];
 };
 export type Fact = { id: string; claim: string; evidence: string; source_ids: string[]; when: string; confidence: string; disputed: boolean; note: string };
-export type Line = { id: string; chapter: string | null; chapter_title?: string; text: string; fact_ids: string[]; notes: (Note & { scene?: string; instead?: string; sources?: Source[] })[]; recorded: boolean; at: [number, number] | null };
+export type Line = { id: string; chapter: string | null; chapter_title?: string; text: string; fact_ids: string[]; notes: (Note & { scene?: string; instead?: string; sources?: Source[] })[]; right: Settled[]; recorded: boolean; at: [number, number] | null };
 export type Source = { title: string; publisher: string; url: string; date: string; unseen?: boolean };
 export type News = { at: string; days: number; fresh: boolean; summary: string; changed: number; unclear: number; edited: string[]; items: { id: string; text: string; says: string; status: "holds" | "changed" | "unclear"; now: string; sources: Source[]; rewrite: string }[] } | null;
 export type Link = "direct" | "cause" | "parallel" | "none";

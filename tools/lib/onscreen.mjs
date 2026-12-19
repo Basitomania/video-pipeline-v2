@@ -82,9 +82,10 @@ export const BAD = new Set(["overstated", "unsupported", "wrong"]);
 
 // ---------------------------------------------------------------- what you said is right
 // [{ scene, path, text, mark, why, at }]. Found by its words (the mark), not its shot's number, which a new plan may change.
-const rightFile = (project) => path.join(project, "onscreen-right.json");
-export const loadRight = (project) => (fs.existsSync(rightFile(project)) ? J(rightFile(project)) : []);
-export const saveRight = (project, list) => { const f = rightFile(project); if (!list.length) { fs.rmSync(f, { force: true }); return; } fs.writeFileSync(`${f}.tmp`, JSON.stringify(list, null, 1)); fs.renameSync(`${f}.tmp`, f); };
+// The spoken lines keep theirs the same way in script-right.json ({ line, ... }, see checkLine in edit.mjs).
+const rightFile = (project, of) => path.join(project, `${of}-right.json`);
+export const loadRight = (project, of = "onscreen") => (fs.existsSync(rightFile(project, of)) ? J(rightFile(project, of)) : []);
+export const saveRight = (project, list, of = "onscreen") => { const f = rightFile(project, of); if (!list.length) { fs.rmSync(f, { force: true }); return; } fs.writeFileSync(`${f}.tmp`, JSON.stringify(list, null, 1)); fs.renameSync(`${f}.tmp`, f); };
 export const isRight = (right, path, mark) => right.find((r) => r.path === path && r.mark === mark);
 
 // What is wrong with the words on screen, without asking anyone: [{ id, level, text, path?, item? }], which scenes Claude has

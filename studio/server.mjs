@@ -14,9 +14,10 @@ import crypto from "node:crypto";
 import { spawn, execFileSync } from "node:child_process";
 import { ACTIONS, REWRITES, ROOT, Refused, films, ideaFor, ideasNow, mapsMissing, projectDir, setup, voiceOf, waiting } from "./actions.mjs";
 import * as jobs from "./jobs.mjs";
-import { EditError, checkLine, editLine, editScene, history, ownPicture, rightNow, save, sayRight, takeBackRight, undo, visualsFor } from "../tools/lib/edit.mjs";
+import { EditError, editLine, editScene, history, ownPicture, readLine, rightNow, save, sayLineRight, sayRight, takeBackLineRight, takeBackRight, undo, visualsFor } from "../tools/lib/edit.mjs";
 import { IDEAS, IdeaError, keepWith, loadSettings, loadVideos, mark, saveSettings } from "../tools/lib/ideas.mjs";
 import { newsOf } from "../tools/lib/news.mjs";
+import { loadRight } from "../tools/lib/onscreen.mjs";
 import { SETS } from "../tools/render3d/clips.mjs";
 
 const argv = process.argv.slice(2), opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; }, PORT = Number(opt("--port") ?? process.env.PORT ?? 4600);
@@ -95,7 +96,8 @@ function script(slug) {
   const lines = J(P("lines.json")), { facts, sources } = J(P("facts.json")), scenes = has(P("scenes.json")) ? J(P("scenes.json")).scenes : [], cap = has(P("audio", "captions.json")) ? J(P("audio", "captions.json")) : null, said = Object.fromEntries((cap?.lines ?? []).map((l) => [l.id, l]));
   // What the news check found about a line, as long as the line still says it.
   const news = newsOf(must(slug)), moved = (l) => (news?.items ?? []).filter((i) => i.id === l.id && i.status !== "holds").map((i) => ({ level: i.status === "changed" ? "fail" : "warn", text: i.status === "changed" ? `No longer so: ${i.now}` : `No recent source: ${i.now}`, instead: i.rewrite || undefined, sources: i.sources }));
-  return { news, lines: lines.map((l) => ({ ...l, notes: [...moved(l), ...checkLine(l, facts, scenes)], recorded: said[l.id] ? said[l.id].text.trim() === l.text.trim() : false, at: said[l.id] ? [said[l.id].start, said[l.id].end] : null })), facts, sources, sceneLines: Object.fromEntries(scenes.map((s) => [s.id, s.line_id])), voice: cap ? (cap.engine === "elevenlabs" ? "real" : "test") : null, audio: cap ? `/media/project/${slug}/audio/voice.wav?${Math.round(mtime(P("audio", "voice.wav")))}` : null };
+  const right = loadRight(must(slug), "script"), read = (l) => { const { notes, right: yes } = readLine(l, facts, scenes, right); return { notes: [...moved(l), ...notes], right: yes }; };
+  return { news, lines: lines.map((l) => ({ ...l, ...read(l), recorded: said[l.id] ? said[l.id].text.trim() === l.text.trim() : false, at: said[l.id] ? [said[l.id].start, said[l.id].end] : null })), facts, sources, sceneLines: Object.fromEntries(scenes.map((s) => [s.id, s.line_id])), voice: cap ? (cap.engine === "elevenlabs" ? "real" : "test") : null, audio: cap ? `/media/project/${slug}/audio/voice.wav?${Math.round(mtime(P("audio", "voice.wav")))}` : null };
 }
 function board(slug) {
   const P = (...a) => path.join(must(slug), ...a); if (!has(P("scenes.json"))) return null;
@@ -158,6 +160,7 @@ const routes = [
   ["GET", "/api/projects/:p", ({ p }) => { must(p); return state(p).then((s) => ({ ...summary(p), ...s, voiceReady: !!voiceOf(p).id })); }],
   ["GET", "/api/projects/:p/script", ({ p }) => script(p)],
   ["PUT", "/api/projects/:p/lines/:id", async ({ p, id }, req) => { editable(p); return { changed: editLine(must(p), id, await json(req)) }; }],
+  ["POST", "/api/projects/:p/lines/:id/right", async ({ p, id }, req) => { editable(p); const { path: at, why, back } = await json(req); if (back) takeBackLineRight(must(p), id, at); else sayLineRight(must(p), id, { path: at, why }); return { ok: true }; }],
   ["GET", "/api/projects/:p/board", ({ p }) => board(p)],
   ["PUT", "/api/projects/:p/scenes/:id", async ({ p, id }, req) => { editable(p); const changed = editScene(must(p), id, await json(req)); return { changed, job: changed ? replan(p) : null }; }],
   ["POST", "/api/projects/:p/scenes/:id/right", async ({ p, id }, req) => { editable(p); const { path: at, why, back } = await json(req); if (back) takeBackRight(must(p), id, at); else sayRight(must(p), id, { path: at, why }); return { ok: true }; }],

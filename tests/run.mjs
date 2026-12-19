@@ -155,6 +155,15 @@ async function script() {
   const asWas = fs.readFileSync(P("scenes.json"), "utf8"), other = JSON.parse(asWas), card = other.scenes.find((s) => s.id === "C2-S4"); card.on_screen_text = card.on_screen_text.map((t) => t.replace("1913", "1914 or 1931")); W(P("scenes.json"), other);
   is("other words are checked afresh", left() > 0); fs.writeFileSync(P("scenes.json"), asWas);
   takeBackRight(project, "C2-S4", spot.path); is("it can be taken back", [left(), fs.existsSync(P("onscreen-right.json"))], [1, false]);
+  // The same for a spoken line: a number worked out from its facts, or a quotation they do not hold.
+  const { sayLineRight, takeBackLineRight, readLine } = await import(path.join(root, "tools/lib/edit.mjs")), { loadRight } = await import(path.join(root, "tools/lib/onscreen.mjs")), linesWere = fs.readFileSync(P("lines.json"), "utf8"), factsWere = fs.readFileSync(P("facts.json"), "utf8");
+  const L = JSON.parse(linesWere).find((l) => l.fact_ids?.length), put = (add) => W(P("lines.json"), JSON.parse(linesWere).map((l) => (l.id === L.id ? { ...l, text: `${L.text} ${add}` } : l))), look = () => { const { notes, right } = readLine(J(P("lines.json")).find((l) => l.id === L.id), J(P("facts.json")).facts, [], loadRight(project, "script")); return [notes.filter((n) => n.path).map((n) => n.path), right.map((r) => `${r.item}: ${r.why}`)]; };
+  put("That was 77 days. ‘A zebra crossed the road’ he said."); const both = ["numbers", "quote:A zebra crossed the road"]; is("a worked-out number and a strange quotation are pointed out", look(), [both, []]);
+  is("a line's note needs a reason, a real note and a real line", [no(() => sayLineRight(project, L.id, { path: "numbers", why: " " })), no(() => sayLineRight(project, L.id, { path: "nowhere", why: "Because" })), no(() => sayLineRight(project, L.id, { why: "Because" })), no(() => sayLineRight(project, "C9-L9", { path: "numbers", why: "Because" })), look()[0].length], [true, true, true, true, 2]);
+  sayLineRight(project, L.id, { path: "numbers", why: "Counted" }); is("saying one is right leaves the other", look(), [[both[1]], ["77: Counted"]]); is("it cannot be said twice", no(() => sayLineRight(project, L.id, { path: "numbers", why: "Counted" })));
+  put("That was 78 days."); is("other words in a line are checked afresh", look(), [["numbers"], []]);
+  put("That was 77 days. ‘A zebra crossed the road’ he said."); const F = JSON.parse(factsWere); F.facts.find((f) => f.id === L.fact_ids[0]).claim += " Corrected."; W(P("facts.json"), F); is("and so is a line whose fact changed", look()[0], both); fs.writeFileSync(P("facts.json"), factsWere);
+  takeBackLineRight(project, L.id, "numbers"); is("a line's answer can be taken back, once", [look(), fs.existsSync(P("script-right.json")), no(() => takeBackLineRight(project, L.id, "numbers"))], [[both, []], false, true]); fs.writeFileSync(P("lines.json"), linesWere);
   is("cards get their backdrops", [by["C2-S3"].backdrop, by["C2-S8"].backdrop], ["C1-S2", "C2-S2"]);
   is("film is planned for a photo scene", by["C2-S6"].footage_query, "Panama Canal opening");
   const up = J(P("upload.json"));
