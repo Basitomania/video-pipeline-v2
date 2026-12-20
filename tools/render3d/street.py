@@ -215,4 +215,13 @@ path, lens, stop = VIEWS.get(spec.get("view"), VIEWS["wide"])
 cam, frames = camera_move(scene, path, lens, a.seconds, a.fps, fstop=stop)
 if night: cine = cinematic(scene, spec, fog=srgb("#1a222b"), near=14, far=120, density=0.78, bloom=0.5, threshold=1.4, saturation=0.85, lift=(0.0, 0.001, 0.003), gain=(1.03, 1.0, 0.96))
 else: cine = cinematic(scene, spec, fog=srgb("#8a8172"), near=18, far=150, density=0.8, bloom=0.2, threshold=1.6, saturation=0.72)
+if night:
+    # Two dozen lamps at full shadow detail overflow EEVEE's shadow memory, and on some frames a lamp then loses its shadows: a
+    # flash on the fronts (107 of 148 frames on Panama, Dec 2026). More memory, and no finer detail than a lamp post needs.
+    try: scene.eevee.shadow_pool_size = "1024"
+    except Exception: pass
+    for o in scene.objects:
+        if o.type == "LIGHT" and o.data.type == "POINT":
+            try: o.data.shadow_maximum_resolution = 0.02
+            except Exception: pass
 render(scene, a, frames, exposure=(0.75 if night else 0.08) if cine else (1.0 if night else 0.1))

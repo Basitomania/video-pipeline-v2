@@ -395,7 +395,9 @@ async function realFilm() {
   const asked = requests("archive", dir).length; await run("assets/footage.mjs"); is("film that was found already is not searched for again", requests("archive", dir).length, asked);
   is("no film comes without a yes", await refused(() => run("assets/footage.mjs", "--download"), /approve/), true);
   execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x240:r=10:d=70", "-pix_fmt", "yuv420p", D("reel.mp4")]);
-  await run("approve.mjs", "film", "--yes"); await run("assets/footage.mjs", "--download");
+  W(D("assets", "assets.json"), { "C2-S8": { images: ["p.jpg"] }, "C1-S2": { images: ["p.jpg"] } }); fs.writeFileSync(D("assets", "CREDITS.md"), "# Credits\n\n- C2-S8: A photo. https://example.org/photo\n");
+  await run("approve.mjs", "film", "--yes"); await run("assets/footage.mjs", "--download"); const credited = fs.readFileSync(D("assets", "CREDITS.md"), "utf8");
+  is("a photo another shot still shows keeps its credit when film takes its place", credited.match(/^- C2-S8: [^.]*/gm), ["- C2-S8: A photo", "- C2-S8: Panama Canal locks (1912)"]);
   const got = J(D("assets", "assets.json")), cut = (id) => J(D("assets", "footage.json"))[id].cut, [p, q] = ["C2-S3", "C2-S6"].map(cut);
   is("period film keeps its label", [got["C2-S8"].film_label, got["C2-S6"].film_label], ["Period film, Gatun, 1912", "Filmed in 1914"]);
   is("one reel is fetched once, and no part of it is shown twice", [requests("download", dir).filter((r) => /opening/.test(r.file)).length, p.start + p.seconds <= q.start || q.start + q.seconds <= p.start], [1, true]);
@@ -405,6 +407,7 @@ async function realFilm() {
   await run("assets/footage.mjs"); const fetched = requests("download", dir).length, told2 = await run("assets/footage.mjs", "--download", "--only", "C2-S8");
   is("such film is left for you to download, with where to save it", [/download it yourself from .*C2-S8\.src\.mp4/.test(told2), requests("download", dir).length === fetched, fs.existsSync(D("assets", "footage", "C2-S8.mp4"))], [true, true, false]);
   fs.copyFileSync(D("reel.mp4"), D("assets", "footage", "C2-S8.src.mp4")); await run("assets/footage.mjs", "--download", "--only", "C2-S8"); is("and is used once it is there", fs.existsSync(D("assets", "footage", "C2-S8.mp4")));
+  is("and fetching again writes no credit twice", fs.readFileSync(D("assets", "CREDITS.md"), "utf8").match(/^- C2-S8: /gm).length, 2);
 
   // A film planned before this step existed goes on as it was.
   fs.rmSync(D("archive-film.json")); const before = only("film"); await agent("--from", "target"); is("a film planned before this is left alone", [only("film"), fs.existsSync(D("archive-film.json")), J(D("film.json"))], [before, false, { chapter_cards: "opening" }]);
@@ -439,6 +442,7 @@ async function voice() {
   const cap = J(P("audio", "captions.json"));
   is("captions hold the script's words", cap.words.map((w) => w.text).join(" "), lines.map((l) => l.text).join(" "));
   is("padding is cut, so each line starts on its first word", cap.lines.map((l) => cap.words.find((w) => w.start >= l.start - 0.01).start - l.start).filter((d) => d > 0.12), []);
+  { const l = cap.lines.find((x) => x.id === "C1-L4"); is("a scrap of sound after a long silence is not taken for speech", l.end - l.start < l.text.length / 14 + 0.25); is("and no word is timed past its line", cap.lines.filter((x, i) => cap.words.some((w) => w.start >= x.start && w.start < x.end && w.end > x.end + 0.02)).map((x) => x.id), []); }
   const changed = lines.map((l) => (l.id === "C2-L7" ? { ...l, text: "One word did it." } : l)); W(P("lines.json"), changed);
   is("an edit cancels that yes", [await refused(() => tool("voice/run.mjs", ...args), /script changed since you approved it/), requests("elevenlabs").length], [true, lines.length]);
   await approve("script"); await tool("voice/run.mjs", ...args);

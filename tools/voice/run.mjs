@@ -220,8 +220,9 @@ function speechBounds(wav) {
   const ends = [...log.matchAll(/silence_end: ([\d.]+)/g)].map((m) => +m[1]);
   let from = 0, to = d;
   if (starts.length && starts[0] <= 0.02 && ends.length) from = ends[0];
-  const lastStart = starts.at(-1);
-  if (lastStart !== undefined && (ends.length < starts.length || ends.at(-1) >= d - 0.02) && lastStart > from) to = lastStart;
+  // Some clips end on a scrap of sound after a long silence (three of 53 lines on Panama, Dec 2026): that is not speech.
+  const lastStart = starts.at(-1), scrap = ends.length === starts.length && ends.at(-1) - lastStart >= 0.3 && d - ends.at(-1) <= 0.15;
+  if (lastStart !== undefined && (ends.length < starts.length || ends.at(-1) >= d - 0.02 || scrap) && lastStart > from) to = lastStart;
   const lo = Math.max(0, from - 0.04), hi = Math.min(d, to + 0.12);
   // Pauses inside the speech, for --max-pause.
   const inner = starts.map((st, k) => [st, ends[k]]).filter(([a, b]) => b !== undefined && a > lo + 0.02 && b < hi - 0.02);
@@ -244,13 +245,14 @@ function cutClip(wav, out, b, maxPause) {
   const filters = keep.map(([a, z], k) => `[0:a]atrim=${a.toFixed(3)}:${z.toFixed(3)},asetpts=PTS-STARTPTS[s${k}]`);
   const graph = `${filters.join(";")};${keep.map((_, k) => `[s${k}]`).join("")}concat=n=${keep.length}:v=0:a=1[out]`;
   sh("ffmpeg", ["-y", "-i", wav, "-filter_complex", graph, "-map", "[out]", "-c:a", "pcm_s16le", out]);
+  const whole = keep.reduce((n, [a, z]) => n + z - a, 0); // a word timed into what was cut off ends where the clip does
   return (x) => {
     let y = x - b.from;
     for (const [a, z] of removed) {
       if (x >= z) y -= z - a;
       else if (x > a) y -= x - a;
     }
-    return Math.max(0, y);
+    return Math.min(whole, Math.max(0, y));
   };
 }
 

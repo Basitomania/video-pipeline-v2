@@ -131,6 +131,7 @@ function openingTrouble(clip) {
 }
 
 const credits = [];
+const named = (c) => (c.year && !c.title.includes(c.year) ? `${c.title} (${c.year})` : c.title);
 // The other shots that play this very reel.
 const others = (s, c) => scenes.map((x) => x.id).filter((id) => id !== s.id && store[id]?.pick != null && store[id].found[store[id].pick]?.url === c.url);
 for (const s of scenes) {
@@ -159,11 +160,11 @@ for (const s of scenes) {
   const every = Math.max(1, total / 30);
   ff(["-i", src, "-vf", `fps=1/${every.toFixed(3)},scale=320:-2,tile=6x5:padding=3`, "-frames:v", "1", path.join(outDir, `${s.id}.sheet.jpg`)]);
   ff(["-ss", String(start), "-t", String(len), "-i", src, "-an", "-vf", "scale=-2:1080:flags=lanczos,format=yuv420p", "-c:v", "libx264", "-crf", "18", "-preset", "medium", path.join(outDir, `${s.id}.mp4`)]);
-  const credit = `${c.title}${c.year ? ` (${c.year})` : ""}. ${c.source}${c.artist ? `, ${c.artist}` : ""}. ${c.licence}`;
+  const credit = `${named(c)}. ${c.source}${c.artist ? `, ${c.artist}` : ""}. ${c.licence}`;
   const { film_label: _, ...had } = assets[s.id] ?? {};
   assets[s.id] = { ...had, video: `footage/${s.id}.mp4`, credit, ...(c.label ? { film_label: c.label } : {}) };
   e.cut = { start: +start.toFixed(1), seconds: len, sheet: `footage/${s.id}.sheet.jpg`, every_seconds: +every.toFixed(1) };
-  credits.push(`- ${s.id}: ${c.title}${c.year ? ` (${c.year})` : ""}. ${c.source}, ${c.licence}${c.artist ? `, ${c.artist}` : ""}. ${c.page}`);
+  credits.push(`- ${s.id}: ${named(c)}. ${c.source}, ${c.licence}${c.artist ? `, ${c.artist}` : ""}. ${c.page}`);
   console.log(`${s.id}: cut ${len} s from ${start.toFixed(1)} s of ${Math.round(total)} s -> assets/footage/${s.id}.mp4 (check ${e.cut.sheet})`);
   log.step(s.id, { out: `assets/footage/${s.id}.mp4`, data: { start, seconds: len, licence: c.licence } });
   // Most scenes use only the first seconds of a clip, so a title card or black leader there would be on screen.
@@ -175,6 +176,9 @@ save(path.join(dir, "footage.json"), store);
 if (credits.length) {
   const cf = path.join(dir, "CREDITS.md");
   const old = fs.existsSync(cf) ? fs.readFileSync(cf, "utf8") : "# Image credits (for the video description)\n\n";
-  const keep = old.split("\n").filter((l) => !credits.some((c) => l.startsWith(c.split(":")[0] + ":")));
+  // Credits go by the number in a picture's file name. The photo this film plays in place of keeps its line while another shot
+  // still shows it; a line for a film this shot played before goes.
+  const shownStill = (id) => Object.keys(assets).some((o) => o !== id && !assets[o].video && assets[id]?.images?.length && assets[o].images?.[0] === assets[id].images[0]);
+  const keep = old.split("\n").filter((l) => { const id = credits.map((c) => c.slice(2).split(":")[0]).find((x) => l.startsWith(`- ${x}:`)); return !id || (shownStill(id) && !store[id].found.some((c) => l.endsWith(c.page))); });
   save(cf, keep.join("\n").replace(/\n*$/, "\n") + credits.join("\n") + "\n");
 }

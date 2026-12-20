@@ -55,7 +55,9 @@ function stream(model, first, text, stop = "end_turn") {
 function speech(body) {
   const { text } = JSON.parse(body), PAD = 0.3, d = text.length / 14;
   note({ service: "elevenlabs", chars: text.length });
-  const mp3 = execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", `sine=f=180:r=44100:d=${d.toFixed(3)}`, "-af", `adelay=${PAD * 1000},apad=pad_dur=${PAD}`, "-b:a", "128k", "-f", "mp3", "pipe:1"]);
+  // One line ends as some real ones do: nearly a second of silence, then a scrap of sound.
+  const scrap = /^So who had given/.test(text) ? `,apad=pad_dur=0.6[a];sine=f=300:r=44100:d=0.06[b];[a][b]concat=n=2:v=0:a=1` : "";
+  const mp3 = execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", `sine=f=180:r=44100:d=${d.toFixed(3)}`, "-filter_complex", `[0:a]adelay=${PAD * 1000},apad=pad_dur=${PAD}${scrap}`, "-b:a", "128k", "-f", "mp3", "pipe:1"]);
   const chars = [...text], at = (i) => +(PAD + (i * d) / chars.length).toFixed(3);
   return json({ audio_base64: mp3.toString("base64"), alignment: { characters: chars, character_start_times_seconds: chars.map((_, i) => at(i)), character_end_times_seconds: chars.map((_, i) => at(i + 1)) } });
 }
