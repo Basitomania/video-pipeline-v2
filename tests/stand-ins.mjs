@@ -36,7 +36,8 @@ function claude(body) {
   // A long search can be paused by the server: the first research answer stops half-way, and the agent must resume it.
   let stop = "end_turn";
   if (stage === "research") { const half = Math.floor(text.length / 2), resumed = b.messages.length > 1; text = resumed ? text.slice(half) : text.slice(0, half); if (!resumed) stop = "pause_turn"; }
-  note({ service: "claude", stage, blog: prompt.includes(BLOG), pages: prompt.match(/<pages>\s*([\s\S]*?)\s*<\/pages>/)?.[1].split("\n") });
+  const pictures = Array.isArray(b.messages[0].content) ? b.messages[0].content.filter((x) => x.type === "image").length : 0;
+  note({ service: "claude", stage, ...(pictures ? { pictures, shots: [...prompt.matchAll(/^\{"shot":"([^"]+)"/gm)].map((m) => m[1]) } : {}), blog: prompt.includes(BLOG), pages: prompt.match(/<pages>\s*([\s\S]*?)\s*<\/pages>/)?.[1].split("\n") });
   return stream(b.model, [], text, stop);
 }
 function stream(model, first, text, stop = "end_turn") {

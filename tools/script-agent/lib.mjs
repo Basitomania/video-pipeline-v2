@@ -6,6 +6,7 @@ import { currentRun } from "../lib/runlog.mjs";
 export const MODEL = "claude-opus-5-5";
 import { costOf } from "./price.mjs";
 import { hold, spend } from "../lib/budget.mjs";
+import { SHOW, keepRequest, writtenAt } from "../lib/requests.mjs";
 export { costOf };
 
 const client = new Anthropic(); // ANTHROPIC_API_KEY, or an `ant auth login` profile
@@ -20,9 +21,12 @@ export const WEB_FETCH = (max) => ({ type: "web_fetch_20260209", name: "web_fetc
  * One stage = one streamed request. Server tools (web search/fetch) may pause a
  * long turn with `pause_turn`; resend the turn so far and the server resumes.
  * `expect` is what it should cost, for the spending limit (tools/lib/budget.mjs); 0 for one that only tidies up work
- * already paid for.
+ * already paid for. `prompt` is text, or a list of content blocks when there are pictures in it.
  */
 export async function call({ stage, expect, ...request }) {
+  request.from = writtenAt();
+  // Only shown, never sent: the answer does not come, so the program ends here (script-agent/requests.mjs).
+  if (SHOW) { keepRequest({ stage, from: request.from, model: MODEL, effort: request.effort ?? "high", system: request.system, messages: [{ role: "user", content: request.prompt }], tools: request.tools, form: request.schema ? z.toJSONSchema(request.schema) : null }); return new Promise(() => {}); }
   const release = hold(stage, expect);
   try { return await send({ stage, ...request }).catch((e) => {
     // Some plans (a chapter's pictures, Dec 2026) have more kinds of field than the API will enforce. It refuses before anything
@@ -43,7 +47,7 @@ export function filled(s, v, defs = s.$defs ?? {}) {
   return v;
 }
 async function inWords({ schema, prompt, ...request }) {
-  const shape = z.toJSONSchema(schema), form = `${prompt}\n\nAnswer with one JSON object and nothing else. It must match this JSON schema, with every required field present:\n${JSON.stringify(shape)}`;
+  const shape = z.toJSONSchema(schema), asForm = `Answer with one JSON object and nothing else. It must match this JSON schema, with every required field present:\n${JSON.stringify(shape)}`, form = Array.isArray(prompt) ? [...prompt, { type: "text", text: asForm }] : `${prompt}\n\n${asForm}`;
   const read = (text) => { try { return schema.safeParse(filled(shape, JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)))); } catch (e) { return { success: false, error: e }; } };
   let r = await send({ ...request, prompt: form }), got = read(r.text);
   if (!got.success) { // once more, with what is wrong: the work itself is already paid for
@@ -54,7 +58,17 @@ async function inWords({ schema, prompt, ...request }) {
   if (!got.success) throw new Error(`${request.stage}: the answer does not have the form that was asked for: ${got.error.message.slice(0, 400)}`);
   return { ...r, parsed: got.data };
 }
-async function send({ stage, system, prompt, tools, effort = "high", schema, maxContinuations = 6, then = [] }) {
+// Sends it, and keeps what was asked and answered (lib/requests.mjs).
+async function send({ from, ...r }) {
+  const kept = keepRequest({ stage: r.stage, from, model: MODEL, effort: r.effort ?? "high", system: r.system, messages: [{ role: "user", content: r.prompt }, ...(r.then ?? [])], tools: r.tools, form: r.schema ? z.toJSONSchema(r.schema) : null }), t0 = Date.now(), from_ = ledger.length;
+  const cost = () => +ledger.slice(from_).filter((l) => l.stage === r.stage).reduce((n, l) => n + costOf(l), 0).toFixed(4);
+  try {
+    const a = await converse(r);
+    kept.done({ answer: a.text, usd: cost(), ms: Date.now() - t0, searches: a.content.filter((b) => b.type === "server_tool_use").map((b) => ({ tool: b.name, what: b.input?.query ?? b.input?.url ?? "" })) });
+    return a;
+  } catch (e) { kept.failed(e, cost()); throw e; }
+}
+async function converse({ stage, system, prompt, tools, effort = "high", schema, maxContinuations = 6, then = [] }) {
   const asked = [{ role: "user", content: prompt }, ...then];
   const content = [];
   let final;

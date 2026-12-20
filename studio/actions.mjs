@@ -91,6 +91,7 @@ function scriptArgs(slug, p) {
   if (p.from && !STAGES.includes(p.from)) throw new Refused("The script agent has no such stage");
   return ["--topic", topic, ...(angle ? ["--angle", angle] : []), "--minutes", String(minutes), "--out", rel(slug), ...(p.from ? ["--from", p.from] : [])];
 }
+const editArgs = (slug, p) => { const what = p.what ?? "film"; if (what !== "film" && what !== "draft" && !shortDirs(slug, { shorts: what }).length) throw new Refused("There is no such Short"); return ["--what", what, ...(p.again === true ? ["--again"] : [])]; };
 const needClaude = () => { if (!setup().claude) throw new Refused("Claude is not set up yet: run `ant auth login`, or add ANTHROPIC_API_KEY to .env"); };
 function ideaArgs(p) {
   const topic = String(p.topic ?? "").trim(), about = String(p.about ?? "").trim(), count = Number(p.count ?? (topic ? 3 : 6));
@@ -108,6 +109,11 @@ export const ACTIONS = {
       return { usd: lastNumber(t), about: true, pays: "Claude", detail: `${p.topic ? "Looks for current events that make this history worth telling now, and says so if there are none." : `Reads the news${/YouTube/.test(t) ? " and what is being watched on YouTube (free)" : ""} and looks for the history behind it.`} Every link between the two is graded on a source. It stops before a request that would pass this amount.` }; } },
   "check-news": { label: () => "Check what it says about today", args: (s) => tool("script-agent/news.mjs", "--project", rel(s)),
     quote: async (s) => { needClaude(); const t = await capture(tool("script-agent/news.mjs", "--project", rel(s), "--estimate")); return { usd: lastNumber(t), about: true, pays: "Claude", detail: "Finds every line, title and Short that speaks of the present and looks it up in recent news. Nothing is changed: what moved is shown beside its line." }; } },
+  "check-edit": { label: (p) => `Have the editor check ${p.what === "draft" ? "the draft" : p.what && p.what !== "film" ? p.what : "the film"}`, args: (s, p) => tool("script-agent/editor.mjs", "--project", rel(s), ...editArgs(s, p)),
+    quote: async (s, p) => { needClaude(); const t = await capture(tool("script-agent/editor.mjs", "--project", rel(s), ...editArgs(s, p), "--estimate")), m = t.match(/(\d+) of (\d+) shots to look at/); if (!m) return null;
+      return { usd: lastNumber(t), about: true, pays: "Claude", detail: `Looks at ${m[1] === m[2] ? `all ${m[2]} shots` : `the ${m[1]} of ${m[2]} shots that changed since the last check`} beside what is said over them, then at the whole. Nothing is changed: what it finds is listed here for you to answer. It cannot hear, so listen to the voice and music yourself. It stops before a request that would pass this amount.` }; } },
+  "measure-edit": { label: () => "Run the free checks", args: (s, p) => tool("script-agent/editor.mjs", "--project", rel(s), ...editArgs(s, p), "--measure") },
+  "show-requests": { label: () => "Rebuild the requests", args: (s) => tool("script-agent/requests.mjs", "--project", rel(s)) },
   "check-story": { label: () => "Check the story", args: (s) => tool("script-agent/story.mjs", "--project", rel(s)),
     quote: async (s) => { needClaude(); const t = await capture(tool("script-agent/story.mjs", "--project", rel(s), "--estimate")); return { usd: lastNumber(t), about: true, pays: "Claude", detail: "Claude reads the script as somebody who sees the film for the first time, then compares what they missed with your facts. No line is changed: what is missing is listed on Corrections." }; } },
   script: { label: (p) => (p.from ? `Rewrite from “${p.from}”` : "Research and write the script"), args: (s, p) => tool("script-agent/run.mjs", ...scriptArgs(s, p)),

@@ -17,11 +17,11 @@ npm run studio                  # builds it when its code changed, then opens ht
 Runs the same tools as the commands below, on the same project files, so both can be used on one film.
 
 - **Overview**: the next thing to do, every stage, chapters, checks, screen time. **Script agent**: what it did at
-  each step and why, and every line's journey from draft to film, with what the checks stopped (`tools/lib/agent.mjs`; it only reads). **Script**: each line beside its facts,
+  each step and why, and every line's journey from draft to film, with what the checks stopped (`tools/lib/agent.mjs`; it only reads). Under each step: what Claude was asked and what it answered (see "What was asked"). **Script**: each line beside its facts,
   its recording, and what to check. **Storyboard**: every shot; change its picture, words, 3D set or starting word, mark
   words on a page, choose the part of an archive film, add a shot or take one out, and draft only that shot. **Preview**: the film or a Short played live from its timeline, before any rendering. **Downloads**:
   pictures, film, posts and map data waiting for your yes, with licence, source and size. **Corrections**: everything that is
-  not right yet (see "When something is wrong"); **Check now** there shows when each check last ran and what it costs. **Publish**: thumbnails, titles, description, Shorts.
+  not right yet (see "When something is wrong"); **Check now** there shows when each check last ran and what it costs. **Editor**: what the editor measured, what it saw in every shot, how it ruled, and what it was asked. **Publish**: the editor's check, thumbnails, titles, description, Shorts; locked until the editor has seen the film (see "5. The editor's check").
   **Runs**: live logs, stop, run again, and everything run from a terminal too. **Ideas**: what to make next (see "0. Ideas").
 - **The strip** along the bottom is the film: a filled block is a shot rendered as it stands, a hollow one has changed since.
 - **When something is wrong**, pause the Preview and press **Something's wrong** (or N): the note keeps the shot, the moment
@@ -401,6 +401,11 @@ Several countries in one fill share a colour and label. Shapes are Natural Earth
 so on a period map a fill needs `fact_ids` (else plan.mjs drops it) and the script agent fills only states whose
 borders then were about the same as today. Empires and vanished states get a `regions` label instead.
 
+**Strips.** For a zone along a canal, railway or river, a fill takes a `strip` in place of `countries`:
+`{ "strip": { "points": [{ "lon": 10.2, "lat": 50.1 }, ...], "miles": 10 }, "label": "RAILWAY ZONE", "label_at": [10.6, 50.3], "ends": "the zone was given back", "fact_ids": [...] }`.
+It is drawn `miles` wide in all along those points. `"without": [{ "name": "A town", "lon": 10.4, "lat": 50.2, "miles": 2 }]` in the strip leaves a place out of it. `ends` works for countries too: at those words the colour goes and a faint
+outline stays. The script agent does not plan strips itself; they are put in by hand or by Claude Code.
+
 **3D terrain maps.** A map shot with a span up to 40 degrees is drawn as lit 3D relief (Three.js, the camera
 tilting down as it pushes in) when its elevation tiles are on disk; otherwise it falls back to the flat map.
 Tiles are AWS Open Data Terrain Tiles, chosen per shot by scale:
@@ -565,7 +570,46 @@ signing, ships sent, a vote, rather than a person, whose portrait stays). It nev
 pick; a page close-up needs a real document scene, else it becomes the wide room. Precedence on one scene: board,
 then footage, then reconstruction, then a card's photo backdrop.
 
-## 5. Package for upload (free)
+## 5. The editor's check (about $1 for 10 minutes)
+
+```bash
+node tools/script-agent/editor.mjs --project projects/<slug> --measure      # the free part; also done after every full render
+node tools/script-agent/editor.mjs --project projects/<slug> --estimate     # what the rest would cost
+node tools/script-agent/editor.mjs --project projects/<slug>                # all of it (paid); --what S1 for a Short, --what draft for the last draft
+```
+
+The last look before a film goes out. It changes nothing in the film; it says what it would change, on the Publish page.
+
+- **Measured** (`tools/lib/measure.mjs`): flashes, pictures that stand still, stray sounds between words, lines much louder or quieter than
+  the rest, words shown too briefly to read, and the render's own checks. Old film flickers by itself, so flashes in it are not counted.
+- **Seen by Claude**: three moments of every shot (six of a long one) beside the words said over it: does the picture fit, can the words
+  be read, is anything broken? Then the whole film at a glance: repetition, pace, opening, ending. That second look also
+  drops what the first got wrong or what is only taste.
+- **Your answers**: a *measured fault* goes away only with a new render. A *point to answer* is either turned into a correction or stays as it is, with
+  your reason; the editor is told and does not raise it again. A *suggestion* waits for nobody.
+- **The lock**: until the file that is there now has been looked at and nothing is left to fix or answer, the Studio shows no copy
+  buttons on Publish and hands out no files, and the review pages in `out/package/` say why. A new render locks it again; then only the shots that
+  look or sound different are paid for. It cannot stop you from uploading the file in `out/` by hand.
+- **It cannot hear.** Whether the voice reads well and the music fits is for you to judge.
+
+Reports and answers are in `projects/<slug>/editor.json` (`tools/lib/editor.mjs`).
+
+### What was asked
+
+Every request to Claude is kept word for word with its answer, cost and time, and the line of code that wrote it: in
+`projects/<slug>/runs/requests/`, shown in the Studio under each step of the Script agent and on the Editor page (`tools/lib/requests.mjs`).
+It holds no key and is in no Git repository. Pictures sent to the editor are kept for its last three checks.
+
+```bash
+node tools/script-agent/requests.mjs --project projects/<slug>     # what each step would ask today; free, sends nothing
+node tools/script-agent/editor.mjs --project projects/<slug> --only C1-S3,C2-S5   # try the editor's instructions on a few shots, for cents
+```
+
+That is for a film made before requests were kept, and for working on the instructions: change one, rebuild, and read the difference
+before paying for it. It is made from the film's files as they are now, on a throwaway copy, so it is not exactly what was asked
+back then. A step that asks several things in turn shows the first.
+
+## 6. Package for upload (free)
 
 ```bash
 node tools/package.mjs --project projects/<slug> --open
@@ -588,7 +632,7 @@ Nothing is uploaded.
   need credit are always named; when sources do not fit, the most used stay and `sources.txt` holds the full list for
   the first comment.
 
-## 6. Shorts (9:16, for YouTube Shorts, Reels and TikTok)
+## 7. Shorts (9:16, for YouTube Shorts, Reels and TikTok)
 
 ```bash
 node tools/script-agent/shorts.mjs --project projects/<slug> --estimate   # what writing them costs; without --estimate it writes them (paid)

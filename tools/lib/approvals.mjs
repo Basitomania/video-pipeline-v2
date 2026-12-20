@@ -36,7 +36,7 @@ function change(project, fn) {
 // ---------------------------------------------------------------- versions
 const isShort = (project) => has(path.join(project, "short.json"));
 // Enough of a large file to notice any change to it, without reading a 300 MB recording each time.
-function printOf(f) {
+export function printOf(f) {
   const { size } = fs.statSync(f), part = 1 << 18; if (size <= part * 4) return sha(fs.readFileSync(f));
   const fd = fs.openSync(f, "r"), h = crypto.createHash("sha256").update(String(size));
   for (let i = 0; i < 16; i++) { const b = Buffer.alloc(part); fs.readSync(fd, b, 0, part, Math.floor(((size - part) * i) / 15)); h.update(b); }

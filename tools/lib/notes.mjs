@@ -33,7 +33,7 @@ function hashOf(f) { const s = fs.statSync(f), key = `${s.size}-${s.mtimeMs}`, k
 // What a shot shows and when: { sum, times }. Times are compared loosely, since a shot that only moved can come out a frame longer.
 export function look(film, shot) {
   const c = film.tl?.clips.find((c) => c.id === shot); if (!c) return null;
-  const { fps, words, captions } = film.tl, { from, frames, ...rest } = c, times = [frames / fps], timed = /^(at|textAt)$/;
+  const { fps, words, captions } = film.tl, { from, frames, ...rest } = c, times = [frames / fps], timed = /^(at|textAt|until)$/;
   const walk = (v, key) => (Array.isArray(v) ? v.map((x, i) => (typeof x === "number" && (timed.test(key) || (key === "highlight" && i === 4)) ? (times.push(x), "t") : walk(x, key === "highlights" ? "highlight" : key)))
     : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, typeof x === "number" && timed.test(k) ? (times.push(x), "t") : walk(x, k)])) : v);
   const said = (words ?? captions ?? []).filter((q) => { const mid = (q.start + q.end) / 2; return mid >= from / fps && mid < (from + frames) / fps; }).map((q) => q.text).join(" ");

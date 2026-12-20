@@ -24,6 +24,8 @@ import { unread } from "../tools/script-agent/onscreen.mjs";
 import { SETS } from "../tools/render3d/clips.mjs";
 import { answerIdea } from "../tools/lib/target.mjs";
 import { agentOf } from "../tools/lib/agent.mjs";
+import { EditorError, answer as answerEditor, locksOf, reportOf, waitsFor, workOf } from "../tools/lib/editor.mjs";
+import { requestOf, requestsOf } from "../tools/lib/requests.mjs";
 import { lineKey, takesDir, takesOf } from "../tools/lib/takes.mjs";
 
 const argv = process.argv.slice(2), opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; }, PORT = Number(opt("--port") ?? process.env.PORT ?? 4600);
@@ -138,7 +140,7 @@ async function page(slug, id) {
 }
 function publish(slug) {
   const P = (...a) => path.join(must(slug), ...a), dir = path.join(ROOT, "out", "package", slug), read = (f) => (has(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), "utf8") : null), shorts = has(P("shorts.json")) ? J(P("shorts.json")).shorts : [];
-  return { news: newsOf(must(slug)), words: has(P("upload.json")) ? J(P("upload.json")) : null, description: read("description.txt"), sources: read("sources.txt"), built: Math.round(mtime(path.join(dir, "index.html"))) || null, thumbnails: ["A", "B", "C"].filter((x) => has(path.join(dir, `thumbnail-${x}.jpg`))), subtitles: has(path.join(dir, "subtitles.srt")),
+  return { editor: Object.fromEntries(["film", "draft", ...shorts.map((s) => s.id)].map((w) => [w, reportOf(must(slug), w)])), news: newsOf(must(slug)), words: has(P("upload.json")) ? J(P("upload.json")) : null, description: read("description.txt"), sources: read("sources.txt"), built: Math.round(mtime(path.join(dir, "index.html"))) || null, thumbnails: ["A", "B", "C"].filter((x) => has(path.join(dir, `thumbnail-${x}.jpg`))), subtitles: has(path.join(dir, "subtitles.srt")),
     shorts: shorts.map((s) => ({ id: s.id, title: s.title, why: s.why, lines: s.lines, post: read(`shorts/${s.id}.txt`)?.split("\n").slice(2).join("\n").trim() ?? s.caption, at: Math.round(mtime(path.join(dir, "shorts", `${s.id}.mp4`))) || null, elsewhere: has(path.join(dir, "shorts", `${s.id}.reels-tiktok.mp4`)), preview: has(path.join(ROOT, "remotion", "public", `${slug}-${s.id}`, "timeline.json")) })) };
 }
 
@@ -189,7 +191,7 @@ const routes = [
   ["GET", "/api/ideas", () => { const v = loadVideos(ideasDir), rivals = {}; for (const s of v) for (const [id, l] of Object.entries(s.rivals)) rivals[id] = l.map((x) => s.videos.find((y) => y.id === x)).filter(Boolean).map((y) => ({ ...y, read: s.at })); return { ...ideasNow(), rivals, settings: loadSettings(ideasDir), setup: setup(), films: films() }; }],
   ["PUT", "/api/ideas/settings", async (_, req) => saveSettings(ideasDir, await json(req))],
   ["PUT", "/api/ideas/:id", async ({ id }, req) => { const { status } = await json(req); if (!["new", "saved", "dismissed"].includes(status)) throw new Refused("An idea can be saved, dismissed or put back"); mark(ideasDir, id, status); return { ok: true }; }],
-  ["GET", "/api/projects/:p", ({ p }) => { must(p); return state(p).then((s) => ({ ...summary(p), ...s, wrong: wrong(p, s), voiceReady: !!voiceOf(p).id })); }],
+  ["GET", "/api/projects/:p", ({ p }) => { must(p); return state(p).then((s) => ({ ...summary(p), ...s, wrong: wrong(p, s), locks: locksOf(must(p)), voiceReady: !!voiceOf(p).id })); }],
   ["POST", "/api/projects/:p/notes", async ({ p }, req) => { const { what, frame, text } = await json(req), n = addNote(must(p), { what, frame, text }); picture(p, n.id); return { id: n.id, shot: n.shot }; }],
   ["POST", "/api/projects/:p/notes/:id", async ({ p, id }, req) => { const { do: what, text } = await json(req); if (what === "fixed") throw new Refused("Look at it, then close the note"); answerNote(must(p), id, { do: what, text }); if (what === "still") picture(p, id); return { ok: true }; }],
   ["POST", "/api/projects/:p/settle", async ({ p }, req) => { const { text, back } = await json(req), w = wrong(p, await state(p)); if (!(back ? w.settled : w.list).some((x) => x.done && x.text === text)) throw new Refused("That is not on the list any more"); settle(must(p), text, !!back); return { ok: true }; }],
@@ -216,6 +218,10 @@ const routes = [
     const d = J(f); d[scene] = { ...d[scene], pick, manual: true }; save(f, d); return { ok: true };
   }],
   ["GET", "/api/projects/:p/publish", ({ p }) => publish(p)],
+  ["GET", "/api/projects/:p/editor", ({ p }) => ({ film: workOf(must(p)), others: Object.fromEntries((has(path.join(projectDir(p), "shorts.json")) ? J(path.join(projectDir(p), "shorts.json")).shorts : []).map((s) => [s.id, workOf(must(p), s.id)])) })],
+  ["GET", "/api/projects/:p/requests", ({ p }) => requestsOf(must(p))],
+  ["GET", "/api/projects/:p/requests/:run/:id", ({ p, run, id }) => { const r = requestOf(must(p), run, id); if (!r) throw new Refused("That request is not kept any more"); return r; }],
+  ["POST", "/api/projects/:p/editor/:what/:id", async ({ p, what, id }, req) => { const { do: how, why } = await json(req), r = answerEditor(must(p), what, id, { do: how, why }); if (r.note) picture(p, r.note); return r; }],
   ["PUT", "/api/projects/:p/titles", async ({ p }, req) => {
     editable(p); const { titles } = await json(req), f = path.join(must(p), "upload.json"); if (!has(f)) throw new Refused("There is no upload package yet");
     const d = J(f); if (!Array.isArray(titles) || titles.length !== d.titles.length || titles.some((t) => typeof t !== "string" || !t.trim() || t.length > 100 || /[<>]/.test(t))) throw new Refused("A title is 1 to 100 characters, without < or >");
@@ -226,7 +232,10 @@ const routes = [
   ["POST", "/api/jobs", async (_, req) => start(await json(req))],
   ["GET", "/api/jobs/:id/log", ({ id }, _, url) => { const j = jobs.get(id); if (!j) throw new Refused("That job is gone"); return jobs.readLog(j, Number(url.searchParams.get("from") ?? 0)); }],
   ["POST", "/api/jobs/:id/stop", ({ id }) => { const j = jobs.stop(id); if (!j) throw new Refused("That job is gone"); return j; }],
-  ["POST", "/api/reveal", async (_, req) => { const { file } = await json(req), f = path.resolve(ROOT, String(file)); if (!f.startsWith(path.join(ROOT, "out") + path.sep) || !has(f)) throw new Refused("That file is not there"); spawn("open", ["-R", f], { stdio: "ignore" }); return { ok: true }; }],
+  ["POST", "/api/reveal", async (_, req) => { const { file } = await json(req), f = path.resolve(ROOT, String(file)); if (!f.startsWith(path.join(ROOT, "out") + path.sep) || !has(f)) throw new Refused("That file is not there");
+    // The file you would upload stays here until the editor has seen it. A preview or a draft is nobody's upload.
+    const at = path.relative(ROOT, f); for (const p of films()) { const w = waitsFor(projectDir(p), at); if (w && !reportOf(projectDir(p), w).open) throw Object.assign(new Refused(`Not ready to publish: ${reportOf(projectDir(p), w).why}`), { status: 423 }); }
+    spawn("open", ["-R", f], { stdio: "ignore" }); return { ok: true }; }],
 ].map(([m, p, fn]) => ({ m, fn, re: new RegExp(`^${p.replace(/:(\w+)/g, "(?<$1>[^/]+)")}$`) }));
 
 const LOCAL = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
@@ -252,7 +261,7 @@ const server = http.createServer(async (req, res) => {
     if (name.startsWith("/assets/")) return sendFile(req, res, dist, name.slice(1), "public, max-age=31536000, immutable");
     return sendFile(req, res, dist, name === "/player.html" ? "player.html" : "index.html");
   } catch (e) {
-    if (e instanceof Refused || e instanceof EditError || e instanceof IdeaError || e instanceof NoteError || e?.name === "NotApproved") return say(e.status ?? 400, { error: e.message });
+    if (e instanceof Refused || e instanceof EditError || e instanceof IdeaError || e instanceof NoteError || e instanceof EditorError || e?.name === "NotApproved") return say(e.status ?? 400, { error: e.message });
     console.error(e); say(500, { error: e.message ?? "Something went wrong" });
   }
 });

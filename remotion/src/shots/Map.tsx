@@ -35,7 +35,11 @@ export const FILL: Record<string, { fill: string; edge: string; text: string }> 
   red: { fill: "rgba(255,74,50,0.44)", edge: "#ff7a62", text: "#ffe1da" },
   gold: { fill: "rgba(255,184,28,0.36)", edge: "#ffc93a", text: "#fff1c4" },
 };
-export const fillAlpha = (f: { at: number }, t: number) => ease(f.at, f.at + 0.9, t);
+// One that ends (`until`) loses its colour and its label, and leaves a faint outline of where it was.
+type Timed = { at: number; until?: number | null };
+const over = (f: Timed, t: number) => (f.until == null ? 0 : ease(f.until, f.until + 1.6, t));
+export const fillAlpha = (f: Timed, t: number) => ease(f.at, f.at + 0.9, t) * (1 - over(f, t));
+export const edgeAlpha = (f: Timed, t: number) => ease(f.at, f.at + 0.9, t) * (1 - 0.65 * over(f, t));
 export const FillLabel: React.FC<{ text: string; x: number; y: number; a: number; color: string }> = ({ text, x, y, a, color }) => (
   <div style={{ position: "absolute", left: x, top: y, transform: `translate(-50%, -50%) translateY(${(1 - a) * 10}px)`, opacity: a, whiteSpace: "nowrap",
     fontFamily: SANS, fontWeight: 800, fontSize: 30, letterSpacing: 7, textTransform: "uppercase", color: (FILL[color] ?? FILL.red).text,
@@ -96,12 +100,12 @@ export const MapShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
       ctx.setLineDash([7, 6]); ctx.strokeStyle = "#c9c3b566"; ctx.lineWidth = 1.4; ctx.stroke(); ctx.setLineDash([]);
     }
     (m.fills ?? []).forEach((f, i) => {
-      const fa = fillAlpha(f, t), rings = world.fills?.[i];
-      if (fa <= 0 || !rings) return;
+      const fa = fillAlpha(f, t), ea = edgeAlpha(f, t), rings = world.fills?.[i];
+      if (ea <= 0 || !rings) return;
       const c = FILL[f.color] ?? FILL.red;
       ctx.beginPath(); for (const r of rings) trace(r, true);
       ctx.globalAlpha = fa; ctx.fillStyle = c.fill; ctx.fill("evenodd");
-      ctx.lineJoin = "round"; ctx.strokeStyle = c.edge; ctx.lineWidth = 2.2; ctx.stroke(); ctx.globalAlpha = 1;
+      ctx.lineJoin = "round"; ctx.globalAlpha = ea; ctx.strokeStyle = c.edge; ctx.lineWidth = 2.2; ctx.stroke(); ctx.globalAlpha = 1;
     });
     // Sourced lines draw on in turn.
     (m.lines ?? []).forEach((ln, i) => {

@@ -4,7 +4,7 @@ export type MapSpec = {
   center: [number, number]; span: number; places: Place[]; arrows: { from: string; to: string }[]; label: string;
   year?: number | null; regions?: Place[];
   // Country fills (plan.mjs resolves them; their shapes are in the shot's world file, same order).
-  fills?: { label: string; color: "red" | "gold"; at: number; labelAt: [number, number]; countries: string[] }[];
+  fills?: { label: string; color: "red" | "gold"; at: number; until?: number | null; labelAt: [number, number]; countries: string[] }[];
   lines?: { label: string; style: "border" | "treaty" | "front" | "route"; points: { lon: number; lat: number }[]; fact_ids: string[] }[];
   world: string;
   // Present when plan.mjs found elevation tiles for the shot: x0/y0 are the top-left tile at zoom z.

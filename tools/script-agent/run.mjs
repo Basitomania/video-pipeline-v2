@@ -1144,7 +1144,7 @@ if (asks && runStage("package", "upload.json")) {
   console.log("Package");
   const line = Object.fromEntries(all.map((l) => [l.id, l.text]));
   const pictures = scenes.filter((s) => ["archive_photo", "document", "map", "scene3d"].includes(s.visual))
-    .map((s) => ({ id: s.id, kind: s.visual, shows: s.asset_needed || s.scene3d?.set || s.map?.label || s.description, ...(s.map?.fills?.length ? { filled: s.map.fills.flatMap((f) => f.countries) } : {}), narration: (line[s.line_id] ?? "").slice(0, 140) }));
+    .map((s) => ({ id: s.id, kind: s.visual, shows: s.asset_needed || s.scene3d?.set || s.map?.label || s.description, ...(s.map?.fills?.length ? { filled: s.map.fills.flatMap((f) => f.countries ?? []) } : {}), narration: (line[s.line_id] ?? "").slice(0, 140) }));
   const r = await call({
     stage: "package", effort: "medium", schema: UploadPackage,
     system: "You write the packaging for a serious history and geopolitics channel: titles, thumbnails and descriptions that make people curious and then keep the promise. Never clickbait: everything must be true as the script tells it, nothing may be claimed that the script hedges or disputes, and no one is accused of more than the facts show.",

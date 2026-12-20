@@ -27,6 +27,7 @@ import { segmentsOf } from "./assemble/segments.mjs";
 import { state as approvalState } from "./lib/approvals.mjs";
 import { loadStory, saySo } from "./lib/story.mjs";
 import { continuityNotes } from "./lib/agent.mjs";
+import { filmOf } from "./lib/editor.mjs";
 import { KINDS, loadMix, fromTimeline, fromScenes } from "./lib/mix.mjs";
 
 const argv = process.argv.slice(2), opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; };
@@ -68,9 +69,7 @@ const captions = exists(P("audio", "captions.json")) ? J(P("audio", "captions.js
 
 // The latest render: the last one the render step logged, else the newest out/*<slug>*.mp4.
 const outDir = path.join(ROOT, "out");
-const logged = runList.filter((r) => r.stage === "render").flatMap((r) => r.events.filter((e) => e.type === "step" && e.out)).map((e) => path.join(ROOT, e.out)).filter(exists);
-const loose = exists(outDir) ? fs.readdirSync(outDir).filter((f) => f.endsWith(".mp4") && !/\.(draft|tmp)\.mp4$/.test(f) && f.includes(slug)).map((f) => path.join(outDir, f)) : [];
-const video = [...logged, ...loose].sort((a, b) => mtime(b) - mtime(a))[0] ?? null;
+const video = filmOf(project);
 
 // ---------------------------------------------------------------- checks
 const renderCache = path.join(runsDir, "render-check.json");
@@ -120,6 +119,7 @@ const SIDE = [
     needed: () => (tl?.clips ?? []).filter((c) => c.city).length || scenes.filter((s) => s.visual === "city").length,
     files: () => ((tl?.clips ?? []).some((c) => c.city) ? [tlFile] : []) },
   { id: "news", name: "News check", parent: "Script", tools: ["news"], how: `node tools/script-agent/news.mjs --project projects/${slug}`, needed: () => 0, files: () => [] },
+  { id: "editor", name: "Editor's check", parent: "Render", tools: ["editor"], how: `node tools/script-agent/editor.mjs --project projects/${slug}`, needed: () => 0, files: () => [] },
 ];
 const sideTool = new Set(SIDE.flatMap((x) => x.tools));
 const isMain = (r) => !sideTool.has(r.tool) && !["preview", "draft", "package", "social-list"].includes(r.tool); // a preview says nothing about the film itself

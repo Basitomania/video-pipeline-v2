@@ -18,6 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { ROOT, checkRender } from "./lib/checks.mjs";
+import { PAGE_LOCK, saveLock } from "./lib/editor.mjs";
 import { mixAudio } from "./assemble/plan.mjs";
 import { LENGTH, checkShorts, fullScene, pageMarks, secondsOf, wordsOf } from "./lib/shorts.mjs";
 
@@ -159,7 +160,7 @@ const card = (s) => {
   fs.writeFileSync(path.join(out, `${s.id}.txt`), `${s.title}\n\n${text}\n`);
   const notes = [...problems.filter((p) => p.id === s.id), ...(state === "mock" ? [{ level: "fail", name: "Voice", detail: "free test voice: record the real one before uploading" }] : state ? [] : [{ level: "fail", name: "Voice", detail: "the script changed after this was recorded: render again" }]),
     ...(d > LENGTH.limit ? [{ level: "fail", name: "Length", detail: `${d.toFixed(0)} s, over YouTube's 180 s for a Short` }] : d < LENGTH.min || d > LENGTH.max ? [{ level: "warn", name: "Length", detail: `${d.toFixed(0)} s; aim for ${LENGTH.min} to ${LENGTH.max}` }] : [])];
-  return `<section><video src="${s.id}.mp4?${v}" controls preload="metadata" playsinline></video><div><h2>${esc(s.id)} <span class="dim">${d.toFixed(0)} s</span></h2><p class="dim">${esc(s.why ?? "")}</p>
+  return `<section data-s="${s.id}"><video src="${s.id}.mp4?${v}" controls preload="metadata" playsinline></video><div><h2>${esc(s.id)} <span class="dim">${d.toFixed(0)} s</span></h2><p class="dim">${esc(s.why ?? "")}</p>
 ${has(otherFile(s)) ? `<p>YouTube: <a href="${s.id}.mp4">${s.id}.mp4</a> · Reels and TikTok: <a href="${s.id}.reels-tiktok.mp4">${s.id}.reels-tiktok.mp4</a></p>` : ""}<h3>Title <button data-c="t${s.id}">Copy</button></h3><div class="box" id="t${s.id}">${esc(s.title)}</div><h3>Caption <button data-c="c${s.id}">Copy</button></h3><div class="box"><pre id="c${s.id}">${esc(text)}</pre></div>
 <h3>Checks</h3><ul>${notes.length ? notes.map((p) => `<li class="${p.level}">${esc(p.name)}: ${esc(p.detail)}</li>`).join("") : '<li class="ok">Ready to upload.</li>'}</ul></div></section>`;
 };
@@ -167,9 +168,10 @@ fs.writeFileSync(path.join(out, "index.html"), `<!doctype html><html lang="en"><
 :root{--bg:#f6f5f2;--card:#fff;--ink:#1d1b18;--dim:#6f6962;--line:#e0dcd4;--warn:#9a5b00;--fail:#b3261e;--ok:#2f7d4f}@media(prefers-color-scheme:dark){:root{--bg:#161514;--card:#201f1d;--ink:#ece9e4;--dim:#a39d95;--line:#37342f;--warn:#f0b75a;--fail:#f2948c;--ok:#7fd39e}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,sans-serif}main{max-width:980px;margin:0 auto;padding:28px 22px 70px}h1{font-size:22px;margin:0}h2{font-size:18px;margin:0}h3{font-size:14px;margin:18px 0 6px}p{margin:6px 0}.dim{color:var(--dim);font-weight:400}
 section{display:grid;grid-template-columns:270px 1fr;gap:26px;padding:26px 0;border-top:1px solid var(--line);margin-top:22px}section>div{min-width:0}@media(max-width:700px){section{grid-template-columns:1fr}}video{width:270px;aspect-ratio:9/16;border-radius:14px;background:#000}
-.box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:0}button{font:600 12px sans-serif;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:7px;padding:4px 10px;cursor:pointer;margin-left:6px}li.warn{color:var(--warn)}li.fail{color:var(--fail)}li.ok{color:var(--ok)}ol,ul{padding-left:20px;margin:6px 0}
+.box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:0}button{font:600 12px sans-serif;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:7px;padding:4px 10px;cursor:pointer;margin-left:6px}li.warn{color:var(--warn)}li.fail{color:var(--fail)}li.ok{color:var(--ok)}ol,ul{padding-left:20px;margin:6px 0}.locked{color:var(--fail);font-weight:600}
 </style></head><body><main><h1>${esc(slug)}: Shorts</h1><p class="dim">Same picture and voice everywhere. Where there are two files, the music differs: YouTube Audio Library tracks stay on YouTube.</p>${done.map(card).join("")}
 <h2 style="margin-top:34px">Uploading</h2><ol><li>Upload the film first, then one Short every day or two.</li><li>On YouTube, set <b>Related video</b> to the film: links in a Short's description and comments cannot be clicked.</li><li>Pick a cover frame from the first seconds. Shorts have no thumbnail test.</li><li>Answer "AI use" yourself on each platform: the voice is synthetic and the 3D scenes are labelled reconstructions.</li></ol>
-</main><script>document.querySelectorAll("button[data-c]").forEach(b=>b.onclick=async()=>{const t=document.getElementById(b.dataset.c).innerText;try{await navigator.clipboard.writeText(t)}catch{const a=document.createElement("textarea");a.value=t;document.body.append(a);a.select();document.execCommand("copy");a.remove()}b.textContent="Copied";setTimeout(()=>b.textContent="Copy",1500)})</script></body></html>`);
+</main><script src="../lock.js"></script>${PAGE_LOCK}<script>document.querySelectorAll("section[data-s]").forEach(x=>locked(x.lastElementChild,x.dataset.s));document.querySelectorAll("button[data-c]").forEach(b=>b.onclick=async()=>{const t=document.getElementById(b.dataset.c).innerText;try{await navigator.clipboard.writeText(t)}catch{const a=document.createElement("textarea");a.value=t;document.body.append(a);a.select();document.execCommand("copy");a.remove()}b.textContent="Copied";setTimeout(()=>b.textContent="Copy",1500)})</script></body></html>`);
+saveLock(film);
 console.log(`\n${rel(path.join(out, "index.html"))}: ${done.length} of ${shorts.length} Shorts`);
 if (args.open) spawnSync("open", [path.join(out, "index.html")]);

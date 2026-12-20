@@ -21,7 +21,7 @@ export const PER_REQUEST = 0.15; // dollars, about (an estimate, not yet measure
 // shot is no reason to pay for reading it again.
 const plain = (t) => String(t).toLowerCase().normalize("NFD").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 export function around(project, s, i, assets) {
-  const fill = i.path.match(/^map\.fills\.(\d+)\./), n = fill && s.map.fills[+fill[1]].countries.length;
+  const fill = i.path.match(/^map\.fills\.(\d+)\./), n = fill && s.map.fills[+fill[1]].countries?.length;
   if (n > 1) return { also: "these countries are filled together, in one colour, as one area" };
   if (!["quote", "post_quote"].includes(i.path) || !i.text) return {};
   // The page or post itself, as its picture was read: the words around the quotation.

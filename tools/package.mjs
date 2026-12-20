@@ -17,6 +17,7 @@ import { promisify } from "node:util";
 import { buildPlan, chapterStamps, imageSize } from "./assemble/plan.mjs";
 import { startRun } from "./lib/runlog.mjs";
 import { ROOT } from "./lib/checks.mjs";
+import { PAGE_LOCK, filmOf, saveLock } from "./lib/editor.mjs";
 import { mustCredit } from "./lib/film.mjs";
 import { checkWords, LIMITS } from "./lib/package.mjs";
 
@@ -146,7 +147,7 @@ if (fit.keep) problems.push({ level: "warn", name: "Description", detail: `has r
 fs.writeFileSync(path.join(out, "titles.txt"), pack.titles.map((t) => t.text).join("\n") + "\n");
 
 // ---------------------------------------------------------------- checks
-const film = fs.readdirSync(path.join(ROOT, "out")).filter((f) => f.endsWith(".mp4") && f.includes(slug) && !/\.(draft|tmp)\.mp4$/.test(f)).map((f) => path.join(ROOT, "out", f)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
+const film = filmOf(project);
 if (!film) problems.push({ level: "warn", name: "Film", detail: "not rendered yet" });
 else if (fs.statSync(film).mtimeMs < fs.statSync(path.join(pub, "timeline.json")).mtimeMs) problems.push({ level: "warn", name: "Film", detail: `${path.basename(film)} is older than the cut these chapters and subtitles belong to: render again` });
 for (const t of pack.thumbnails) { const f = path.join(out, `thumbnail-${t.id}.jpg`); if (!has(f)) problems.push({ level: "fail", name: `Thumbnail ${t.id}`, detail: "not made" }); }
@@ -162,7 +163,7 @@ fs.writeFileSync(path.join(out, "index.html"), `<!doctype html><html lang="en"><
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,sans-serif}main{max-width:1180px;margin:0 auto;padding:28px 22px 70px}h1{font-size:22px;margin:0}h2{font-size:17px;margin:36px 0 10px}p{margin:6px 0}.dim{color:var(--dim)}
 .row{display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start}figure{margin:0}.th{position:relative;line-height:0}.th img{border-radius:10px;display:block;max-width:100%}.th span{position:absolute;right:6px;bottom:6px;background:#000c;color:#fff;font:600 12px/1 sans-serif;padding:4px 5px;border-radius:4px}figcaption{margin-top:8px;font-weight:600;line-height:1.35}
 .box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}.t{display:flex;justify-content:space-between;gap:14px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}.t:first-child{border-top:0}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 ui-monospace,Menlo,monospace;margin:0;max-height:440px;overflow:auto}
-button{font:600 13px sans-serif;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:7px;padding:6px 12px;cursor:pointer;white-space:nowrap}li.warn{color:var(--warn)}li.fail{color:var(--fail)}li.ok{color:var(--ok)}ol,ul{padding-left:20px;margin:6px 0}
+button{font:600 13px sans-serif;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:7px;padding:6px 12px;cursor:pointer;white-space:nowrap}li.warn{color:var(--warn)}li.fail{color:var(--fail)}li.ok{color:var(--ok)}ol,ul{padding-left:20px;margin:6px 0}.locked{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:0 0 18px;color:var(--fail);font-weight:600}
 </style></head><body><main><h1>${esc(slug)}: upload package</h1><p class="dim">${film ? esc(path.basename(film)) : "no film yet"}, ${len}. Files are beside this page in out/package/${esc(slug)}/.</p>
 <h2>Thumbnails</h2><div class="row">${pack.thumbnails.map((t, i) => `<div>${card(t, i, 360)}<p class="dim" style="max-width:360px"><b>${esc(t.id)}</b> ${esc(t.why ?? "")}</p></div>`).join("")}</div>
 <p class="dim" style="margin-top:14px">As small as they get, in a phone's sidebar and in search:</p><div class="row">${pack.thumbnails.map((t, i) => card(t, i, 168)).join("")}</div>
@@ -171,7 +172,8 @@ button{font:600 13px sans-serif;border:1px solid var(--line);background:var(--bg
 <h2>Tags <button data-c="g">Copy</button></h2><div class="box" id="g">${esc(pack.tags.join(", "))}</div>${pack.pinned_comment ? `<h2>Pinned comment <button data-c="c">Copy</button></h2><div class="box" id="c">${esc(pack.pinned_comment)}</div>` : ""}
 <h2>Checks</h2><ul>${problems.length ? problems.map((p) => `<li class="${p.level}">${esc(p.name)}: ${esc(p.detail)}</li>`).join("") : '<li class="ok">Everything fits YouTube\'s limits.</li>'}</ul>
 <h2>Uploading</h2><ol><li>Upload ${film ? `<b>${esc(path.basename(film))}</b>` : "the film"} in YouTube Studio and paste a title, the description and the tags.</li><li>Use "A/B testing" on the title and thumbnail to add all three; YouTube keeps the one with the most watch time.</li><li>Add <b>subtitles.srt</b> as English subtitles, with timing.</li><li>Answer "AI use" yourself. YouTube asks for it when something realistic is altered or made up; the 3D scenes here are stylised and labelled, and the voice is synthetic.</li><li>Open the video once it is public and check the chapters show.</li></ol>
-</main><script>document.querySelectorAll("button[data-c]").forEach(b=>b.onclick=async()=>{const t=document.getElementById(b.dataset.c).innerText;try{await navigator.clipboard.writeText(t)}catch{const a=document.createElement("textarea");a.value=t;document.body.append(a);a.select();document.execCommand("copy");a.remove()}b.textContent="Copied";setTimeout(()=>b.textContent="Copy",1500)})</script></body></html>`);
+</main><script src="lock.js"></script>${PAGE_LOCK}<script>locked(document.querySelector("main"),"film");document.querySelectorAll("button[data-c]").forEach(b=>b.onclick=async()=>{const t=document.getElementById(b.dataset.c).innerText;try{await navigator.clipboard.writeText(t)}catch{const a=document.createElement("textarea");a.value=t;document.body.append(a);a.select();document.execCommand("copy");a.remove()}b.textContent="Copied";setTimeout(()=>b.textContent="Copy",1500)})</script></body></html>`);
+saveLock(project);
 console.log(`${path.relative(ROOT, path.join(out, "index.html"))}: ${pack.thumbnails.length} thumbnails, ${pack.titles.length} titles, description ${description.length} of ${LIMITS.description} characters, ${stops.length} chapters, ${tl.captions.length} subtitles`);
 for (const p of problems) console.log(`  ${p.level}: ${p.name}: ${p.detail}`);
 if (argv.includes("--open")) spawnSync("open", [path.join(out, "index.html")]);

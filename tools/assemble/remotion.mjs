@@ -22,6 +22,7 @@ import { segmentsOf, renderSegments, joinSegments, pruneSegments } from "./segme
 import { startRun } from "../lib/runlog.mjs";
 import { checkRender } from "../lib/checks.mjs";
 import { requireCut } from "../lib/approvals.mjs";
+import { filmOf, saveLock, scan } from "../lib/editor.mjs";
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) => {
   if (a.startsWith("--")) acc.push([a.slice(2), all[i + 1] && !all[i + 1].startsWith("--") ? all[i + 1] : true]);
@@ -92,5 +93,11 @@ if (!preview && !args.draft) {
   if (timeline.chapters.length > 1) fs.writeFileSync(out.replace(/\.mp4$/i, ".chapters.txt"), chapterStamps(timeline.chapters));
   console.log("Checking the finished file (length, loudness, black frames)...");
   for (const c of log.checks(checkRender(project, out))) console.log(`  ${c.ok ? (c.level === "warn" ? "warn" : " ok ") : "FAIL"}  ${c.name}${c.detail ? `: ${c.detail}` : ""}`);
+}
+// A new file is a file the editor has not seen: Publish is locked again. What can be measured in it is measured now (free).
+if (!preview && !args.draft && !fs.existsSync(path.join(project, "short.json")) && filmOf(project) === out) {
+  console.log("Measuring it (flashes, stray sounds)...");
+  try { const { findings } = await scan(project, "film", out); for (const x of findings) console.log(`  ${x.level === "must" ? "FAIL" : "look"}  ${x.shot ?? "film"}: ${x.text}`); } catch (e) { console.warn(`  It could not be measured: ${e.message}`); }
+  saveLock(project);
 }
 for (const q of ["final", "draft"]) pruneSegments(project, q, q === quality ? all : []);

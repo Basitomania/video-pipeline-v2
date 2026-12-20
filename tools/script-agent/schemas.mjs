@@ -447,3 +447,24 @@ export const NewsCheck = z.object({
     rewrite: z.string().describe("For changed: the whole line as it should read now, same voice, no longer than it was; else empty"),
   })).describe("Only what speaks of the present or of something still going on. History is not listed"),
 });
+
+// The editor's look at a finished film (editor.mjs): first shot by shot, then the film as a whole.
+const EditKind = z.enum(["match", "text", "picture", "repeat", "pace", "opening", "ending"]).describe("match: the picture does not fit what is said over it. text: words on screen are wrong, cut off, covered or too small. picture: it looks broken, empty, badly framed or unclear. repeat: seen before, with no reason. pace: too long, too short or too much at once. opening, ending: of the whole film");
+const Weight = z.enum(["should", "could"]).describe("should: a careful viewer would notice, be confused or misled; it has to be answered before publishing. could: a suggestion the film does well enough without");
+const Fix = z.string().describe("What to do instead, concretely, in 1 sentence, with means this film has: another picture, a map, a card, other words on screen, other timing");
+export const EditorLook = z.object({
+  shots: z.array(z.object({
+    id: z.string(),
+    shows: z.string().describe("What is really seen in the frames, in under 15 words. Not what was planned"),
+    fits: z.enum(["yes", "partly", "no"]).describe("Whether that fits the words said over it"),
+  })).describe("Every shot you were given, in order"),
+  findings: z.array(z.object({ shot: z.string(), frame: z.number().describe("The number of the frame in which it shows"), kind: EditKind, weight: Weight,
+    text: z.string().describe("What is wrong, in 1 or 2 plain sentences: what is seen, and what is said or meant"), fix: Fix })).describe("Only what is worth a change. Most shots have nothing"),
+});
+export const EditorCut = z.object({
+  verdict: z.string().describe("2 or 3 plain sentences: is this film ready to publish, and what matters most"),
+  opening: z.string().describe("Whether the first 30 seconds make a stranger stay, and why, 1 or 2 sentences"),
+  ending: z.string().describe("Whether the ending lands, 1 or 2 sentences"),
+  list: z.array(z.object({ n: z.number().describe("The number of the finding"), keep: z.boolean().describe("false if it is wrong, a matter of taste, or says the same as another"), weight: Weight, why: z.string().describe("Why it stays or goes, in under 20 words") })).describe("Every numbered finding"),
+  more: z.array(z.object({ shot: z.string().describe("The shot where it shows, or where it starts"), kind: EditKind, weight: Weight, text: z.string(), fix: Fix })).describe("What only shows in the film as a whole. At most 8; none is a good answer"),
+});

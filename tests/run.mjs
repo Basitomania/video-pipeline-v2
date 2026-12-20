@@ -132,6 +132,24 @@ async function parts() {
   const { clipLine, clipRing } = await import(path.join(root, "remotion/src/near.ts")), square = [[0, 0, -10], [4, 0, -10], [4, 0, 10], [0, 0, 10]], front = square.map(([x, y]) => [x, y, -5]);
   is("a map outline is cut off in front of the camera", [clipRing(square, 1), clipRing(front, 1), clipRing(square.map(([x, y]) => [x, y, 5]), 1)], [[[0, 0, -1], [0, 0, -10], [4, 0, -10], [4, 0, -1]], front, []]);
   is("and a line keeps the pieces in front", clipLine([[0, 0, -5], [0, 0, 3], [2, 0, -5], [3, 0, -5]], 1).map((r) => r.map((p) => p[2])), [[-5, -1], [-1, -5, -5]]);
+  // A strip of land on a map: as wide as it says, wherever it bends, and gone when the words say so.
+  const { stripRing, mapFills } = await import(path.join(root, "tools/assemble/plan.mjs")), straight = stripRing({ points: [{ lon: 0, lat: 0 }, { lon: 1, lat: 0 }], miles: 10 }), bent = stripRing({ points: [{ lon: 0, lat: 0 }, { lon: 1, lat: 0 }, { lon: 1, lat: 1 }], miles: 10 });
+  is("a strip ten miles wide is ten miles wide", [straight.length, Math.round((straight[0][1] - straight[3][1]) * 110.574 / 1.609344)], [4, 10]);
+  is("also round a corner", [Math.abs(bent[1][0] - 1), Math.abs(bent[1][1])].map((d) => Math.round(d * 110.574 / 1.609344)), [5, 5]);
+  const { stripRings } = await import(path.join(root, "tools/assemble/plan.mjs")), cut = (lat, miles) => stripRings({ points: [{ lon: 0, lat: 0 }, { lon: 1, lat: 0 }], miles: 10, without: [{ name: "Town", lon: 0.5, lat, miles }] }), area = (r) => Math.abs(r.reduce((n, p, i) => { const q = r[(i + 1) % r.length]; return n + p[0] * q[1] - q[0] * p[1]; }, 0) / 2), whole = area(straight), disc = Math.PI * (2 * 1.609344 / 110.574) ** 2;
+  is("a town inside it is a hole, one at its edge a bite, one outside nothing", [cut(0, 2).length, cut(5 * 1.609344 / 110.574, 2).length, cut(0.5, 2).length], [2, 1, 1]);
+  is("and as much is gone as the town takes", [Math.round(100 * area(cut(0, 2)[1]) / disc), Math.round(100 * (whole - area(cut(5 * 1.609344 / 110.574, 2)[0])) / disc), Math.round(100 * area(cut(0.5, 2)[0]) / whole)].map((x, i) => Math.abs(x - [100, 50, 100][i]) <= 2), [true, true, true]);
+  const zone = mapFills({ id: "M", map: { center: [0, 0], span: 3, fills: [{ strip: { points: [{ lon: 0, lat: 0 }, { lon: 1, lat: 0 }], miles: 10 }, label: "ZONE", say: "", ends: "It ended", fact_ids: ["F1"] }, { countries: ["Panama"], label: "PANAMA", say: "Panama", fact_ids: [] }] } }, (w) => ({ "It ended": 6, Panama: 2 })[w] ?? null);
+  is("it ends with its words; a country without any stays", zone.spec.map((f) => [f.at, f.until ?? null]), [[0.6, 6], [2, null]]);
+  // What the editor measures. Frames are 64 x 36 in grey.
+  const { flashesIn, stillIn, scraps, lineLevels, tooBrief } = await import(path.join(root, "tools/lib/measure.mjs")), gray = (fn) => Uint8Array.from({ length: 64 * 36 }, (_, i) => fn(i % 64, i >> 6)), reel = (fn) => Array.from({ length: 30 }, (_, f) => gray((x, y) => fn(f, x, y)));
+  is("a lamp that flashes is found, also for three frames", [flashesIn(reel((f, x) => (f === 10 && x < 9 ? 90 : 40)), 0, 30), flashesIn(reel((f, x) => (f >= 10 && f < 13 && x < 9 ? 90 : 40)), 0, 30).includes(10)], [[10], true]);
+  is("a cut, a fade and a page that scrolls are not flashes", [(f) => (f < 10 ? 40 : 90), (f) => 40 + f * 4, (f, x, y) => ((y + f) % 4 < 2 ? 40 : 200)].map((fn) => flashesIn(reel(fn), 0, 30).length), [0, 0, 0]);
+  is("a picture that stands still is found", [stillIn(reel((f) => (f < 5 ? f * 9 : 60)), 0, 30).frames, stillIn(reel((f, x) => (x + f) % 50), 0, 30).frames], [25, 1]);
+  const loud = (...parts) => parts.flatMap(([n, v]) => Array(n).fill(v)), talk = loud([100, -20], [60, -90], [5, -22], [50, -90], [100, -20], [10, -90], [5, -20], [10, -90], [100, -20]);
+  is("a scrap between silences is found, a short word in a sentence is not", scraps(talk), [{ from: 1.6, to: 1.65 }]);
+  is("twelve words in four seconds are too many, in five not, and a board does not show its planned words", [["data_card", 120], ["data_card", 150], ["board", 120]].map(([visual, frames]) => tooBrief({ visual, frames, text: ["One two three four five six", "seven eight nine ten eleven twelve"] }, 30)), [12, 0, 0]);
+  is("a line much louder than the rest is measured", lineLevels(loud([100, -20], [100, -21], [100, -12]), [0, 1, 2].map((i) => ({ id: `L${i}`, start: i, end: i + 1 }))).map((x) => x.off), [0, -1, 8]);
   // Your own screenshot of a post is used as it is: nothing is fetched, so there is nothing to approve.
   const { postsWaiting } = await import(path.join(root, "tools/lib/approvals.mjs")), { pageIsDark } = await import(path.join(root, "tools/assemble/plan.mjs")), shot = (more) => { W(path.join(posted, "scenes.json"), { scenes: [{ id: "P", visual: "quote_card", post_url: "https://x.com/a/status/12", ...more }] }); return postsWaiting(posted).length; };
   for (const [n, c] of [["P.post.png", "black"], ["light.png", "white"]]) execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", `color=${c}:s=64x64`, "-frames:v", "1", path.join(posted, "assets", n)]);
@@ -236,6 +254,21 @@ async function script() {
 }
 
 // A second copy of the film: the spending limit, going on after it, and your own changes under a new plan.
+// Every request is kept with its answer, and can be rebuilt without sending one.
+async function asked() {
+  const { requestsOf, requestOf } = await import(path.join(root, "tools/lib/requests.mjs")), all = () => requestsOf(project), { sent } = all(), whole = (r) => requestOf(project, r.run, r.id), outline = sent.find((r) => r.stage === "outline"), o = whole(outline), research = whole(sent.find((r) => r.stage === "research"));
+  is("every request to Claude is kept", sent.length >= requests("claude").filter((r) => r.stage !== "check-convert").length && ["research", "facts", "outline", "draft", "check", "polish", "scenes", "continuity", "board", "target", "onscreen", "package"].filter((s) => !sent.some((r) => r.step === s)).length === 0);
+  is("with its words, its answer, its cost and where it is written", [o.system.length > 20, o.question[0].text.length > 200, o.answer.length > 20, outline.usd > 0, /^tools\/script-agent\/run\.mjs:\d+$/.test(outline.from), outline.sent], [true, true, true, true, true, true]);
+  is("an answer that came in two parts is kept whole", research.answer.length > 100 && research.tools.some((t) => /web_search/.test(t)));
+  is("nothing outside the folder can be asked for", [requestOf(project, "..", "001-outline"), requestOf(project, outline.run, "../../../run")], [null, null]);
+  const files = () => fs.readdirSync(project, { recursive: true }).filter((f) => !/^(runs|assets|audio|cache|voice)|requests\.jsonl|\.mp4$|\.tmp$/.test(f)).sort().map((f) => [f, fs.statSync(P(f)).isFile() ? fs.statSync(P(f)).size : 0]), was = files().filter(([f]) => /^(chapters|story|[a-z.]+\.json$)/.test(f)), log = requests("claude").length;
+  const told = await tool("script-agent/requests.mjs", "--project", project), { now } = all();
+  is("the requests of today are rebuilt", ["research", "facts", "outline", "draft", "check", "polish", "story", "scenes", "continuity", "board", "target", "onscreen", "package"].filter((s) => !now.some((r) => r.step === s)), []);
+  is("none of them is sent, and none has an answer", [requests("claude").length - log, now.some((r) => r.sent || whole(r).answer), /nothing sent/.test(told)], [0, false, true]);
+  is("and the film is left as it was", files().filter(([f]) => /^(chapters|story|[a-z.]+\.json$)/.test(f)), was);
+  return `${sent.length} kept, ${now.length} rebuilt`;
+}
+
 async function limits() {
   const dir = `${tmp}-2`, D = (...a) => path.join(dir, ...a), count = (list) => Object.entries(Object.groupBy(list, (r) => r.stage)).map(([k, v]) => `${k} ${v.length}`).filter((x) => !x.startsWith("onscreen")).sort();
   fs.mkdirSync(dir);
@@ -635,6 +668,45 @@ async function pack() {
   is("subtitles match the film's captions", (fs.readFileSync(path.join(dir, "subtitles.srt"), "utf8").match(/-->/g) ?? []).length, timeline.captions.length);
 }
 
+// The editor's check of a finished film, and the lock it holds on Publish.
+async function editor() {
+  const lib = await import(path.join(root, "tools/lib/editor.mjs")), film = path.join(root, "out", `${slug}.mp4`), run = (...a) => sh("node", [path.join(root, "tools/script-agent/editor.mjs"), "--project", project, ...a]);
+  const now = () => lib.reportOf(project), no = (fn) => { try { fn(); return false; } catch (e) { return e.message; } }, pageLock = () => /"film":\{"open":true/.test(fs.readFileSync(path.join(made[1], "lock.js"), "utf8")), asked = () => requests("claude").filter((r) => /^editor/.test(r.stage)); let from = asked().length;
+  is("without a film there is nothing to publish", [now().state, now().open], ["none", false]);
+  try {
+    fs.copyFileSync(P("film-out.mp4"), film); is("a film nobody looked at is locked", [now().state, now().open], ["new", false]);
+    await run("--measure"); is("measuring is free, finds no fault here, and opens nothing", [now().findings.filter((x) => x.level === "must").map((x) => x.text), now().open, asked().length - from], [[], false, 0]);
+    const told = await run("--estimate"); is("the price is said before anything is sent", [/\d+ of \d+ shots to look at: about \$[\d.]+ to \$[\d.]+/.test(told), asked().length - from], [true, 0]);
+    const tried = await run("--only", "C1-S2,C2-S3"), one = asked().slice(from); is("instructions can be tried on two shots, and nothing comes of it", [one.map((x) => x.stage), one[0].shots, /One man is seen/.test(tried), now().state], [["editor-look"], ["C1-S2", "C2-S3"], true, "new"]);
+    is("only on shots there are", await refused(() => run("--only", "C9-S9"), /Not in this film/)); from = asked().length;
+    is("a limit too small stops it", await refused(() => run("--max-usd", "0.01"), /limit is/)); is("and still nothing is open", now().open, false);
+    await run(); const first = asked().slice(from), r = now();
+    is("every shot is seen once, then the whole", [first.map((x) => x.stage), first[0].shots.length, first[0].pictures], [["editor-look", "editor-cut"], timeline.clips.length, timeline.clips.length]);
+    is("what the second look drops is gone, what it adds is there", r.findings.filter((x) => x.by === "eye").map((x) => [x.shot, x.level]), [["C1-S2", "should"], ["C2-S3", "could"]]);
+    const { requestsOf, requestOf } = await import(path.join(root, "tools/lib/requests.mjs")), mine = requestsOf(project).sent.filter((x, _, l) => x.step === "editor" && x.run === l.find((y) => y.step === "editor").run), look = requestOf(project, mine[1].run, mine[1].id), work = lib.workOf(project);
+    is("what it was shown and what it answered are kept", [mine.map((x) => x.stage), look.question.filter((b) => b.picture).length, /One man is seen/.test(look.answer)], [["editor-cut", "editor-look-1"], timeline.clips.length, true]);
+    is("and so is how the second look ruled", work.ruled.map((x) => [x.shot, x.keep, x.why]), [["C1-S2", true, "Seen"], ["C2-S8", false, "Seen"]]); is("with every shot, what was seen and heard in it", [work.shots.length, work.shots.every((s) => s.shows && s.fits === "yes" && s.now), work.shots.some((s) => s.said.length > 10)], [timeline.clips.length, true, true]);
+    is("a point without an answer keeps it locked", [r.state, r.open, pageLock(), /point/.test(r.why)], ["open", false, false, true]);
+    const eye = r.findings.find((x) => x.shot === "C1-S2"); is("it stays only with a reason", no(() => lib.answer(project, "film", eye.id, { do: "stays", why: " " })) !== false);
+    for (const x of r.findings.filter((x) => x.level === "should")) lib.answer(project, "film", x.id, { do: "stays", why: "It is meant that way" }); is("answered, it opens, and a suggestion holds nothing up", [now().state, now().open, pageLock()], ["clear", true, true]);
+    lib.answer(project, "film", eye.id, { do: "back" }); is("an answer taken back locks it again", [now().open, pageLock()], [false, false]);
+    const made1 = lib.answer(project, "film", eye.id, { do: "correct" }); is("a finding becomes a note on its shot, once", [made1.shot, now().findings.find((x) => x.id === eye.id).note, no(() => lib.answer(project, "film", eye.id, { do: "correct" })) !== false, now().open], ["C1-S2", made1.note, true, false]);
+    lib.answer(project, "film", eye.id, { do: "stays", why: "It is meant that way" });
+    { const sf = P("runs", "editor", "film.json"), was = fs.readFileSync(sf, "utf8"); W(sf, { ...JSON.parse(was), rules: 0 }); is("a file measured by older rules is measured again before it opens", [now().state, now().open], ["new", false]); fs.writeFileSync(sf, was); is("and is open as before", now().open); }
+    // Another file, with a flash in one shot: locked again, and only that shot is paid for.
+    const c = timeline.clips.find((x) => x.visual === "data_card" && x.id !== "C1-S2"), f = c.from + (c.frames >> 1);
+    await sh("ffmpeg", ["-v", "error", "-y", "-i", P("film-out.mp4"), "-vf", `drawbox=x=0:y=0:w=iw/2:h=ih:c=white:t=fill:enable='eq(n,${f})+eq(n,${f + 6})+eq(n,${f + 12})'`, "-c:v", "libx264", "-crf", "16", "-preset", "veryfast", "-c:a", "copy", film]);
+    const later = new Date(Date.now() + 2000); fs.utimesSync(film, later, later);
+    is("a new file is locked, whatever was said of the last one", [now().state, now().open], ["new", false]); const n = asked().length;
+    await run("--measure"); const flash = now().findings.filter((x) => x.level === "must"); is("a flash is found, in its shot", flash.map((x) => [x.shot, x.kind]), [[c.id, "flash"]]);
+    is("a measured fault cannot be talked away", /only a new render/.test(no(() => lib.answer(project, "film", flash[0].id, { do: "stays", why: "I like it" })))); await run();
+    is("shots that did not change are not paid for again", (asked()[n]?.shots ?? []).length <= 1);
+    is("answers about them still hold, and the fault keeps it locked", [now().findings.find((x) => x.id === eye.id)?.said?.why, now().must, now().open], ["It is meant that way", 1, false]);
+    is("the film's file is held back, a preview is not", [path.relative(root, film), `out/package/${slug}/subtitles.srt`, `out/preview/${slug}/C1.draft.mp4`].map((x) => lib.waitsFor(project, x)), ["film", "film", null]);
+    const tl = path.join(made[0], "timeline.json"), was = fs.statSync(tl); fs.utimesSync(tl, new Date(Date.now() + 9000), new Date(Date.now() + 9000)); is("a film that is behind its plan is not checked", await refused(() => run("--measure"), /changed since this render/)); fs.utimesSync(tl, was.atime, was.mtime);
+  } finally { fs.rmSync(film, { force: true }); fs.rmSync(P("notes.json"), { force: true }); }
+}
+
 // Ideas and the news check have no film to wait for, so they get a small folder of their own.
 async function ideas() {
   const lib = await import(path.join(root, "tools/lib/ideas.mjs")), { channelOf, secondsOf, readYouTube } = await import(path.join(root, "tools/lib/youtube.mjs")), { newsOf } = await import(path.join(root, "tools/lib/news.mjs"));
@@ -701,12 +773,13 @@ try {
   const apart = Promise.all([step("Code is valid", code), step("Small parts", parts), step("Git holds no media or keys", gitClean), step("Ideas and the news check", ideas)]);
   await ready;
   if (await step("Script agent", script)) {
+    await step("What was asked", asked);
     const both = await Promise.all([step("Archive pictures", assets), step("Voice", voice), step("Limit, going on, own changes", limits), step("Story", story), step("Archive film", realFilm)]);
     if (both.every(Boolean) && await step("Plan", plan)) {
       await step("Notes and corrections", notes);
       await step("Changes to a shot", shots);
       await apart; // the render gets the machine to itself
-      if (!quick) { const drawn = await step("Render every kind of shot", render); if (drawn) { await step("Fix one shot", correction); await step("Upload package", pack); } }
+      if (!quick) { const drawn = await step("Render every kind of shot", render); if (drawn) { await step("Fix one shot", correction); await step("Upload package", pack); await step("The editor and the lock", editor); } }
       await step("Status page", status);
     }
   }

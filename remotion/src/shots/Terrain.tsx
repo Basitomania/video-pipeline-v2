@@ -5,7 +5,7 @@ import type { ShotProps } from "./Cards";
 import type { MapSpec } from "../types";
 import { GOLD, MONO, RED, SANS, clamp, ease } from "../theme";
 import { H, SAFE_TOP, TALL, W, fs } from "../size";
-import { FILL, FillLabel, MapStamp, STYLE, Tag, fillAlpha, fitSpan } from "./Map";
+import { FILL, FillLabel, MapStamp, STYLE, Tag, edgeAlpha, fillAlpha, fitSpan } from "./Map";
 import { clipLine, clipRing, type P3 } from "../near";
 
 // A map shot as 3D relief: elevation tiles (plan.mjs copies them in) become a lit mesh, tinted in the
@@ -221,13 +221,13 @@ export const TerrainShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
     }
     // Country fills: the shape washes in over the relief (which still shows through), with a bright edge.
     (m.fills ?? []).forEach((f, i) => {
-      const a = fillAlpha(f, t), rings = world.fills?.[i];
-      if (a <= 0 || !rings) return;
+      const a = fillAlpha(f, t), e = edgeAlpha(f, t), rings = world.fills?.[i];
+      if (e <= 0 || !rings) return;
       ctx.beginPath();
       for (const r of rings) { ring(r, 0.6).forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); }
       const c = FILL[f.color] ?? FILL.red;
       ctx.globalAlpha = a; ctx.fillStyle = c.fill; ctx.fill("evenodd");
-      ctx.lineJoin = "round"; ctx.strokeStyle = c.edge; ctx.lineWidth = 2.4; ctx.stroke(); ctx.globalAlpha = 1;
+      ctx.lineJoin = "round"; ctx.globalAlpha = e; ctx.strokeStyle = c.edge; ctx.lineWidth = 2.4; ctx.stroke(); ctx.globalAlpha = 1;
     });
     // Sourced lines draw on in turn, draped on the ground.
     ctx.lineCap = "round"; ctx.lineJoin = "round";

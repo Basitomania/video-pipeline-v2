@@ -24,7 +24,7 @@ const FONT = '"Avenir Next Condensed", "HelveticaNeue-CondensedBlack", "Arial Na
 // The film's own map without its names, stamp and credit: drawn a little larger, so the strip that carries them is cut off.
 const Ground: React.FC<{ th: Thumb; src: (f: string) => string }> = ({ th, src }) => {
   if (th.map?.map) {
-    const m = { ...th.map.map, places: [], regions: [], lines: [], arrows: [], label: "", fills: (th.map.map.fills ?? []).map((f) => ({ ...f, label: "", at: -2 })) };
+    const m = { ...th.map.map, places: [], regions: [], lines: [], arrows: [], label: "", fills: (th.map.map.fills ?? []).map((f) => ({ ...f, label: "", at: -2, until: null })) };
     const clip = { ...th.map, map: m, text: [], credit: "", chapter: null } as Clip, P = m.terrain ? TerrainShot : MapShot;
     // Filling the frame, the country sits high, above its words.
     return <AbsoluteFill style={{ transform: th.layout === "scene" ? "translateY(-11%) scale(1.24)" : "scale(1.24)", transformOrigin: "50% 100%", filter: "saturate(1.4) brightness(1.5) contrast(1.06)" }}><P clip={clip} t={30} D={30} src={src} /></AbsoluteFill>;

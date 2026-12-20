@@ -14,7 +14,7 @@ export class BudgetStop extends Error { constructor(m) { super(m); this.name = "
 // on-screen checks, the Shorts, the ideas and the news check are estimates.
 const USUAL = [[/^research/, 1.9], [/^gaps-/, 0.5], [/^facts/, 0.6], [/^outline/, 0.5], [/^write-/, 0.4], [/^check-/, 0.8], [/^recheck-/, 0.15], [/^revise-/, 0.25],
   [/^polish-check-/, 0.2], [/^polish-/, 0.4], [/^scenes-/, 0.3], [/^story-research/, 0.6], [/^story-fix-/, 0.35], [/^story-check-/, 0.35], [/^story-/, 0.15], [/^film-read/, 0.2], [/^film/, 0.1], [/^continuity/, 0.15], [/^board/, 0.3], [/^target/, 0.35], [/^onscreen/, 0.15], [/^package/, 0.15], [/^shorts-check/, 0.15], [/^shorts/, 0.2],
-  [/^ideas/, 1.2], [/^news/, 0.6]];
+  [/^ideas/, 1.2], [/^news/, 0.6], [/^editor-look/, 0.5], [/^editor-cut/, 0.3]];
 export const usual = (stage) => USUAL.find(([re]) => re.test(stage))?.[1] ?? 0.3;
 
 export const parseLimit = (v) => { const n = Number(v); if (v === true || !(n > 0)) throw new Error("--max-usd takes an amount in dollars, e.g. --max-usd 25"); return n; };

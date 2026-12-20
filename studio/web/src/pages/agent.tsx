@@ -4,6 +4,7 @@ import { AlertTriangle, Check, ChevronRight, CircleDashed, ExternalLink, LoaderC
 import { cn } from "cn";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Requests } from "@/parts/requests";
 import { RunButton } from "@/parts/run";
 import { api, refresh, useAgent, useJobs, type Idea3D, type Agent as AgentData, type AgentFact, type AgentLine, type LineEvent, type Project } from "@/lib/api";
 import { ago, kind, many } from "@/lib/format";
@@ -134,6 +135,6 @@ export function ScriptAgent({ p, sel }: { p: Project; sel: string | null }) {
       {Object.entries(Object.groupBy(a.steps, (s) => s.group)).map(([g, l]) => <section key={g} className="mt-4"><h2 className="px-2.5 pb-1 text-[13px] font-normal text-muted-foreground">{g}</h2>{l!.map((s) => item(s.id, icon(s), s.name, s.id === next ? "Working on it" : s.result))}</section>)}</nav>
       <div key={at} className="min-h-0 min-w-0 flex-1 overflow-y-auto"><div className="mx-auto max-w-[60rem] px-8 pt-7 pb-12 max-md:px-4"><header className="mb-6"><h1>{step?.name ?? (at === "lines" ? "Line by line" : "How the script was made")}</h1><p className="mt-1 max-w-[76ch] text-pretty text-muted-foreground">{step?.does ?? (at === "lines" ? "Open a line to see what it said first, what a check stopped, and every wording until now." : "What the script agent did for this film, from what it saved at each step. Choose a step to see what it decided and why.")}</p></header>
         {a.early && at === "summary" && <p className="mb-6 max-w-[72ch]">This film was written by the first version of the agent, which worked in one go and saved little besides its research and facts.</p>}
-        {at === "summary" ? <Summary a={a} slug={p.slug} /> : at === "lines" ? <Lines a={a} slug={p.slug} sel={line} /> : step!.state === "todo" || step!.state === "skipped" ? <p className="text-muted-foreground">{step!.state === "todo" ? "The agent has not got to this yet." : a.early ? "Nothing was saved from this step for this film." : "This step was not used for this film. It may have been made before the step existed."}</p> : <Detail a={a} id={at} slug={p.slug} />}</div></div></div>
+        {at === "summary" ? <Summary a={a} slug={p.slug} /> : at === "lines" ? <Lines a={a} slug={p.slug} sel={line} /> : step!.state === "todo" || step!.state === "skipped" ? <p className="text-muted-foreground">{step!.state === "todo" ? "The agent has not got to this yet." : a.early ? "Nothing was saved from this step for this film." : "This step was not used for this film. It may have been made before the step existed."}</p> : <Detail a={a} id={at} slug={p.slug} />}{step && <Requests key={step.id} slug={p.slug} step={step.id} />}</div></div></div>
   );
 }

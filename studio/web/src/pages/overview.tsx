@@ -26,7 +26,8 @@ function Next({ p }: { p: Project }) {
     : st.render.state === "check failed" ? ["The film failed a check", "See what is wrong below, then render it again.", act("render", "Render again")]
     : !p.pack.built || p.pack.stale ? ["Build the upload package", "Thumbnails, description, chapters and subtitles to match this film.", act("package", "Build it")]
     : wrong.length ? [`${many(wrong.length, "thing")} to settle before you upload`, "The film is made and its package matches. What is left is your own notes and what the checks would like you to look at.", <>{go("corrections", "See them")}<Button asChild variant="outline"><Link href={to("publish")}>Go to Publish</Link></Button></>]
-    : ["Ready to upload", "The film and its package match, every check passed, and you have no open notes.", go("publish", "Go to Publish")];
+    : p.locks?.film && !p.locks.film.open ? [p.locks.film.state === "open" ? "Answer the editor" : "Have the editor check it", `${p.locks.film.why}. Publish stays locked until that is done.`, go("publish", "Go to Publish")]
+    : ["Ready to upload", "The film and its package match, the editor and every check passed, and you have no open notes.", go("publish", "Go to Publish")];
   return <section className="flex flex-wrap items-center justify-between gap-5 rounded-xl bg-card px-6 py-5"><div className="min-w-0"><p className="text-lg font-semibold tracking-tight">{title}</p><p className="mt-0.5 max-w-[62ch] text-muted-foreground">{text}</p></div><div className="flex flex-wrap gap-2">{button}</div></section>;
 }
 

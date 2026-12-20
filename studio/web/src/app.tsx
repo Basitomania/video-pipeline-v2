@@ -1,6 +1,6 @@
 import { useEffect, type ReactNode } from "react";
 import { Link, Redirect, Route, Switch, useLocation, useParams } from "wouter";
-import { Clapperboard, Download, FileText, Flag, Film, Gauge, LayoutGrid, Lightbulb, MonitorPlay, ScrollText, Square, Upload, RefreshCw, WifiOff, Workflow } from "lucide-react";
+import { Clapperboard, Download, FileText, Flag, Film, Gauge, LayoutGrid, Lightbulb, MonitorPlay, Scissors, ScrollText, Square, Upload, RefreshCw, WifiOff, Workflow } from "lucide-react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { api, useApprovals, useJobs, useLive, useOnline, useOutdated, useProject, type Project } from "@/lib/api";
@@ -11,6 +11,7 @@ import { Strip } from "@/parts/strip";
 import { ScriptAgent } from "@/pages/agent";
 import { Corrections } from "@/pages/corrections";
 import { Downloads, waitingCount } from "@/pages/downloads";
+import { EditorPage } from "@/pages/editor";
 import { Ideas } from "@/pages/ideas";
 import { Overview } from "@/pages/overview";
 import { Preview } from "@/pages/preview";
@@ -20,7 +21,7 @@ import { Runs } from "@/pages/runs";
 import { Script } from "@/pages/script";
 import { Storyboard } from "@/pages/storyboard";
 
-const PAGES = [["", "Overview", Gauge], ["agent", "Script agent", Workflow], ["script", "Script", FileText], ["storyboard", "Storyboard", LayoutGrid], ["preview", "Preview", MonitorPlay], ["corrections", "Corrections", Flag], ["downloads", "Downloads", Download], ["publish", "Publish", Upload]] as const;
+const PAGES = [["", "Overview", Gauge], ["agent", "Script agent", Workflow], ["script", "Script", FileText], ["storyboard", "Storyboard", LayoutGrid], ["preview", "Preview", MonitorPlay], ["corrections", "Corrections", Flag], ["downloads", "Downloads", Download], ["editor", "Editor", Scissors], ["publish", "Publish", Upload]] as const;
 
 const Item = ({ to, on, icon: I, children, count }: { to: string; on: boolean; icon: typeof Film; children: ReactNode; count?: number }) => (
   <Link href={to} aria-current={on ? "page" : undefined} aria-label={typeof children === "string" ? children : undefined} className={cn("flex h-9 items-center gap-2.5 rounded-md px-2.5 text-sm transition-colors max-md:justify-center", on ? "bg-accent font-medium text-foreground" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground")}>
@@ -67,7 +68,7 @@ function ProjectPage() {
   if (!q.data) return <Loading />;
   const p: Project = q.data, props = { p, sel: sel ?? null };
   if (page === "preview") return <Preview {...props} />; // it draws the strip itself, with the playhead
-  const body = { "": <Overview {...props} />, agent: <ScriptAgent {...props} />, script: <Script {...props} />, storyboard: <Storyboard {...props} />, corrections: <Corrections {...props} />, downloads: <Downloads {...props} />, publish: <Publish {...props} /> }[page];
+  const body = { "": <Overview {...props} />, agent: <ScriptAgent {...props} />, script: <Script {...props} />, storyboard: <Storyboard {...props} />, corrections: <Corrections {...props} />, downloads: <Downloads {...props} />, editor: <EditorPage {...props} />, publish: <Publish {...props} /> }[page];
   if (!body) return <Redirect to={`/film/${slug}${page === "approvals" ? "/downloads" : ""}`} />; // what Downloads was called before
   return <><div className="min-h-0 flex-1 overflow-y-auto">{body}</div><Strip p={p} selected={page === "storyboard" ? sel : null} onPick={(id) => go(`/film/${slug}/storyboard/${id}`)} /></>;
 }

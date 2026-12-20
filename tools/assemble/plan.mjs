@@ -269,8 +269,37 @@ export function cropWorld(map, W = 1920, H = 1080) {
 // ---------------------------------------------------------------- country fills
 // A map's "fills": [{ countries: ["Panama"], label, color: "red"|"gold", say: "words that bring it in", fact_ids }]
 // become shapes from Natural Earth (tools/maps/build-countries.mjs; today's borders), thinned for the shot.
+// Or a strip of land along a route, such as a canal zone, in place of countries: { strip: { points: [{ lon, lat }], miles: 10, without: [{ name, lon, lat, miles }] }, ... },
+// as wide in all as `miles`. `ends`: the words at which a fill is over; its colour goes and a faint outline stays.
 // On a period map a fill needs fact_ids, like a drawn line; without them it is dropped.
 const countryCache = {};
+// The outline of a strip: each point of its middle line moved half the width to either side, square at both ends.
+export function stripRing({ points, miles }) {
+  const half = miles * 1.609344 / 2 / 110.574, k = Math.cos((points[0].lat * Math.PI) / 180), p = points.map((q) => [q.lon * k, q.lat]);
+  const unit = (a, b) => { const d = Math.hypot(b[0] - a[0], b[1] - a[1]); return [(b[0] - a[0]) / d, (b[1] - a[1]) / d]; };
+  const side = (s) => p.map((q, i) => {
+    const a = i ? unit(p[i - 1], q) : null, b = i < p.length - 1 ? unit(q, p[i + 1]) : null, [u, v] = [a ?? b, b ?? a], n = [-(u[1] + v[1]), u[0] + v[0]], len = Math.hypot(...n), bend = Math.max(0.5, len / 2);
+    return [+((q[0] + (s * half * n[0]) / len / bend) / k).toFixed(4), +(q[1] + (s * half * n[1]) / len / bend).toFixed(4)];
+  });
+  return [...side(1), ...side(-1).reverse()];
+}
+// What is left of it without a round piece about each place in `without` ([{ name, lon, lat, miles }], miles from its middle): a
+// bite where the piece reaches the edge, a hole where it does not.
+export function stripRings(strip) {
+  const k = Math.cos((strip.points[0].lat * Math.PI) / 180), inside = (p, r) => { let yes = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > p[1]) !== (r[j][1] > p[1]) && p[0] < ((r[j][0] - r[i][0]) * (p[1] - r[i][1])) / (r[j][1] - r[i][1]) + r[i][0]) yes = !yes; return yes; };
+  let ring = stripRing(strip); const holes = [], round = (p) => p.map((v) => +v.toFixed(4));
+  for (const c of strip.without ?? []) {
+    const r = (c.miles * 1.609344) / 110.574, at = (a) => [c.lon + (r * Math.cos(a)) / k, c.lat + r * Math.sin(a)], far = (p) => Math.hypot((p[0] - c.lon) * k, p[1] - c.lat) - r, angle = (p) => Math.atan2(p[1] - c.lat, (p[0] - c.lon) * k);
+    const fine = ring.flatMap((p, i) => { const q = ring[(i + 1) % ring.length], n = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 0.002)); return Array.from({ length: n }, (_, j) => [p[0] + ((q[0] - p[0]) * j) / n, p[1] + ((q[1] - p[1]) * j) / n]); });
+    const start = fine.findIndex((p, i) => far(p) > 0 && far(fine[(i + 1) % fine.length]) <= 0);
+    if (start < 0) { if (inside([c.lon, c.lat], ring)) holes.push(Array.from({ length: 48 }, (_, i) => round(at((i / 48) * 2 * Math.PI)))); continue; }
+    const turned = [...fine.slice(start + 1), ...fine.slice(0, start + 1)], end = turned.findIndex((p) => far(p) > 0), a = angle(fine[start]), b = angle(turned[end]);
+    // Of the two ways round the circle, the one through the strip.
+    const way = [1, -1].map((s) => { let d = (b - a) * s; while (d < 0) d += 2 * Math.PI; return Array.from({ length: 33 }, (_, i) => at(a + (s * d * i) / 32)); }).find((w) => inside(w[16], ring)) ?? [];
+    ring = [...way, ...turned.slice(end)].map(round);
+  }
+  return [ring, ...holes];
+}
 export function mapFills(sc, timeSayFn) {
   const m = sc.map, list = m.fills ?? [];
   if (!list.length) return { spec: [], rings: [] };
@@ -293,11 +322,11 @@ export function mapFills(sc, timeSayFn) {
     if (period && !(f.fact_ids ?? []).length) { console.warn(`  ${sc.id}: fill "${label}" dropped: on a period map a fill needs fact_ids`); return; }
     const found = names.map((n) => countries.find((c) => [c.name, c.long, c.admin, c.iso].some((v) => norm(v) === norm(n))));
     names.forEach((n, k) => { if (!found[k]) console.warn(`  ${sc.id}: fill country "${n}" not in Natural Earth; left out`); });
-    const all = found.filter(Boolean).flatMap((c) => c.rings).map(thin).filter((r) => r.length >= 3);
+    const all = f.strip ? stripRings(f.strip) : found.filter(Boolean).flatMap((c) => c.rings).map(thin).filter((r) => r.length >= 3);
     if (!all.length) return;
     const biggest = all.reduce((a, r) => (Math.abs(area(r)) > Math.abs(area(a)) ? r : a));
-    const at = f.say && timeSayFn ? timeSayFn(f.say) : null;
-    spec.push({ label: f.label === "" ? "" : label, color: f.color === "gold" ? "gold" : "red", at: at ?? 0.6 + i * 0.9,
+    const at = f.say && timeSayFn ? timeSayFn(f.say) : null, until = f.ends && timeSayFn ? timeSayFn(f.ends) : null;
+    spec.push({ label: f.label === "" ? "" : label, color: f.color === "gold" ? "gold" : "red", at: at ?? 0.6 + i * 0.9, ...(until == null ? {} : { until }),
       labelAt: f.label_at ?? centroid(biggest), countries: names });
     rings.push(all);
   });

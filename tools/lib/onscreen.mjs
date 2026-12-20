@@ -12,7 +12,7 @@ import { numbersIn } from "./shorts.mjs";
 
 const J = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
 const flat = (s) => String(s ?? "").toLowerCase().replace(/[’‘]/g, "'").replace(/[^\p{L}\p{N}' ]+/gu, " ").replace(/\s+/g, " ").trim();
-const TEXT = new Set(["archive_photo", "archive_footage", "document", "map", "title_card", "data_card", "quote_card", "timeline"]); // the shots that draw on_screen_text
+export const TEXT = new Set(["archive_photo", "archive_footage", "document", "map", "title_card", "data_card", "quote_card", "timeline"]); // the shots that draw on_screen_text
 
 // [{ path, kind, text, claim, at? }]: each thing the viewer reads or sees drawn. `claim` is true for what must rest on a fact: any
 // number, and labels, borders, links and quotations whatever they say. `at` is context for the checker. A path leads to the
@@ -30,7 +30,8 @@ export function shown(s, pinned = {}) {
     (maps.places ?? []).forEach((p, i) => add(`map.places.${i}.name`, "place name on a map", p.name, false, `at ${p.lat}, ${p.lon}`));
     (maps.regions ?? []).forEach((p, i) => add(`map.regions.${i}.name`, "state or region label on a map", p.name, true, when));
     (maps.lines ?? []).forEach((l, i) => add(`map.lines.${i}.label`, `${l.style} drawn on a map`, l.label, true, `${when}; a ${l.style} through ${l.points.map((p) => `${p.lat},${p.lon}`).join(" > ")}`));
-    (maps.fills ?? []).forEach((f, i) => add(`map.fills.${i}.label`, "country filled in on a map", f.label, !!maps.year, `${when}; filled with today's borders: ${f.countries.join(", ")}`));
+    (maps.fills ?? []).forEach((f, i) => (f.strip ? add(`map.fills.${i}.label`, "strip of land marked on a map", f.label, true, `${when}; a strip ${f.strip.miles} miles wide along ${f.strip.points.map((p) => `${p.lat},${p.lon}`).join(" > ")}${f.strip.without?.length ? `, with the land around ${f.strip.without.map((w) => w.name).join(" and ")} cut out of it` : ""}${f.ends ? `; its colour goes when the narrator says "${f.ends}"` : ""}`)
+      : add(`map.fills.${i}.label`, "country filled in on a map", f.label, !!maps.year, `${when}; filled with today's borders: ${f.countries.join(", ")}`)));
     (maps.arrows ?? []).forEach((a, i) => add(`map.arrows.${i}`, "arrow on a map", `${a.from} > ${a.to}`, true));
   }
   if (city) { add("city.date", "date stamp on a city view", city.date, true); add("city.place", "place stamp on a city view", city.place, true); add("city.label", "label on a city view", city.label, true, city.glow ? "marked as the exact spot of the event" : undefined); }
