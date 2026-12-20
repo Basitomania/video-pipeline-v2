@@ -197,6 +197,7 @@ async function script() {
   is("a line wrong twice takes the fact-checker's words", text["C1-L2"], HAY);
   is("a lost hedge goes back to the checked wording", text["C2-L4"], "According to his critics, the envoy acted without formal consent.");
   is("both are listed to read before recording", fs.readFileSync(P("script.md"), "utf8").match(/which the fact-checker rewrote: (.*)/)?.[1], "C1-L2, C2-L4");
+  is("a line whose page was cut off is kept, and said to be unconfirmed", [/Not confirmed at their source.*\n((?:  - .*\n)+)/.exec(fs.readFileSync(P("script.md"), "utf8"))?.[1], "C2-L3" in text], ["  - C2-L3: The page stopped before the passage\n", true]);
   is("the writer never sees a fact only a blog makes", requests("claude").filter((r) => r.blog).map((r) => r.stage).filter((s) => s !== "facts"), []);
   is("gap research gets its own fact numbers", [J(P("facts.json")).facts.at(-1).id, J(P("facts.json")).facts.at(-1).source_ids], ["F8", ["S3"]]);
   is("a map line that rests on no fact is dropped", [by["C1-S3"].map.lines.length, by["C1-S3"].map.fills.length], [0, 1]);
@@ -267,6 +268,49 @@ async function asked() {
   is("none of them is sent, and none has an answer", [requests("claude").length - log, now.some((r) => r.sent || whole(r).answer), /nothing sent/.test(told)], [0, false, true]);
   is("and the film is left as it was", files().filter(([f]) => /^(chapters|story|[a-z.]+\.json$)/.test(f)), was);
   return `${sent.length} kept, ${now.length} rebuilt`;
+}
+
+// The eval of the fact-checker: scored on what it catches and on what it flags for nothing.
+async function evals() {
+  const { judge, score, compare, range, loadSet } = await import(path.join(root, "tools/lib/evals.mjs")), lines = Object.fromEntries(J(P("lines.json")).map((l) => [l.id, l])), { facts, sources } = J(P("facts.json")), home = path.join(tmp, "evals"), file = path.join(home, "fact-check", "small.json");
+  const c = (b, line, expect, more = {}) => ({ id: `${b}/${line}`, line, expect, text: lines[line].text, fact_ids: lines[line].fact_ids, ...more }), wrong = (kind, text, still) => ({ kind, text, wrong: "It is not so", still, from: "planted" });
+  const set = { about: "A small one.", film: "test", facts, sources, batches: [{ id: "A", moment: "draft", chapter: "C1", cases: [c("A", "C1-L1", "clean"), c("A", "C1-L2", "flag", wrong("person", "One of them, John Hay, was the American President.", "President")), c("A", "C1-L3", "flag", wrong("date", "It was signed in 1904.", "1904"))] },
+    { id: "B", moment: "polished", chapter: "C2", cases: [c("B", "C2-L4", "clean", { was: "As it was." }), c("B", "C2-L5", "clean", { was: "As it was." })] }] };
+  fs.mkdirSync(path.dirname(file), { recursive: true }); W(file, set); const run = (...a) => sh("node", [path.join(root, "tools/evals/fact-check.mjs"), "--dir", home, "--set", "small", ...a], { env: { ...env, SELFTEST_DIR: home } }); // its requests are counted apart
+  is("the price comes first, and nothing is sent for it", [/5 lines, 2 with an error: about \$[\d.]+ to \$[\d.]+/.test(await run("--estimate")), requests("claude", home).length], [true, 0]);
+  const told = await run(), kept = fs.readdirSync(path.join(home, "fact-check", "results")).filter((f) => f.endsWith(".json"));
+  is("what it catches, misses and flags for nothing is counted", ["Errors caught      1 of 2", "False alarms       1 of 3", "Corrected rightly  1 of 1"].filter((x) => !told.includes(x)), []);
+  is("each with the case itself", [/Missed:\n +A\/C1-L3 +\(date\) It was signed in 1904/.test(told), /False alarms:\n +B\/C2-L4/.test(told), kept.length], [true, true, 1]);
+  is("a second run is held against the first", /Against .* the same\): 0 better, 0 worse/.test(await run())); is("and a run that stops at its limit is not kept", [await refused(() => run("--max-usd", "0.01"), /Not finished/), fs.readdirSync(path.join(home, "fact-check", "results")).filter((f) => f.endsWith(".json")).length], [true, 2]);
+  is("the checker is not told which lines are wrong", !/planted|It is not so|"expect"/.test(JSON.stringify(fs.readdirSync(path.join(home, "runs", "requests"), { recursive: true }).filter((f) => f.endsWith(".json")).map((f) => J(path.join(home, "runs", "requests", f)).question))));
+  const no = (change) => { const s = structuredClone(set); change(s.batches[0].cases); W(path.join(tmp, "bad.json"), s); try { loadSet(path.join(tmp, "bad.json")); return "sound"; } catch (e) { return e.message.split("\n")[1].trim(); } };
+  is("a set that cannot be right is refused", [no((l) => { l[2].fact_ids = ["F99"]; }), no((l) => { l[1].still = "Queen"; }), no((l) => { l.push({ ...l[1], id: "A/again" }); }), no((l) => { l.push(c("A", "C2-L5", "clean")); }), no(() => {})].map((x) => /no fact F99|does not match|batch twice|not a line of C1|^sound$/.exec(x)?.[0]), ["no fact F99", "does not match", "batch twice", "not a line of C1", "sound"]);
+  // A set grows: what was asked before in the same words can still be compared. An error that got past the checker goes in among its neighbours.
+  const { addMissed, evalsOf } = await import(path.join(root, "tools/lib/evals.mjs")), all = () => evalsOf(home).sets, one = all()[0], refusal = (x) => { try { addMissed(home, project, x); return "added"; } catch (e) { return e.message; } }, third = lines["C1-L3"];
+  is("the page gets every run with its cases and its instructions", [one.runs.length, one.runs[0].score.caught, one.runs[0].against.better.length, one.runs[0].answers["A/C1-L3"][0].verdict, Object.keys(evalsOf(home).words).length], [2, { k: 1, n: 2 }, 0, "supported", 1]);
+  is("an error without its line, its reason or its kind is refused", [{ line: "C9-L9", text: "Wrong", wrong: "So", kind: "date" }, { line: "C1-L3", text: "Wrong", wrong: "", kind: "date" }, { line: "C1-L3", text: "Wrong", wrong: "It is", kind: "odd" }].map((x) => /no such line|What is wrong|what kind/.test(refusal(x))), [true, true, true]);
+  is("a missed error makes a set of its film's own", [refusal({ line: "C1-L3", text: third.text, wrong: "It was never so", kind: "date" }), /in the set already/.test(refusal({ line: "C1-L3", text: third.text, wrong: "It was never so", kind: "date" }))], ["added", true]);
+  const made_ = all().find((s) => s.film === path.basename(project)); is("with the lines around it as good ones", [made_.cases.filter((x) => x.expect === "flag").map((x) => [x.line, x.from]), made_.cases.filter((x) => x.expect === "clean").length > 1, made_.broken], [[["C1-L3", "missed"]], true, ""]);
+  refusal({ line: "C1-L2", text: lines["C1-L2"].text, wrong: "He was not", kind: "person" }); const grown = all().find((s) => s.film === path.basename(project)); is("a line once taken for right is not, when it is the next one", grown.cases.filter((x) => x.line === "C1-L2").map((x) => x.expect), ["flag"]);
+  const bigger = structuredClone(set); bigger.batches[0].cases.push(c("A", "C1-L4", "clean")); bigger.batches[1].cases[0].text = "Other words."; W(file, bigger); await run(); is("a run of a set that grew is compared on what did not change", all().find((s) => s.name === "small").runs[0].against.shared, 4); W(file, set);
+  // Pages: one for each source a draft cites, said to the checker beforehand, the source that carries most lines first.
+  const { CHECK_RULES, PAGES, PAGE_TOKENS, pageRule, sourcesOf } = await import(path.join(root, "tools/script-agent/fact-check.mjs")), src = (id, kind) => ({ id, kind, url: `https://example.org/${id}`, title: id, publisher: "" }), cites = (...l) => l.map((ids, i) => ({ line_id: `L${i}`, cited: ids.map((id) => ({ id: `F${id}`, sources: [src(id, id === "S2" ? "primary_document" : "journalism")] })) }));
+  const order = sourcesOf(cites(["S1", "S3"], ["S3", "S3"], ["S2"])); is("the source that carries most lines comes first, then the best kind", order.map((s) => [s.id, s.lines]), [["S3", 2], ["S2", 1], ["S1", 1]]);
+  is("a draft gets a page for each source it cites, an edit only a few", [PAGES.draft(3), PAGES.draft(13), PAGES.draft(40), PAGES.polished(20), PAGES.polished(1)], [6, 15, 22, 8, 3]);
+  is("the checker is told its limit, and where to start", [/open 15 pages/.test(pageRule("draft", 15, order)), /one at a time/.test(pageRule("draft", 15, order)), pageRule("draft", 15, order).includes("S3, 2 lines: https://example.org/S3"), pageRule("polished", 3, order).includes("example.org")], [true, true, true, false]);
+  { const { requestsOf, requestOf } = await import(path.join(root, "tools/lib/requests.mjs")), q = requestsOf(project).sent.filter((x) => /^check-C1/.test(x.stage)).map((x) => requestOf(project, x.run, x.id)).find((x) => x.tools.length); is("a film's check is asked the same way", [/You may open \d+ pages/.test(q.question[0].text), q.tools[0]], [true, `web_fetch, up to ${q.question[0].text.match(/You may open (\d+) pages/)[1]} times, the first ${PAGE_TOKENS.toLocaleString("en-US")} tokens of a page`]); }
+  is("it is told how much of a page it gets", CHECK_RULES.includes(`more than about ${(PAGE_TOKENS * 0.75).toLocaleString("en-US")} words is cut off`), true);
+  // Research that is wrong itself: the line agrees with the sheet, and only the source shows it.
+  const { sheetOf } = await import(path.join(root, "tools/lib/evals.mjs")), wrongSheet = (more) => (l) => { const f = l[2].fact_ids[0]; l[2].sheet = { [f]: { claim: "It was signed in 1904." } }; l[0].fact_ids = []; l[1].fact_ids = more ? [f] : []; };
+  is("a mistake of the research may not be given away by another line", [no(wrongSheet(true)).includes("give it away"), no(wrongSheet(false))], [true, "sound"]);
+  { const s = structuredClone(set); wrongSheet(false)(s.batches[0].cases); const f = s.batches[0].cases[2].fact_ids[0], sheet = sheetOf(s, s.batches[0]); is("the checker gets the sheet with the mistake in it, for that batch alone", [sheet[f].claim, sheet[f].evidence === facts.find((x) => x.id === f).evidence, sheetOf(s, s.batches[1])[f].claim === "It was signed in 1904."], ["It was signed in 1904.", true, false]); }
+  is("how much was read at the source is counted, for full checks", (() => { const l = set.batches[0].cases.map((x) => ({ ...x, moment: "draft" })); return score([...l, { ...set.batches[1].cases[0], moment: "polished" }], [[...judge(l, l.map((x, i) => ({ line_id: x.line, verdict: "supported", verified_at_source: i > 0 }))), ...judge([set.batches[1].cases[0]], [{ line_id: "C2-L4", verdict: "supported", verified_at_source: false }])]]).opened; })(), { k: 2, n: 3 });
+  const two = set.batches[0].cases, r = (...v) => judge(two, v.map((verdict, i) => ({ line_id: two[i].line, verdict, issue: "", fix: "" })));
+  is("a line it left out counts against it", r("supported", "wrong").map((x) => x.right), [true, true, false]);
+  is("and is told apart from a wrong answer", score(two, [r("supported", "wrong")]).left, 1);
+  is("answers that differ are named", score(two, [r("supported", "wrong", "supported"), r("supported", "supported", "supported")]).shaky, ["A/C1-L2"]);
+  const many = (n, right) => [Array.from({ length: n }, (_, i) => ({ id: `${i}`, right: right(i) }))]; is("one case more can be chance, ten cannot", [compare(many(20, (i) => i < 10), many(20, (i) => i < 11)).chance, compare(many(20, (i) => i < 10), many(20, () => true)).chance], [true, false]);
+  is("a few cases leave much open", range(9, 10).map((x) => Math.round(x * 100)), [65, 98]);
 }
 
 async function limits() {
@@ -774,6 +818,7 @@ try {
   await ready;
   if (await step("Script agent", script)) {
     await step("What was asked", asked);
+    await step("Eval of the fact-checker", evals);
     const both = await Promise.all([step("Archive pictures", assets), step("Voice", voice), step("Limit, going on, own changes", limits), step("Story", story), step("Archive film", realFilm)]);
     if (both.every(Boolean) && await step("Plan", plan)) {
       await step("Notes and corrections", notes);

@@ -120,7 +120,7 @@ const STAGES = [
   ["outline", (s, p) => p.startsWith("Plan a "), () => outline],
   ["write", (s, p) => p.startsWith("Write the narration"), (p) => ({ lines: p.includes("chapter C1 of") ? C1 : C2 })],
   // The first report has no JSON block, so the agent has to ask for it in a second request.
-  ["check", (s, p) => s.includes("You are the fact-checker") && p.startsWith("Check every line"), (p) => report(p, { "C1-L2": ["wrong", "Hay was not President", HAY] }, !p.includes("chapter C1"))],
+  ["check", (s, p) => s.includes("You are the fact-checker") && p.startsWith("Check every line"), (p) => report(p, { "C1-L2": ["wrong", "Hay was not President", HAY], "C2-L3": ["supported", "The page stopped before the passage", "", false] }, !p.includes("chapter C1"))],
   // With $SELFTEST_STORY the film has holes: see story() in run.mjs.
   ["story-outline", (s, p) => p.startsWith("This is the plan for a video"), () => ({ questions: [{ question: "Who signed?", state: "covered", chapter: "C1", fact_ids: ["F1"], after: 0 }] })],
   ["story-view", (s) => s.includes("watching a documentary for the first time"), (p) => (!process.env.SELFTEST_STORY ? { question: "Who?", answer: "Nobody quite did.", answered: "yes", gaps: [], ending: "It is settled." }
@@ -171,7 +171,7 @@ const idea = (title, kind, { proof = ["https://example.org/then"], rivals = [] }
   history: { what: "Something happened then.", when: "1903", sources: [found("https://example.org/then")] }, link: { kind, why: "They are joined.", quote: "words that join them", sources: proof.map((u) => found(u)) }, stays: { for: "months", why: "It is slow." }, make: { sources: "A treaty", pictures: "Photos", maps: "A map" }, risks: [], minutes: 12, rivals });
 const news = (id, status, now, rewrite, sources = [found("https://news.example.org/now")]) => ({ id, says: "today", status, now, sources, rewrite });
 function report(prompt, flags, block = true) {
-  const lines = between(prompt, "lines").map(({ line_id }) => ({ line_id, verdict: flags[line_id]?.[0] ?? "supported", issue: flags[line_id]?.[1] ?? "", fix: flags[line_id]?.[2] ?? "", verified_at_source: true }));
+  const lines = between(prompt, "lines").map(({ line_id }) => ({ line_id, verdict: flags[line_id]?.[0] ?? "supported", issue: flags[line_id]?.[1] ?? "", fix: flags[line_id]?.[2] ?? "", verified_at_source: flags[line_id]?.[3] ?? true }));
   return block ? `Report.\n\n\`\`\`json\n${JSON.stringify({ lines, summary: "ok" })}\n\`\`\`` : "Report, with the JSON block forgotten.";
 }
 

@@ -1,6 +1,6 @@
 import { useEffect, type ReactNode } from "react";
 import { Link, Redirect, Route, Switch, useLocation, useParams } from "wouter";
-import { Clapperboard, Download, FileText, Flag, Film, Gauge, LayoutGrid, Lightbulb, MonitorPlay, Scissors, ScrollText, Square, Upload, RefreshCw, WifiOff, Workflow } from "lucide-react";
+import { Clapperboard, Download, FileText, Flag, Film, FlaskConical, Gauge, LayoutGrid, Lightbulb, MonitorPlay, Scissors, ScrollText, Square, Upload, RefreshCw, WifiOff, Workflow } from "lucide-react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { api, useApprovals, useJobs, useLive, useOnline, useOutdated, useProject, type Project } from "@/lib/api";
@@ -12,6 +12,7 @@ import { ScriptAgent } from "@/pages/agent";
 import { Corrections } from "@/pages/corrections";
 import { Downloads, waitingCount } from "@/pages/downloads";
 import { EditorPage } from "@/pages/editor";
+import { Evals } from "@/pages/evals";
 import { Ideas } from "@/pages/ideas";
 import { Overview } from "@/pages/overview";
 import { Preview } from "@/pages/preview";
@@ -49,7 +50,7 @@ function Rail({ slug }: { slug?: string }) {
     <nav className="flex w-56 shrink-0 flex-col border-r bg-rail max-md:w-14" aria-label="Main">
       <Link href="/" className="flex h-14 items-center gap-2.5 px-4 font-semibold tracking-tight max-md:justify-center max-md:px-0"><Clapperboard className="size-5 text-primary" /><span className="max-md:hidden">Studio</span></Link>
       <div className="flex-1 space-y-0.5 overflow-y-auto px-2">
-        <Item to="/" on={at === "/"} icon={Film}>Films</Item><Item to="/ideas" on={at.startsWith("/ideas")} icon={Lightbulb}>Ideas</Item><Item to="/runs" on={at.startsWith("/runs")} icon={ScrollText} count={running}>Runs</Item>
+        <Item to="/" on={at === "/"} icon={Film}>Films</Item><Item to="/ideas" on={at.startsWith("/ideas")} icon={Lightbulb}>Ideas</Item><Item to="/runs" on={at.startsWith("/runs")} icon={ScrollText} count={running}>Runs</Item><Item to="/evals" on={at.startsWith("/evals")} icon={FlaskConical}>Evals</Item>
         {slug && <><div className="truncate px-2.5 pt-5 pb-1.5 text-[13px] font-medium max-md:invisible max-md:py-2" title={slug}>{slug}</div><ProjectItems slug={slug} page={page} /></>}
       </div>
       <Dock />
@@ -81,7 +82,7 @@ export function App() {
         {!online && <div role="alert" className="flex items-center gap-2 bg-warn px-4 py-1.5 text-[13px] font-medium text-background"><WifiOff className="size-4" />The Studio has stopped. Start it again with npm run studio. Running jobs carry on.</div>}
         {online && outdated && <div role="status" className="flex items-center gap-2 bg-warn px-4 py-1.5 text-[13px] font-medium text-background"><RefreshCw className="size-4" />The Studio was updated. Restart it to use the new version: press Ctrl-C in its terminal, then run npm run studio.</div>}
         <Switch>
-          <Route path="/"><div className="overflow-y-auto"><Projects /></div></Route><Route path="/ideas/:id?"><Ideas /></Route><Route path="/runs/:id?"><Runs /></Route>
+          <Route path="/"><div className="overflow-y-auto"><Projects /></div></Route><Route path="/ideas/:id?"><Ideas /></Route><Route path="/runs/:id?"><Runs /></Route><Route path="/evals/:set?"><div className="overflow-y-auto"><Evals /></div></Route>
           <Route path="/film/:slug/:page?/:sel?"><ProjectPage /></Route><Route><Redirect to="/" /></Route>
         </Switch>
       </main></div></RunProvider>

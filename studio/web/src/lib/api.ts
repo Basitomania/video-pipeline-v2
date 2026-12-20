@@ -64,6 +64,13 @@ export type Work = { report: Edited; measures: { id: string; name: string; how: 
 // What was sent to Claude and what came back (tools/lib/requests.mjs). `sent` is false for one that was only rebuilt.
 export type Asked = { run: string; id: string; stage: string; step: string; at: string; from: string; model: string; effort: string; sent: boolean; pictures: number; chars: number; ms?: number; usd?: number; error?: string };
 export type AskedWhole = Asked & { system: string; question: { text?: string; picture?: string; gone?: boolean }[]; tools: string[]; form: unknown; answer?: string; searches?: { tool: string; what: string }[] };
+// The evals (tools/lib/evals.mjs): cases with a known right answer, and what the checker made of them in each run.
+export type Share = { k: number; n: number };
+export type EvalCase = { id: string; line: string; expect: "flag" | "clean"; kind?: string; text: string; was?: string; wrong?: string; from?: string; sheet?: Record<string, unknown>; part: string; moment: string };
+export type EvalRun = { id: string; at: string; part: string; model: string; instructions: string; usd: number; times: number; score: { caught: Share; alarms: Share; fixed: Share; opened: Share; left: number; kinds: Record<string, Share>; shaky: string[] }; likely: Record<"caught" | "alarms" | "fixed" | "opened", [number, number]>;
+  answers: Record<string, { verdict: string; opened?: boolean; flagged: boolean; right: boolean; fixed: boolean | null; issue: string; fix: string }[]>; against: { at: string; instructions: string; shared: number; better: string[]; worse: string[]; p: number; chance: boolean } | null };
+export type EvalSet = { name: string; about: string; aside: boolean; film: string; broken: string; batches: { id: string; moment: string; lines: number }[]; cases: EvalCase[]; runs: EvalRun[] };
+export type EvalsData = { sets: EvalSet[]; words: Record<string, string>; now: { instructions: string; words: string }; kinds: string[]; films: string[] };
 export type Publish = { editor?: Record<string, Edited>; news: News; words: { titles: { text: string; why: string }[]; thumbnails: { id: string; why?: string }[]; tags: string[]; hashtags: string[]; pinned_comment?: string } | null; description: string | null; sources: string | null; built: number | null; thumbnails: string[]; subtitles: boolean;
   shorts: { id: string; title: string; why?: string; lines: { id: string; text: string }[]; post: string; at: number | null; elsewhere: boolean; preview: boolean }[] };
 export type Job = { id: string; project: string; action: string; label: string; params: Record<string, unknown>; state: "queued" | "running" | "done" | "failed" | "stopped"; approved: { usd: number | null; mb: number | null; about: boolean } | null; queuedAt: string; startedAt?: string; endedAt?: string; progress: { done: number; of: number } | null; error?: string };
@@ -88,6 +95,9 @@ export const qc = new QueryClient({ defaultOptions: { queries: { retry: 1, stale
 const q = <T,>(key: unknown[], url: string, on = true) => useQuery<T, ApiError>({ queryKey: key, queryFn: () => api<T>(url), enabled: on });
 export const useProjects = () => q<{ projects: Summary[]; setup: Setup }>(["projects"], "/projects");
 export const IDEAS = "_ideas"; // where the ideas are kept, beside the films
+export const EVALS = "_evals"; // and the evals
+export const useEvals = () => q<EvalsData>(["p", EVALS, "evals"], "/evals");
+export const useEvalLines = (film: string) => q<{ id: string; text: string }[]>(["p", film, "evallines"], `/evals/lines/${film}`, !!film);
 export const useIdeas = () => q<IdeasData>(["p", IDEAS, "ideas"], "/ideas");
 // The page can be newer than the program that answers it, until that is restarted: it may not know about notes yet.
 const whole = (x: Project): Project => (x.wrong ? x : { ...x, wrong: { list: [], settled: [], closed: [] } });

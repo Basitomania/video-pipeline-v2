@@ -14,8 +14,8 @@ const client = new Anthropic(); // ANTHROPIC_API_KEY, or an `ant auth login` pro
 export const ledger = [];
 
 export const WEB_SEARCH = (max) => ({ type: "web_search_20260209", name: "web_search", max_uses: max });
-// Cap each fetched page so one long PDF cannot dominate the context.
-export const WEB_FETCH = (max) => ({ type: "web_fetch_20260209", name: "web_fetch", max_uses: max, max_content_tokens: 12000 });
+// Cap each fetched page so one long page cannot dominate the context. What is past `tokens` is gone before Claude can search the page.
+export const WEB_FETCH = (max, tokens = 12000) => ({ type: "web_fetch_20260209", name: "web_fetch", max_uses: max, max_content_tokens: tokens });
 
 /**
  * One stage = one streamed request. Server tools (web search/fetch) may pause a

@@ -22,7 +22,7 @@ Runs the same tools as the commands below, on the same project files, so both ca
   words on a page, choose the part of an archive film, add a shot or take one out, and draft only that shot. **Preview**: the film or a Short played live from its timeline, before any rendering. **Downloads**:
   pictures, film, posts and map data waiting for your yes, with licence, source and size. **Corrections**: everything that is
   not right yet (see "When something is wrong"); **Check now** there shows when each check last ran and what it costs. **Editor**: what the editor measured, what it saw in every shot, how it ruled, and what it was asked. **Publish**: the editor's check, thumbnails, titles, description, Shorts; locked until the editor has seen the film (see "5. The editor's check").
-  **Runs**: live logs, stop, run again, and everything run from a terminal too. **Ideas**: what to make next (see "0. Ideas").
+  **Runs**: live logs, stop, run again, and everything run from a terminal too. **Ideas**: what to make next (see "0. Ideas"). **Evals**: how good the fact-checker is, run by run, and where you add an error it missed (see "Is Claude's work any good?").
 - **The strip** along the bottom is the film: a filled block is a shot rendered as it stands, a hollow one has changed since.
 - **When something is wrong**, pause the Preview and press **Something's wrong** (or N): the note keeps the shot, the moment
   and a picture of it, for the film and for Shorts. Corrections lists your notes together with what the checks found, and the
@@ -703,6 +703,28 @@ an answer or a scene in `tests/film.mjs`.
 
 It does not test: whether real Claude answers are good, the live archives and social posts (they change, and need the
 internet), whether your key works, or how the film sounds.
+
+## Is Claude's work any good?
+
+The tests above use made-up answers, so they say nothing about that. Evals do: cases whose right answer is known beforehand.
+
+```bash
+node tools/evals/fact-check.mjs --list                        # the sets
+node tools/evals/fact-check.mjs --set <set> --estimate        # what a run costs
+node tools/evals/fact-check.mjs --set <set> [--repeat 3]      # run it (paid), and compare it with the last run
+```
+
+**The fact-checker** gets lines with known errors among lines that are right, with the very instructions and pages it has for a film
+(`tools/script-agent/fact-check.mjs`). It is scored on what it catches *and* on what it flags for nothing, each with the range the true
+figure is likely in. A comparison names every case that got better or worse, and says when the difference can be chance.
+
+It also counts how many lines were really checked at their source. A chapter's check may open a page for each source it cites (up to 22),
+one at a time. In some cases the research itself is wrong (`sheet`), so the line agrees with it and only the source shows the mistake.
+
+- Change the instructions, run one set, read the cases. When it helped, confirm it once on a set you kept aside. Never write an
+  instruction out of a case's own words: that gives the answer away.
+- When an error gets past the checker and a person finds it, add it on the Evals page (**Add a missed error**): it goes in among the lines around it. Those are worth most.
+- Sets quote your films, so they live with them, in `projects/_evals/fact-check/`, with the results beside them. `tools/lib/evals.mjs` has the format.
 
 ## Git and media
 

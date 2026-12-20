@@ -35,6 +35,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { call, ledger, total, fmt, WEB_SEARCH, WEB_FETCH } from "./lib.mjs";
+import { checkLines, evidenceOf, packet } from "./fact-check.mjs";
 import { startRun } from "../lib/runlog.mjs";
 import { parseLimit, setLimit, usual } from "../lib/budget.mjs";
 import { applyEdits, assemble, capture, describe, editedLine, ensurePlan, savePlan } from "../lib/overrides.mjs";
@@ -53,7 +54,7 @@ import { checkWords } from "../lib/package.mjs";
 import { SETS, yearsFor } from "../render3d/clips.mjs";
 import { assignViews, fitMix, coverLine } from "../lib/coverage.mjs";
 import { KINDS, parseMix, saveMix, loadMix, fromScenes, sceneSeconds, mixTable } from "../lib/mix.mjs";
-import { FactSheet, Outline, ChapterScript, FactCheck, ChapterScenes, Continuity, BoardPlan, UploadPackage } from "./schemas.mjs";
+import { FactSheet, Outline, ChapterScript, ChapterScenes, Continuity, BoardPlan, UploadPackage } from "./schemas.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // "report" re-runs no model stage: it rebuilds the outputs from saved results,
@@ -87,7 +88,7 @@ const budget = {
   facts: Math.min(160, Math.max(20, minutes * 6)),
   searches: Math.min(40, Math.max(10, Math.round(minutes * 1.5) + 8)),
   fetches: Math.min(30, Math.max(10, minutes + 8)),
-  checkFetches: 6,                            // per chapter
+  checkFetches: 18,                           // per chapter, about: a page for each source it cites (fact-check.mjs)
   gapSearches: 6, gapFetches: 4,              // per chapter with gaps
 };
 
@@ -395,58 +396,14 @@ function addFacts(sheet) {
   facts.open_questions = [...new Set([...facts.open_questions, ...sheet.open_questions])];
   save("facts.json", facts);
 }
-const evidenceFor = (ids) => ids.map((id) => factById[id]).filter(Boolean)
-  .map(({ id, claim, evidence, confidence, disputed, note, source_ids }) => ({ id, claim, evidence, confidence, disputed, note,
-    sources: source_ids.map((s) => srcById[s]).filter(Boolean).map(({ id: sid, title, publisher, kind, url }) => ({ id: sid, title, publisher, kind, url })) }));
+const evidenceFor = (ids) => evidenceOf(ids, factById, srcById);
 const flagged = new Set(["overstated", "unsupported", "wrong"]);
 const textOf = (lines) => lines.map((l) => l.text).join(" ");
 // Chapter-scoped ids even if the model forgets the prefix.
 const scoped = (c, lines) => lines.map((l, i) => ({ ...l, id: l.id.startsWith(`${c.id}-`) ? l.id : `${c.id}-L${i + 1}` }));
 
-// The checker rules shared by every check. The L16 lesson (Dec 2026): a checker that judged a
-// line against the researcher's note, not the source, marked a correct line "wrong".
-const CHECK_RULES = `Verdicts:
-- supported: the evidence fully supports the line as worded
-- overstated: the line claims more than the evidence supports, drops a hedge or dispute, or attributes it to the wrong party
-- unsupported: the line makes a factual claim its cited facts do not cover (including lines with no citations)
-- wrong: the line contradicts the source
-- no_claim: the line has no factual content
-
-Rules:
-- Judge against the evidence quote and the source itself. A fact's "note" is the researcher's commentary, not evidence: never mark a line wrong because of a note alone.
-- Before you mark any line wrong or unsupported, open its cited source with web_fetch and confirm. If the source supports the line, it is supported, whatever the note says.
-- Naming the author of a cited source, or "historians" for a scholarly source, is a correct attribution.
-- For every line that is not supported or no_claim, write a corrected line in the same spoken voice and length.`;
-
-// A check with tools cannot use structured output, so the report ends with a JSON block.
-async function checkLines(stage, intro, packet, fetches) {
-  const r = await call({
-    stage,
-    effort: "high",
-    tools: [WEB_FETCH(fetches), WEB_SEARCH(2)],
-    system: "You are the fact-checker for a documentary channel. Your job is to catch every error before a viewer does, without inventing errors that are not there. You are independent of the writer and the researcher.",
-    prompt: `${intro}
-
-${CHECK_RULES}
-
-Write your findings as a short report, then end with a JSON code block holding {"lines": [{"line_id", "verdict", "issue", "fix", "verified_at_source"}], "summary"} covering every line.
-
-<lines>
-${JSON.stringify(packet)}
-</lines>`,
-  });
-  const block = r.text.match(/```json\s*([\s\S]*?)```\s*$/);
-  if (block) {
-    try { return { parsed: FactCheck.parse(JSON.parse(block[1])), report: r.text }; } catch { /* fall through */ }
-  }
-  const c = await call({
-    stage, expect: 0, effort: "low", schema: FactCheck,
-    system: "Convert a fact-check report into structured data. Copy verdicts and fixes faithfully.",
-    prompt: `Line IDs: ${packet.map((l) => l.line_id).join(", ")}\n\n<report>\n${r.text}\n</report>`,
-  });
-  return { parsed: c.parsed, report: r.text };
-}
-const packetOf = (lines) => lines.map((l) => ({ line_id: l.id, text: l.text, cited: evidenceFor(l.fact_ids), ...(l.was ? { earlier_wording: l.was } : {}) }));
+// The checker itself is in fact-check.mjs, so that its eval (tools/evals/fact-check.mjs) runs the very same one.
+const packetOf = (lines) => packet(lines, evidenceFor);
 const outlineBrief = (c) => JSON.stringify({ id: c.id, title: c.title, purpose: c.purpose, beats: c.beats, words: c.words, ends_with: c.ends_with, fact_ids: c.fact_ids });
 const questionsOf = (c) => (outline.questions ?? []).filter((q) => q.chapter === c.id).map((q) => q.question);
 const plantsFor = (c) => outline.plants.filter((p) => p.plant_chapter === c.id || p.payoff_chapter === c.id);
@@ -498,8 +455,7 @@ await pool(chapters, JOBS, async (c, i) => {
   if (runStage("check", cdir(c, "check.json"))) {
     console.log(`Check ${c.id}`);
     const { parsed, report } = await checkLines(`check-${c.id}`,
-      `Check every line of chapter ${c.id}. Compare each line with the facts it cites, then verify at the source: open the source URLs with web_fetch for every direct quote and every specific number or date, most important first, and confirm the evidence really appears and says what the fact claims. If the source contradicts the fact sheet, the line is wrong even if it matches the fact sheet.`,
-      packetOf(draft), budget.checkFetches);
+      "draft", c.id, packetOf(draft));
     save(cdir(c, "check-report.md"), report);
     save(cdir(c, "check.json"), parsed);
   }
@@ -540,7 +496,7 @@ ${JSON.stringify(writerFacts)}
     const was = Object.fromEntries(draft.map((l) => [l.id, l.text]));
     const changed = revised.filter((l) => was[l.id] !== l.text).map((l) => ({ ...l, was: was[l.id] }));
     const rc = changed.length
-      ? (await checkLines(`recheck-${c.id}`, `These lines of chapter ${c.id} were rewritten after an earlier fact-check. Judge each one strictly. The evidence quotes were already confirmed at the source; open a source only when you are about to mark a line wrong or unsupported.`, packetOf(changed), 3)).parsed
+      ? (await checkLines(`recheck-${c.id}`, "rewritten", c.id, packetOf(changed))).parsed
       : { lines: [], summary: "No lines changed." };
     save(cdir(c, "recheck.json"), rc);
   }
@@ -581,7 +537,7 @@ ${JSON.stringify(writerFacts)}
     const was = Object.fromEntries(corrected.map((l) => [l.id, l.text]));
     const changed = polished.filter((l) => was[l.id] !== l.text).map((l) => ({ ...l, was: was[l.id] }));
     const pc = changed.length
-      ? (await checkLines(`polish-check-${c.id}`, `An editor just rewrote these lines of chapter ${c.id} for style, and editors drift. Flag any lost qualifier, any claim moved to the wrong person or date, and any hedge or dispute that disappeared. "earlier_wording" is the accurate version before editing. Open a source only when you are about to mark a line wrong or unsupported.`, packetOf(changed), 3)).parsed
+      ? (await checkLines(`polish-check-${c.id}`, "polished", c.id, packetOf(changed))).parsed
       : { lines: [], summary: "No lines changed." };
     save(cdir(c, "polish-check.json"), pc);
   }
@@ -639,7 +595,7 @@ ${JSON.stringify(writerFacts)}
     if (has(cdir(c, "story-check.json"))) return;
     const was = Object.fromEntries(before.map((l) => [l.id, l.text])), changed = load(cdir(c, "story.json")).lines.filter((l) => was[l.id] !== l.text).map((l) => ({ ...l, was: was[l.id] }));
     save(cdir(c, "story-check.json"), changed.length
-      ? (await checkLines(`story-check-${c.id}`, `These lines of chapter ${c.id} are new, or were changed to tell the viewer something that was missing. Judge each one strictly, and confirm at its source every one that is new: open the source with web_fetch.`, packetOf(changed), 4)).parsed
+      ? (await checkLines(`story-check-${c.id}`, "story", c.id, packetOf(changed))).parsed
       : { lines: [], summary: "No lines changed." });
   });
   // Read once more only if something was put in.
@@ -1195,9 +1151,13 @@ for (const c of chapters) {
     md += "\n";
   }
 }
+const firstChecks = chapters.flatMap((c) => load(cdir(c, "check.json")).lines);
+// Let through on the evidence quote alone, because the page was cut off or would not open. A line reworded since is in here too.
+const unseen = firstChecks.filter((v) => v.verdict === "supported" && !v.verified_at_source && v.issue && all.some((l) => l.id === v.line_id));
 const lowConf = facts.facts.filter((f) => f.confidence === "low" && all.some((l) => l.fact_ids.includes(f.id)));
 md += `## Before recording\n\n`;
 md += open.length ? `- Read these lines, which the fact-checker rewrote: ${[...new Set(open)].join(", ")}\n` : "- Nothing rewritten by the checker.\n";
+md += unseen.length ? `- Not confirmed at their source, so open it yourself:\n${unseen.map((v) => `  - ${v.line_id}: ${v.issue}`).join("\n")}\n` : "";
 md += lowConf.length ? `- Low-confidence facts in use: ${lowConf.map((f) => `${f.id} (${f.claim})`).join("; ")}\n` : "";
 const gapsLeft = has("story.json") ? load("story.json").gaps : [];
 md += gapsLeft.length ? `- Still missing from the story, as a first-time viewer hears it:\n${gapsLeft.map((g) => `  - ${saySo(g)}`).join("\n")}\n` : "";
@@ -1210,7 +1170,6 @@ md += `## Sources\n\n${facts.sources.filter((x) => usable.has(x.id)).map((x) => 
 save("script.md", md);
 
 saveRun();
-const firstChecks = chapters.flatMap((c) => load(cdir(c, "check.json")).lines);
 const count = all.reduce((n, l) => n + words(l.text), 0);
 console.log(`
 Facts: ${facts.facts.length} from ${facts.sources.length} sources (${facts.facts.filter((f) => f.disputed).length} disputed)

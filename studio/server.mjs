@@ -25,6 +25,7 @@ import { SETS } from "../tools/render3d/clips.mjs";
 import { answerIdea } from "../tools/lib/target.mjs";
 import { agentOf } from "../tools/lib/agent.mjs";
 import { EditorError, answer as answerEditor, locksOf, reportOf, waitsFor, workOf } from "../tools/lib/editor.mjs";
+import { EVALS, EvalError, KINDS as ERRORS, addMissed, evalsOf } from "../tools/lib/evals.mjs";
 import { requestOf, requestsOf } from "../tools/lib/requests.mjs";
 import { lineKey, takesDir, takesOf } from "../tools/lib/takes.mjs";
 
@@ -62,7 +63,7 @@ function readState(slug) {
   states.set(slug, { key, value }); value.catch(() => states.delete(slug)); return value;
 }
 const ideasDir = path.join(ROOT, "projects", IDEAS);
-const must = (slug) => { const d = projectDir(slug); if (slug === IDEAS || !has(d)) throw new Refused(`There is no project ${slug}`); return d; };
+const must = (slug) => { const d = projectDir(slug); if ([IDEAS, EVALS].includes(slug) || !has(d)) throw new Refused(`There is no project ${slug}`); return d; };
 const summary = (slug) => {
   const P = (...a) => path.join(projectDir(slug), ...a), run = has(P("run.json")) ? J(P("run.json")) : {}, pack = has(P("upload.json")) ? J(P("upload.json")) : null, st = has(P("runs", "state.json")) ? J(P("runs", "state.json")) : null;
   return { slug, topic: run.topic ?? null, minutes: run.minutes ?? null, title: pack?.titles?.[0]?.text ?? (has(P("script.json")) ? J(P("script.json")).title_options?.[0] : null) ?? run.topic ?? slug, seconds: st?.film?.seconds ?? null, at: Math.max(mtime(P("scenes.json")), mtime(P("lines.json")), mtime(P("runs", "events.jsonl"))),
@@ -74,8 +75,8 @@ const quotes = new Map(), same = (x) => crypto.createHash("sha256").update(JSON.
 // Which project an action may run on: a film that is there, a new one for the script, or the ideas.
 function place(project, action) {
   if (!ACTIONS[action]) throw new Refused("The Studio has no such action");
-  if (!!ACTIONS[action].ideas !== (project === IDEAS)) throw new Refused("That does not go together");
-  if (action === "script" || project === IDEAS) projectDir(project); else must(project);
+  if ((ACTIONS[action].home ?? null) !== ([IDEAS, EVALS].includes(project) ? project : null)) throw new Refused("That does not go together");
+  if (action === "script" || ACTIONS[action].home) projectDir(project); else must(project);
 }
 async function quote(slug, action, params) {
   if (!ACTIONS[action]?.quote) return null;
@@ -191,6 +192,9 @@ const routes = [
   ["GET", "/api/ideas", () => { const v = loadVideos(ideasDir), rivals = {}; for (const s of v) for (const [id, l] of Object.entries(s.rivals)) rivals[id] = l.map((x) => s.videos.find((y) => y.id === x)).filter(Boolean).map((y) => ({ ...y, read: s.at })); return { ...ideasNow(), rivals, settings: loadSettings(ideasDir), setup: setup(), films: films() }; }],
   ["PUT", "/api/ideas/settings", async (_, req) => saveSettings(ideasDir, await json(req))],
   ["PUT", "/api/ideas/:id", async ({ id }, req) => { const { status } = await json(req); if (!["new", "saved", "dismissed"].includes(status)) throw new Refused("An idea can be saved, dismissed or put back"); mark(ideasDir, id, status); return { ok: true }; }],
+  ["GET", "/api/evals", async () => ({ ...evalsOf(path.join(ROOT, "projects", EVALS)), now: JSON.parse(await capture(tool("evals/fact-check.mjs", "--words"))), kinds: ERRORS, films: films().filter((s) => !s.startsWith("_") && ["lines.json", "facts.json"].every((f) => has(path.join(projectDir(s), f)))) })],
+  ["GET", "/api/evals/lines/:p", ({ p }) => J(path.join(must(p), "lines.json")).map(({ id, text }) => ({ id, text }))],
+  ["POST", "/api/evals/missed", async (_, req) => { const { film, line, text, wrong, kind } = await json(req), r = addMissed(path.join(ROOT, "projects", EVALS), must(film), { line, text, wrong, kind }); send("changed", { project: EVALS }); return r; }],
   ["GET", "/api/projects/:p", ({ p }) => { must(p); return state(p).then((s) => ({ ...summary(p), ...s, wrong: wrong(p, s), locks: locksOf(must(p)), voiceReady: !!voiceOf(p).id })); }],
   ["POST", "/api/projects/:p/notes", async ({ p }, req) => { const { what, frame, text } = await json(req), n = addNote(must(p), { what, frame, text }); picture(p, n.id); return { id: n.id, shot: n.shot }; }],
   ["POST", "/api/projects/:p/notes/:id", async ({ p, id }, req) => { const { do: what, text } = await json(req); if (what === "fixed") throw new Refused("Look at it, then close the note"); answerNote(must(p), id, { do: what, text }); if (what === "still") picture(p, id); return { ok: true }; }],
@@ -261,7 +265,7 @@ const server = http.createServer(async (req, res) => {
     if (name.startsWith("/assets/")) return sendFile(req, res, dist, name.slice(1), "public, max-age=31536000, immutable");
     return sendFile(req, res, dist, name === "/player.html" ? "player.html" : "index.html");
   } catch (e) {
-    if (e instanceof Refused || e instanceof EditError || e instanceof IdeaError || e instanceof NoteError || e instanceof EditorError || e?.name === "NotApproved") return say(e.status ?? 400, { error: e.message });
+    if (e instanceof Refused || e instanceof EditError || e instanceof IdeaError || e instanceof NoteError || e instanceof EditorError || e instanceof EvalError || e?.name === "NotApproved") return say(e.status ?? 400, { error: e.message });
     console.error(e); say(500, { error: e.message ?? "Something went wrong" });
   }
 });

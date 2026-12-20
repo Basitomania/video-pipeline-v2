@@ -7,6 +7,7 @@ import { spawn, execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { StringDecoder } from "node:string_decoder";
 import { ACTIONS, ROOT, films, projectDir } from "./actions.mjs";
+import { EVALS } from "../tools/lib/evals.mjs";
 import { IDEAS } from "../tools/lib/ideas.mjs";
 
 export const bus = new EventEmitter();
@@ -81,7 +82,7 @@ export function stop(id) {
 
 // What was going on when the Studio was last closed.
 export function restore() {
-  for (const slug of [...films(), IDEAS]) {
+  for (const slug of [...films(), IDEAS, EVALS]) {
     const d = path.join(projectDir(slug), "runs", "jobs"); if (!fs.existsSync(d)) continue;
     const files = fs.readdirSync(d).filter((f) => f.endsWith(".json")).sort();
     for (const f of files.slice(0, -60)) for (const x of [f, f.replace(".json", ".log")]) fs.rmSync(path.join(d, x), { force: true }); // the last 60 are kept

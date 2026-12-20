@@ -18,7 +18,7 @@ const home = (project) => path.join(project, "runs", "requests");
 
 // Which step of the script agent (tools/lib/agent.mjs), or which other tool, a stage belongs to.
 const STEP = [[/^research/, "research"], [/^facts/, "facts"], [/^outline/, "outline"], [/^gaps/, "gaps"], [/^write/, "draft"], [/^(check|recheck|revise)/, "check"], [/^polish/, "polish"], [/^story/, "story"], [/^film/, "film"], [/^scenes/, "scenes"],
-  [/^continuity/, "continuity"], [/^board/, "board"], [/^target/, "target"], [/^onscreen/, "onscreen"], [/^package/, "package"], [/^editor/, "editor"], [/^news/, "news"], [/^shorts/, "shorts"], [/^ideas/, "ideas"]];
+  [/^continuity/, "continuity"], [/^board/, "board"], [/^target/, "target"], [/^onscreen/, "onscreen"], [/^package/, "package"], [/^editor/, "editor"], [/^news/, "news"], [/^shorts/, "shorts"], [/^ideas/, "ideas"], [/^eval/, "eval"]];
 export const stepOf = (stage) => STEP.find(([re]) => re.test(stage))?.[1] ?? "other";
 
 // The line that wrote the request, so that you know where to change it.
@@ -41,7 +41,7 @@ export function keepRequest({ stage, from, model, effort, system, messages, tool
   safe(() => {
     const blocks = messages.flatMap((m, i) => [...(i ? [{ text: m.role === "assistant" ? "[its first answer]" : "[asked again]" }] : []), ...(typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.role === "assistant" ? m.content.filter((b) => b.type === "text") : m.content)]);
     fs.mkdirSync(dir, { recursive: true }); if (!SHOW && blocks.some((b) => b.type === "image")) tidy(path.dirname(dir), path.basename(dir));
-    body = { system, question: blocks.map((b) => (b.type ? part(b) : b)), tools: (tools ?? []).map((t) => `${t.name}${t.max_uses ? `, up to ${t.max_uses} times` : ""}`), form: form ?? null };
+    body = { system, question: blocks.map((b) => (b.type ? part(b) : b)), tools: (tools ?? []).map((t) => `${t.name}${t.max_uses ? `, up to ${t.max_uses} times` : ""}${t.max_content_tokens ? `, the first ${t.max_content_tokens.toLocaleString("en-US")} tokens of a page` : ""}`), form: form ?? null };
     if (SHOW) write({ head: {}, body: {} });
   });
   return { done: ({ answer, searches, usd, ms }) => body && safe(() => write({ head: { ms, usd }, body: { answer, searches } })), failed: (e, usd) => body && safe(() => write({ head: { ms: Date.now() - t0, usd, error: String(e?.message ?? e).slice(0, 600) }, body: {} })) };
