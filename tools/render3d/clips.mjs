@@ -17,7 +17,7 @@ export const TAIL = 0.3; // seconds rendered past the shot's end, for the dissol
 // The sets there are, for everything that has to know them: the script agent (what it may stage, and when), the
 // visual mix and the checks. `years` is when a set looks right; `views` are its cameras (the VIEWS of its script);
 // `options` are the other spec fields it understands, with the allowed values (the first is the default); `varies` means
-// "variant" gives another place of the same kind; `needs` says when a view makes sense. A new set is a script here, an
+// "variant" gives another place of the same kind; `states` that the same view in another "state" is another picture; `needs` says when a view makes sense. A new set is a script here, an
 // entry in this list, and nothing else.
 const CROWD = ["few", "none", "crowd", "troops"], TIME = ["day", "night"];
 // A view that would hide the people a scene is about, or stand inside them, is not offered to it.
@@ -40,9 +40,13 @@ export const SETS = {
     views: { wide: "along the quay to the ship", high: "from a warehouse roof", water: "from the water, the bow above us", cargo: "low between the crates and barrels", across: "the whole ship from across the basin", gangway: "at the foot of the gangway" },
     needs: { water: fewPeople, across: fewPeople, gangway: (x) => x.crowd !== "troops" },
     options: { ship: ["steam", "sail"], crowd: CROWD, time: TIME } },
+  dig: { what: "a great canal or railway cutting through the hills: terraces, a bucket excavator, small steam engines with dump cars, gangs of labourers. state \"working\" is the work going on, \"abandoned\" the same cutting years later (nobody there, the machines rusted and overgrown). The cameras are the same for both, so a scene of each with the same view and place shows what became of it. land \"jungle\" is red earth and rain forest (Panama), \"dry\" sand and scrub (Suez)",
+    years: [1860, 1914], varies: true, states: true,
+    views: { wide: "down the length of the cutting", high: "from the hill above, all the terraces", floor: "on the floor beside the track, the engine coming at us", machine: "at the feet of the excavator", bench: "along a terrace, the track running away", rim: "from the edge of the trees, across to the other side" },
+    options: { state: ["working", "abandoned"], land: ["jungle", "dry"] } },
 };
 export const pageShot = (x) => x.set === "study" && x.shot === "page" && !!x.paper;
-export const yearsFor = (set, spec = {}) => (set === "harbour" ? (spec.ship === "sail" ? [1600, 1875] : [1870, 1935]) : SETS[set]?.years ?? null);
+export const yearsFor = (set, spec = {}) => (set === "harbour" ? (spec.ship === "sail" ? [1600, 1875] : [1870, 1935]) : set === "dig" && spec.state === "abandoned" ? [1865, 1935] : SETS[set]?.years ?? null);
 
 export const scriptFor = (set) => path.join(here, `${set}.py`);
 export function specFor(project, scene3d, assets) {

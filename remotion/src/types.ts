@@ -20,7 +20,7 @@ export type CitySpec = {
 };
 // An illustrative 3D reconstruction (remotion/src/shots/Scene3D.tsx). Text on it comes from the narration.
 export type Scene3DSpec = {
-  set: "study" | "warship" | "chamber" | "street" | "harbour";
+  set: "study" | "warship" | "chamber" | "street" | "harbour" | "dig";
   look?: "cinematic" | "clean";           // cinematic (default): haze, bloom, film grade, letterbox bars
   date?: string; place?: string;          // top-left stamp
   figure?: string; lines?: string[];      // a large figure lower left, with short lines under it
@@ -31,6 +31,7 @@ export type Scene3DSpec = {
   style?: "european" | "colonial";        // street
   crowd?: "none" | "few" | "crowd" | "troops"; time?: "day" | "night"; // street, harbour
   ship?: "steam" | "sail";                // harbour
+  state?: "working" | "abandoned"; land?: "jungle" | "dry"; // dig
   view?: string; variant?: number;        // the camera (clips.mjs lists each set's), and another place of the same kind
   clip?: string;                          // a Blender render of the scene (plan.mjs fills it), played instead of the live set
 };

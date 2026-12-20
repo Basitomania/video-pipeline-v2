@@ -201,9 +201,26 @@ node tools/script-agent/run.mjs --topic "..." --mix "corvid, quotes=5"    # or s
 ```
 
 Kinds: `3d` (Blender sets and city aerials), `photos`, `maps`, `documents`, `board`, `data`, `footage`, `quotes`.
-It is an aim, not a quota: the planner is told never to choose a picture that does not show what is being said, and
-3D only grows where a set fits the moment. Setting a mix on an existing video changes nothing until its pictures are
-planned again (`--from scenes`, or `--from board` for only 3D, board and film; paid). Your own changes go back on top, and
+It is an aim, not a quota: the planner is told never to choose a picture that does not show what is being said.
+
+**The plan is held to it.** After the board, 3D and film are planned, the `target` stage measures the plan and looks at
+every shot once more for what is missing: a page, map or card can become a 3D scene, a card or page a photo, a photo film
+(one request, about $0.35, estimated). The rules are in `tools/lib/target.mjs`: pictures go only from a kind there is too
+much of to one there is too little of, a shot you changed by hand stays, a page stays while it is being read out, and no 3D view is shown twice. What still
+misses by 5 percent or more is listed with the reason. A film planned before this stage existed is left alone unless you
+ask for it (`--from target`).
+
+**3D the story asks for.** The same request names the moments that would be strongest in 3D if anything could be built,
+whether or not there is a set: what is in the picture, what the facts settle, what would be guessed, and which other films
+could use it. It changes nothing by itself. Choose in the Studio (Script agent, Screen time and 3D); your choices are kept in
+`projects/<slug>/ideas3d.json`, and this lists them over every film, for building the next set:
+
+```bash
+node tools/render3d/wanted.mjs
+```
+
+Setting a mix on an existing video changes nothing until its pictures are
+planned again (`--from scenes`, or `--from board` for only 3D, board and film, or `--from target`; paid). Your own changes go back on top, and
 the old `scenes.json` is kept as `scenes.before-<time>.json`. With no mix set, pictures follow the narration alone.
 
 ## 2. Archive material (free, needs approval)
@@ -465,29 +482,32 @@ the mix and the checks read that list.
 | `chamber` | a legislature | |
 | `street` | a town street, 1840-1930 | `style` european/colonial, `crowd`, `time` |
 | `harbour` | a quay with a ship alongside, 1600-1935 | `ship` steam/sail, `ships` 1-3, `crowd`, `time` |
+| `dig` | a canal or railway cutting, 1860-1914 | `state` working/abandoned, `land` jungle/dry |
 
 `crowd` is `none`, `few`, `crowd` (a gathering) or `troops`; `time` is `day` or `night`. For example
 `{ "set": "street", "style": "colonial", "crowd": "troops", "date": "3 November 1903", "place": "Colón" }`.
 
 **Views.** Every set has five or six cameras, chosen with `view`: study `wide lamp over desk high far`, warship `wide bow
 broadside high horizon`, chamber `wide rostrum speaker members high`, street `wide high low side back tower`, harbour
-`wide high water cargo across gangway`. Street and harbour also take `variant` (1, 2, 3...): another town or port of the
+`wide high water cargo across gangway`, dig `wide high floor machine bench rim`. The dig has the same cameras in both states,
+so one shot can follow the other: the same cutting, years later. Its machines follow photographs of the French works in
+Panama (named in `dig.py`). Street, harbour and dig also take `variant` (1, 2, 3...): another town or port of the
 same kind, with other houses, colours, ships, cargo, light and people. The script agent sets both: no view of a set twice
 (except, after three minutes, by the other light or with other people), at most two scenes of one set in a row, and the
 same place always looks the same.
 
 **3D by length.** A longer video needs more different pictures, so the 3D share follows what the sets can show
-(`tools/lib/coverage.mjs`; 41 looks from five sets). At 25% a film of up to about 20 minutes is covered; past that the
+(`tools/lib/coverage.mjs`; 53 looks from six sets). At 25% a film of up to about 25 minutes is covered; past that the
 share is lowered and the rest of the mix takes the time, rather than repeating. `--estimate`, the script agent and
 `tools/mix.mjs` all say so before anything is spent. New sets raise it.
 
-A stamp whose year does not suit the set is refused (no gas lamps in 1964, no steamer in 1698). Street and harbour
-exist only in Blender (built with `kit.py`): until their clip is rendered, the shot shows its stamp on a plain ground.
+A stamp whose year does not suit the set is refused (no gas lamps in 1964, no steamer in 1698). Street, harbour
+and dig exist only in Blender (built with `kit.py`): until their clip is rendered, the shot shows its stamp on a plain ground.
 To add a set: a script in `tools/render3d/`, an entry in that list, and its name in `remotion/src/types.ts`.
 
 **Draft and finished 3D.** A preview or film first renders the Blender clips it is missing: with `--draft`, half-size
 ones (about a minute a shot), kept apart in `assets/render3d/draft/`; otherwise the finished ones (2 to 8 minutes a
-shot). `--no-3d` skips that. A clip is redone only when what Blender draws changes (`tools/render3d/clips.mjs`): not for
+shot, about 9 for the dig). `--no-3d` skips that. A clip is redone only when what Blender draws changes (`tools/render3d/clips.mjs`): not for
 a reworded stamp or a slightly shorter shot. A film never passes off a draft as finished: the checks name it.
 
 **Cinematic look (default for 3D).** Blender renders get depth haze, bloom, a slight lens fringe and a film grade

@@ -99,7 +99,7 @@ export function checkPlan(project) {
     if (PICTURE.includes(c.visual) && !c.images.length) out.push(warn("Shot has its picture", "placeholder: no photo", c.id));
     if (c.visual === "title_card" && want && want !== "title_card") out.push(warn("Shot kept its planned type", `planned ${want}, fell back to a title card`, c.id));
     const b = c.visual === "scene3d" ? tl.blender?.[c.id] ?? (c.scene3d?.clip ? "final" : "live") : "final";
-    if (b !== "final") out.push(warn("3D shot rendered in Blender", `${{ live: "no Blender clip: drawn live, or a plain ground for the street and harbour", draft: "a half-size draft", old: "the clip is older than the scene" }[b]} (run tools/render3d/render.mjs)`, c.id));
+    if (b !== "final") out.push(warn("3D shot rendered in Blender", `${{ live: "no Blender clip: drawn live, or a plain ground for a set that exists only in Blender", draft: "a half-size draft", old: "the clip is older than the scene" }[b]} (run tools/render3d/render.mjs)`, c.id));
     if (c.visual === "document" && c.highlights?.length && c.highlights[0].length < 5) out.push(warn("What is marked on a page is being said", "the marked words are not spoken while this page is shown", c.id));
     if (c.frames / tl.fps > 25) out.push(warn("No very long shots", `${(c.frames / tl.fps).toFixed(1)} s on one picture`, c.id));
   }

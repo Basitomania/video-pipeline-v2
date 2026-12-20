@@ -7,7 +7,8 @@
 //   -> polish for the ear + re-check
 //   then over the whole script: a first-time viewer says what is missing, and it is put in (story.mjs)
 //   then for every chapter: sentence-level scene plan
-//   then over the whole script: continuity check -> evidence board plan -> check of everything written on screen
+//   then over the whole script: continuity check -> evidence board plan -> the plan held to the target mix, and 3D ideas
+//   (target.mjs) -> check of everything written on screen
 //   -> titles, thumbnails and description
 //   -> report: script.md, narration.txt, lines.json, scenes.json, chapters.json
 //
@@ -17,7 +18,7 @@
 //
 // usage:
 //   node tools/script-agent/run.mjs --topic "..." [--angle "..."] [--minutes 35] [--out projects/<slug>]
-//   [--from research|facts|outline|gaps|write|check|revise|polish|story|scenes|continuity|board|onscreen|package|report]   redo from a stage
+//   [--from research|facts|outline|gaps|write|check|revise|polish|story|scenes|continuity|board|target|onscreen|package|report]   redo from a stage
 //                    (what it replaces is kept in <out>/stages.before-<time>/; your own changes to pictures and lines are put
 //                    back on top, see tools/lib/overrides.mjs)
 //   [--no-gaps]      skip the top-up research
@@ -39,6 +40,8 @@ import { applyEdits, assemble, capture, describe, editedLine, ensurePlan, savePl
 import { followPictures, followShorts } from "../lib/pictures.mjs";
 import { applyFixes } from "../lib/onscreen.mjs";
 import { checkOnScreen } from "./onscreen.mjs";
+import { askTarget } from "./target.mjs";
+import { counted, misses, mixOf, settle, withTarget } from "../lib/target.mjs";
 import { checkOutline, checkStory, tell } from "./story.mjs";
 import { mended, roomFor, saySo } from "../lib/story.mjs";
 import { checkScript } from "../lib/checks.mjs";
@@ -52,7 +55,7 @@ import { FactSheet, Outline, ChapterScript, FactCheck, ChapterScenes, Continuity
 const here = path.dirname(fileURLToPath(import.meta.url));
 // "report" re-runs no model stage: it rebuilds the outputs from saved results,
 // e.g. after a line is corrected by hand in chapters/<id>/polished.json.
-const STAGES = ["research", "facts", "outline", "gaps", "write", "check", "revise", "polish", "story", "scenes", "continuity", "board", "onscreen", "package", "report"];
+const STAGES = ["research", "facts", "outline", "gaps", "write", "check", "revise", "polish", "story", "scenes", "continuity", "board", "target", "onscreen", "package", "report"];
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) => {
   if (a.startsWith("--")) acc.push([a.slice(2), all[i + 1] && !all[i + 1].startsWith("--") ? all[i + 1] : true]);
@@ -98,7 +101,7 @@ function estimate() {
   const research = 0.6 + 0.06 * budget.searches + 0.06 * budget.fetches;
   const perChapter = 2.6 * (budget.words / budget.chapters / 500);
   const story = args["no-story"] ? 0 : 1.2 + 0.35 * Math.min(4, budget.chapters); // outline check, two readings, research, the chapters it changes (estimated)
-  const mid = story + research + 0.6 /* facts */ + 0.5 /* outline */ + 0.3 /* board */ + budget.chapters * (perChapter + (args["no-gaps"] ? 0 : 0.3));
+  const mid = story + research + 0.6 /* facts */ + 0.5 /* outline */ + 0.65 /* board, target */ + budget.chapters * (perChapter + (args["no-gaps"] ? 0 : 0.3));
   return [Math.max(1, Math.round(mid * 0.75)), Math.ceil(mid * 1.35)];
 }
 if (args.estimate) {
@@ -164,7 +167,7 @@ let edits = capture(out);
 // without --from, and no stage reads a chapter from the version before.
 if (args.from && asks) {
   const made = { research: ["research.md", "citations.json"], facts: ["facts.base.json", "posts.json"], outline: ["outline.draft.json", "outline.base.json", "outline.json"], gaps: ["gaps.done", "*/gaps.json"], write: ["*/draft.json"],
-    check: ["*/check.json", "*/check-report.md"], revise: ["*/revised.json", "*/recheck.json"], polish: ["*/polished.json", "*/polish-check.json"], story: ["story.json", "story/view.json", "story/first.json", "story/research.json", "story/view-again.json", "*/story.json", "*/story-check.json"], scenes: ["*/scenes.json"], continuity: ["continuity.json"], board: ["board.json"],
+    check: ["*/check.json", "*/check-report.md"], revise: ["*/revised.json", "*/recheck.json"], polish: ["*/polished.json", "*/polish-check.json"], story: ["story.json", "story/view.json", "story/first.json", "story/research.json", "story/view-again.json", "*/story.json", "*/story-check.json"], scenes: ["*/scenes.json"], continuity: ["continuity.json"], board: ["board.json"], target: ["target.json"],
     onscreen: args.from === "onscreen" ? ["onscreen.json"] : [], package: ["upload.json"] };
   const ids = has("chapters") ? fs.readdirSync(file("chapters")).filter((d) => fs.statSync(file(`chapters/${d}`)).isDirectory()) : [];
   const aside = `stages.before-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}`;
@@ -730,7 +733,7 @@ The channel's target mix of screen time, across the whole video: ${Object.entrie
 Plan this chapter so the whole can reach it:
 - map scenes for about ${pc(s.maps)} of the chapter's screen time, and document scenes for about ${pc(s.documents)}.
 - archive_photo and card scenes for the rest. A later pass turns some of them into staged 3D scenes (${pc(s["3d"])}), evidence board shots (${pc(s.board)}) and archive film (${pc(s.footage)}); what stays should be about ${pc(s.photos)} photos, ${pc(s.data)} data cards, timelines and org charts, and ${pc(s.quotes)} quote and title cards.${s["3d"] >= 15 ? `
-- 3D needs moments of action, so give a signing, a negotiation, a vote, ships sent, a crowd or a protest, troops marching in, or a departure by sea an archive_photo scene of its own instead of folding it into a map or a card. City aerials count as 3D.` : ""}
+- 3D needs moments of action, so give every one an archive_photo scene of its own: a signing, a vote, ships sent, a crowd, troops marching in, a departure, or anything else the story turns on (a dig, a train, a fire, a machine at work), even when no photo of it is likely. Do this instead of folding it into a map or a card. City aerials count as 3D.` : ""}
 The mix is an aim, not a quota. What the narrator is saying comes first: never choose a picture that does not show it, invent a document, or cut a scene short to hit a number.
 `;
 }
@@ -837,7 +840,7 @@ if (asks && runStage("board", "board.json")) {
   const room = mix && fitMix(targetMix, planned.seconds, { sceneLen, cities }).cover;
   if (room) console.log(`  ${coverLine(room, planned.seconds / 60)}`);
   const reconCap = mix ? room.staged : Math.max(1, Math.min(chapters.length * 2, Math.round(minutes / 2)));
-  if (!cards.length && !photos.length) save("board.json", { shots: [], backdrops: [], footage: [], reconstructions: [] });
+  if (!cards.length && !photos.length) save("board.json", { shots: [], backdrops: [], footage: [], reconstructions: [], due: true });
   else {
     console.log("Board");
     const most = mix ? fill("board") : chapters.length + 1;
@@ -893,11 +896,51 @@ ${chapters.map((c) => `## ${c.id} ${c.title}\n${all.filter((l) => l.chapter === 
     const staged3d = validateReconstructions(r.parsed.reconstructions ?? [], chapterScenes, shots, footage, reconCap).map((x) => ({ ...x, at: startAt[x.scene_id] }));
     const reconstructions = assignViews(staged3d, (id, why, kept) => (kept ? console.log : console.warn)(`  3D: ${id} ${kept ? "" : "dropped: "}${why}`)).map(({ at, ...x }) => x);
     const staged = new Set(reconstructions.map((x) => x.scene_id));
-    save("board.json", { shots, footage, reconstructions,
+    // "due": the plan still has to be held to the target. A film planned before that step existed never has it, and is left alone.
+    save("board.json", { due: true, shots, footage, reconstructions,
       backdrops: validateBackdrops(r.parsed.backdrops ?? [], chapterScenes, shots).filter((b) => !staged.has(b.scene_id)) });
   }
 }
 const boardPlan = has("board.json") ? load("board.json") : { shots: [], backdrops: [] };
+
+// ---------------------------------------------------------------- the target mix, and 3D ideas
+// The plan is measured, and what the target lacks is looked for once more, over every shot. A film whose pictures were
+// planned before this step existed is left as it is, unless it is asked for (--from target).
+if (asks && chapterScenes.length && (from <= STAGES.indexOf("target") || boardPlan.due) && !has("target.json")) {
+  console.log("Target");
+  // As the film stands with your own changes on it. A shot you changed is yours: it is counted, and left alone.
+  const withYours = (plan) => applyEdits(plan, all, structuredClone(edits)).scenes, plain0 = assemble(chapterScenes, boardPlan), now = withYours(plain0), before = mixOf(now, all), target = mix?.shares ?? null;
+  const asPlanned = Object.fromEntries(plain0.map((s) => [s.id, JSON.stringify(s)])), yours = new Set(now.filter((s) => asPlanned[s.id] !== JSON.stringify(s)).map((s) => s.id));
+  const r = await askTarget({ scenes: now, lines: all, facts: writerFacts.facts, outline, target, yours });
+  const secs = sceneSeconds(now, all), startAt = {}; let clock = 0; now.forEach((s, i) => { startAt[s.id] = clock; clock += secs[i]; });
+  const facts_ = (ids) => (ids ?? []).filter((id) => factById[id]), why = Object.fromEntries(r.staged.map((x) => [x.scene_id, x.why]));
+  let sets = now.filter((s) => s.visual === "scene3d" && s.scene3d).map((s) => ({ scene_id: s.id, scene3d: s.scene3d, at: startAt[s.id] })); const added = [];
+  const staged = validateReconstructions(r.staged, now.filter((s) => s.visual !== "scene3d"), boardPlan.shots ?? [], boardPlan.footage ?? [], Infinity, true).map((x) => ({ ...x, to: "3d", why: why[x.scene_id] || "3D shows it better." }));
+  const film = validateFootage(r.film, now, Infinity).map((x) => ({ ...x, to: "footage", why: r.film.find((f) => f.scene_id === x.scene_id).why }));
+  const photos = r.photos.filter((x) => x.asset_needed.trim() && x.asset_query.trim()).map((x) => ({ ...x, fact_ids: facts_(x.fact_ids), to: "photos" }));
+  const { kept, dropped } = target ? settle([...staged, ...film, ...photos], { scenes: now, lines: all, target, yours, fits: (c) => {
+    if (c.to !== "3d") return "";
+    // Every scene that was there keeps its place; the new one needs a view of its own.
+    const at = startAt[c.scene_id], views = Object.keys(SETS[c.scene3d.set].views), others = (list) => JSON.stringify(list.filter((x) => x.scene_id !== c.scene_id)), was = others(assignViews(sets)); let said = "";
+    for (const view of [c.scene3d.view, ...views.filter((v) => v !== c.scene3d.view)]) {
+      const next = assignViews([...sets, { scene_id: c.scene_id, scene3d: { ...c.scene3d, view }, at }], (id, w, kept) => { if (!kept && id === c.scene_id) said = w; }), mine = next.find((x) => x.scene_id === c.scene_id);
+      if (!mine || others(next) !== was) continue;
+      sets = [...sets, mine]; added.push({ scene_id: c.scene_id, scene3d: mine.scene3d, fact_ids: c.fact_ids, why: c.why }); return "";
+    }
+    return said || "no view of that set is left";
+  } }) : { kept: [], dropped: [] };
+  const plain = ({ to, from: _, ...x }) => x, of = (k) => kept.filter((c) => c.to === k).map(plain);
+  const board = { reconstructions: [...(boardPlan.reconstructions ?? []), ...added], footage: [...(boardPlan.footage ?? []), ...of("footage")], photos: of("photos") }, staged3d = new Set(kept.filter((c) => c.to !== "footage").map((c) => c.scene_id));
+  board.backdrops = (boardPlan.backdrops ?? []).filter((b) => !staged3d.has(b.scene_id));
+  const planned = withYours(assemble(chapterScenes, withTarget(boardPlan, { board }))), after = mixOf(planned, all), byId = Object.fromEntries(planned.map((s) => [s.id, s]));
+  const ideas = r.ideas.filter((x) => byId[x.scene_id] && x.title.trim() && x.shows.trim()).map(({ scene_id, fact_ids, ...x }) => ({ scene_id, line_id: byId[scene_id].line_id, starts_at: byId[scene_id].starts_at, ...x, fact_ids: facts_(fact_ids) }));
+  const left = target ? misses(target, after, r.reasons) : [];
+  for (const c of kept) console.log(`  ${c.scene_id}: ${KINDS[c.from].name.toLowerCase()} to ${KINDS[c.to].name.toLowerCase()} (${c.why})`);
+  for (const d of dropped) console.log(`  ${d.scene_id} stays as it is: ${d.why}`);
+  for (const l of left) console.log(`  still off: ${KINDS[l.kind].name} ${l.now}%, target ${l.target}%. ${l.why || "No reason was given."}`);
+  if (ideas.length) console.log(`  3D the story asks for: ${ideas.map((i) => i.title).join("; ")}`);
+  save("target.json", { target, before, after, changes: kept.map(({ scene_id, to, from: was, why: w }) => ({ scene_id, line_id: byId[scene_id].line_id, starts_at: byId[scene_id].starts_at, from: was, to, why: w })), dropped, left, ideas, board });
+}
 
 // A set staged decades from the year in its own stamp would be an anachronism: gas lamps in 1980, a steamer in 1700.
 function wrongTime(x) {
@@ -907,12 +950,12 @@ function wrongTime(x) {
 
 // A reconstruction only on a photo or card scene that is not a board shot or a footage pick, with the set's own
 // options only, a real document scene as its page, and short text; over the cap it is dropped.
-function validateReconstructions(list, scenes, shots, footage, cap) {
+function validateReconstructions(list, scenes, shots, footage, cap, any = false) {
   const byId = Object.fromEntries(scenes.map((s) => [s.id, s]));
   const taken = new Set([...shots.map((b) => b.scene_id), ...footage.map((f) => f.scene_id)]), out = [];
   for (const x of list) {
     const sc = byId[x.scene_id];
-    const why = !sc || !(sc.visual === "archive_photo" || CARDS.has(sc.visual)) ? "not a photo or card scene"
+    const why = !sc || !(any || sc.visual === "archive_photo" || CARDS.has(sc.visual)) ? "not a photo or card scene"
       : taken.has(x.scene_id) ? "already a board shot or footage pick" : out.some((o) => o.scene_id === x.scene_id) ? "repeated"
       : !SETS[x.set] ? "unknown set" : wrongTime(x) ? wrongTime(x) : out.length >= cap ? `over the cap of ${cap}` : "";
     if (why) { console.warn(`  3D: ${x.scene_id} dropped (${why})`); continue; }
@@ -929,7 +972,9 @@ function validateReconstructions(list, scenes, shots, footage, cap) {
     for (const [k, allowed] of Object.entries(SETS[x.set].options ?? {})) spec[k] = allowed.includes(x[k]) ? x[k] : allowed[0];
     if (x.set === "harbour") spec.ships = Math.min(3, Math.max(1, Math.round(x.ships || 1)));
     if (x.set === "warship") spec.ships = Math.min(3, Math.max(1, Math.round(x.ships || 2)));
-    if (short(x.figure, 24)) { spec.figure = short(x.figure, 24); spec.lines = (x.lines ?? []).map((l) => short(l, 40)).filter(Boolean).slice(0, 3); }
+    const said = (x.lines ?? []).map((l) => short(l, 40)).filter(Boolean).slice(0, 3);
+    if (short(x.figure, 24)) spec.figure = short(x.figure, 24);
+    if (spec.figure || said.length) spec.lines = said;
     out.push({ scene_id: x.scene_id, scene3d: spec, fact_ids: (x.fact_ids ?? []).filter((id) => factById[id]) });
   }
   return out;
@@ -998,7 +1043,7 @@ function validateBoard(shots, scenes, most) {
 // The plan, with the checker's corrections to what is on screen, and your own changes on top (tools/lib/overrides.mjs).
 edits = capture(out); // again: you may have changed something while this ran
 const screen = () => (has("onscreen.json") ? load("onscreen.json") : { checked: {}, fixes: [] });
-const assembled = assemble(chapterScenes, boardPlan);
+const assembled = assemble(chapterScenes, withTarget(boardPlan, has("target.json") ? load("target.json") : null));
 let plan = applyFixes(assembled, screen().fixes), result = applyEdits(plan, all, edits);
 // "report" promises to call no model; any other run checks whatever on screen has not been checked as it now stands.
 if (asks) {
@@ -1126,7 +1171,7 @@ Scenes: ${scenes.length} (${Object.entries(Object.groupBy(scenes, (s) => s.visua
 This run: ${fmt(ledger)}
 Read: ${file("script.md")}`);
 // The mix as planned (film counts once it is found and approved), next to the target.
-const plannedMix = fromScenes(scenes.map((s) => (s.footage_query ? { ...s, visual: "footage" } : s)), all);
+const plannedMix = fromScenes(counted(scenes), all);
 console.log(`\nVisual mix, estimated from the script${mix ? "" : " (no target set: node tools/mix.mjs)"}\n  ${"".padEnd(29)}${"target".padStart(7)}${"plan".padStart(7)}\n${mixTable(mix, plannedMix)}`);
 log.step("visual-mix", { data: { target: mix?.shares ?? null, planned: plannedMix.shares } });
 

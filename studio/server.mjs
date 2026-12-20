@@ -22,6 +22,7 @@ import { filmOf, loadStory, markOf as storyMark, storyPrice } from "../tools/lib
 import { loadRight, loadScreen } from "../tools/lib/onscreen.mjs";
 import { unread } from "../tools/script-agent/onscreen.mjs";
 import { SETS } from "../tools/render3d/clips.mjs";
+import { answerIdea } from "../tools/lib/target.mjs";
 import { agentOf } from "../tools/lib/agent.mjs";
 import { lineKey, takesDir, takesOf } from "../tools/lib/takes.mjs";
 
@@ -195,6 +196,7 @@ const routes = [
   ["GET", "/api/projects/:p/checks", ({ p }) => checks(p)],
   ["GET", "/api/projects/:p/script", ({ p }) => script(p)],
   ["GET", "/api/projects/:p/agent", ({ p }) => { const done = new Set(loadNotes(must(p)).done.map((x) => x.key)); return agentOf(must(p), { dealt: (text) => done.has(keyOf(text)) }); }],
+  ["POST", "/api/projects/:p/ideas3d/:key", async ({ p, key }, req) => { const { state: to } = await json(req); must(p); try { return { state: answerIdea(must(p), key, to) }; } catch (e) { throw new Refused(e.message); } }],
   ["PUT", "/api/projects/:p/lines/:id", async ({ p, id }, req) => { editable(p); return { changed: editLine(must(p), id, await json(req)) }; }],
   ["POST", "/api/projects/:p/lines/:id/right", async ({ p, id }, req) => { editable(p); const { path: at, why, back } = await json(req); if (back) takeBackLineRight(must(p), id, at); else sayLineRight(must(p), id, { path: at, why }); return { ok: true }; }],
   ["GET", "/api/projects/:p/board", ({ p }) => board(p)],

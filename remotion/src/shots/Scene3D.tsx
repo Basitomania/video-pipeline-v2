@@ -213,7 +213,7 @@ function chamber(spec: Scene3DSpec): Rig {
 
 // ---------------------------------------------------------------- the shot
 type Gl = { renderer: THREE.WebGLRenderer; rig: Rig; camera: THREE.PerspectiveCamera };
-// Sets that can also be drawn here, live. The others (street, harbour) exist only in Blender: until their clip is
+// Sets that can also be drawn here, live. The others (street, harbour, dig) exist only in Blender: until their clip is
 // rendered the shot shows its stamp on a plain dark ground, never another set's picture.
 const SETS: Partial<Record<Scene3DSpec["set"], (spec: Scene3DSpec, paper?: THREE.Texture | null) => Rig>> = { study, warship, chamber };
 
@@ -276,11 +276,11 @@ export const Scene3DShot: React.FC<{ spec: Scene3DSpec; t: number; D: number; sr
         {spec.place && <div style={{ ...small, marginTop: 6 }}>{spec.place}</div>}
         <div style={{ ...small, fontSize: TALL ? 22 : 11, color: "#f3eada99", marginTop: 14 }}>Illustrative reconstruction</div>
       </div>
-      {spec.figure && (
+      {(spec.figure || !!spec.lines?.length) && (
         <div style={{ position: "absolute", left: TALL ? 60 : 64, bottom: TALL ? H - 1270 : cine ? BAR + 34 : 170, opacity: ease(0.8, 1.5, t), transform: `translateY(${16 * (1 - ease(0.8, 1.5, t))}px)` }}>
-          <div style={{ fontFamily: SANS, fontWeight: 800, fontSize: TALL ? 118 : 66, ...(TALL ? { lineHeight: 1 } : {}), color: "#fff7ee", letterSpacing: 1, textShadow: "0 4px 24px #000c" }}>{spec.figure}</div>
+          {spec.figure && <div style={{ fontFamily: SANS, fontWeight: 800, fontSize: TALL ? 118 : 66, ...(TALL ? { lineHeight: 1 } : {}), color: "#fff7ee", letterSpacing: 1, textShadow: "0 4px 24px #000c" }}>{spec.figure}</div>}
           {(spec.lines ?? []).map((l, i) => (
-            <div key={i} style={{ fontFamily: MONO, fontSize: fs(17), letterSpacing: TALL ? 1 : 2.5, color: "#efe6d6", textTransform: "uppercase", marginTop: i ? 6 : 12, textShadow: "0 1px 8px #000",
+            <div key={i} style={{ ...(spec.figure ? { fontFamily: MONO, fontSize: fs(17), letterSpacing: TALL ? 1 : 2.5, textTransform: "uppercase" as const } : { fontFamily: SANS, fontWeight: 600, fontSize: fs(30) }), color: "#efe6d6", marginTop: i ? 6 : 12, textShadow: spec.figure ? "0 1px 8px #000" : "0 1px 3px #000, 0 0 12px #000, 0 0 28px #000",
               opacity: ease(1.4 + i * 0.4, 2 + i * 0.4, t) }}>{l}</div>
           ))}
         </div>

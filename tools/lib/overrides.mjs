@@ -22,13 +22,16 @@ const NONE = () => ({ scenes: [], lines: [], unplaced: [] });
 // The chapters' scenes with the evidence board, 3D sets, film and backdrops the board stage put on them.
 export function assemble(chapterScenes, board) {
   const by = (list) => Object.fromEntries((list ?? []).map((x) => [x.scene_id, x]));
-  const shots = by(board.shots), backdrops = by(board.backdrops), film = by(board.footage), sets = by(board.reconstructions);
+  const shots = by(board.shots), backdrops = by(board.backdrops), film = by(board.footage), sets = by(board.reconstructions), photos = by(board.photos);
+  // A page, map or chart that becomes something else leaves nothing of itself behind.
+  const clean = (s) => ({ ...s, ...(s.map ? { map: null } : {}), ...(s.org ? { org: null } : {}), ...(s.quote ? { quote: "" } : {}) });
   const refs = (s, x) => ([...new Set([...(s.fact_ids ?? []), ...(x.fact_ids ?? [])])]);
   const withRefs = (s, x) => (refs(s, x).length ? { fact_ids: refs(s, x) } : {});
   return chapterScenes.map((s) => {
     const b = shots[s.id], rc = sets[s.id], f = film[s.id];
     if (b) return { ...s, ...withRefs(s, b), visual: "board", board: { add: b.add, links: b.links, view: b.view }, description: `${s.description} On the evidence board: ${b.why}` };
-    if (rc) return { ...s, ...withRefs(s, rc), visual: "scene3d", scene3d: rc.scene3d, description: `${s.description} Staged as an illustrative 3D reconstruction (${rc.scene3d.set}).` };
+    if (rc) return { ...(rc.why ? clean(s) : s), ...withRefs(s, rc), visual: "scene3d", scene3d: rc.scene3d, description: `${s.description} Staged as an illustrative 3D reconstruction (${rc.scene3d.set}).` };
+    const ph = photos[s.id]; if (ph) return { ...clean(s), ...withRefs(s, ph), visual: "archive_photo", on_screen_text: ph.label ? [ph.label] : [], asset_needed: ph.asset_needed, asset_query: ph.asset_query, description: `A photo: ${ph.asset_needed}. ${ph.why}` };
     const withFilm = f ? { ...s, footage_query: f.query, ...(f.years ? { footage_years: f.years } : {}) } : s;
     return backdrops[s.id] ? { ...withFilm, backdrop: backdrops[s.id].backdrop } : withFilm;
   });

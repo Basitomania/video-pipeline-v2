@@ -242,6 +242,28 @@ export const ScreenCheck = z.object({
   })).describe("Every item, in order"),
 });
 
+// A moment staged in one of the 3D sets (tools/render3d/clips.mjs).
+const Staged = {
+  scene_id: z.string().describe("An archive_photo or text-card scene (not a board shot) to stage as an illustrative 3D set"),
+  set: z.enum(Object.keys(SETS)).describe("One of the sets described in the request"),
+  view: z.enum([...new Set(Object.values(SETS).flatMap((s) => Object.keys(s.views)))]).describe("The camera, one of that set's views in the request; not one already used for that set"),
+  style: z.enum(SETS.street.options.style).describe("street only: the kind of town"),
+  crowd: z.enum(SETS.street.options.crowd).describe("street and harbour only: who is there; must match what the narration says"),
+  time: z.enum(SETS.street.options.time).describe("street and harbour only: night only if the narration says so, or the moment is secret or hushed"),
+  ship: z.enum(SETS.harbour.options.ship).describe("harbour only: steam from about 1870, sail before"),
+  state: z.enum(SETS.dig.options.state).describe("dig only: the work going on, or the cutting years after it stopped"),
+  land: z.enum(SETS.dig.options.land).describe("dig only: jungle, or dry for desert and scrub"),
+  people: z.boolean().describe("study only: two figures seated at the desk (a signing or a meeting)"),
+  shot: z.enum(["wide", "page"]).describe("study only: the room, or close on a page lying on the desk"),
+  paper: z.string().describe("study 'page' only: the id of a document scene whose real page lies on the desk; else empty"),
+  ships: z.number().describe("warship only: 1 to 3; else 0"),
+  date: z.string().describe("Top-left stamp, e.g. '18 November 1903'; only a date the narration gives"),
+  place: z.string().describe("Second line of the stamp, e.g. 'Washington · John Hay's house'; only what the narration says"),
+  figure: z.string().describe("A large number laid over the scene when a number is the point (e.g. '$25 million'); else empty"),
+  lines: z.array(z.string()).describe("Up to 3 short lines, under the figure or on their own (the words of a quotation, with who said them), repeating the narration; else empty"),
+  fact_ids: z.array(z.string()).describe("The facts the stamp, figure and lines rest on; empty only if there are none"),
+};
+
 // The evidence board, planned once over the whole video: a few text-card scenes become board shots
 // that pin up the story's people, terms and turning points (laid out by tools/assemble/board.mjs).
 // The other text cards get a backdrop: a photo or page from another scene, shown darkened behind the card.
@@ -270,24 +292,37 @@ export const BoardPlan = z.object({
     query: z.string().describe("2 to 6 words naming the filmed subject as an archive would catalogue it, e.g. 'Panama Canal locks'"),
     years: z.array(z.number()).describe("[from, to]: the years the film should come from, around the event"),
   })).describe("A few photo scenes to try real archive film for (the photo stays if none is found); empty if none fit"),
-  reconstructions: z.array(z.object({
-    scene_id: z.string().describe("An archive_photo or text-card scene (not a board shot) to stage as an illustrative 3D set"),
-    set: z.enum(Object.keys(SETS)).describe("One of the sets described in the request"),
-    view: z.enum([...new Set(Object.values(SETS).flatMap((s) => Object.keys(s.views)))]).describe("The camera, one of that set's views in the request; not one already used for that set"),
-    style: z.enum(SETS.street.options.style).describe("street only: the kind of town"),
-    crowd: z.enum(SETS.street.options.crowd).describe("street and harbour only: who is there; must match what the narration says"),
-    time: z.enum(SETS.street.options.time).describe("street and harbour only: night only if the narration says so, or the moment is secret or hushed"),
-    ship: z.enum(SETS.harbour.options.ship).describe("harbour only: steam from about 1870, sail before"),
-    people: z.boolean().describe("study only: two figures seated at the desk (a signing or a meeting)"),
-    shot: z.enum(["wide", "page"]).describe("study only: the room, or close on a page lying on the desk"),
-    paper: z.string().describe("study 'page' only: the id of a document scene whose real page lies on the desk; else empty"),
-    ships: z.number().describe("warship only: 1 to 3; else 0"),
-    date: z.string().describe("Top-left stamp, e.g. '18 November 1903'; only a date the narration gives"),
-    place: z.string().describe("Second line of the stamp, e.g. 'Washington · John Hay's house'; only what the narration says"),
-    figure: z.string().describe("A large number laid over the scene when a number is the point (e.g. '$25 million'); else empty"),
-    lines: z.array(z.string()).describe("Up to 3 short lines under the figure, repeating the narration; else empty"),
-    fact_ids: z.array(z.string()).describe("The facts the stamp, figure and lines rest on; empty only if there are none"),
-  })).describe("Moments to stage as illustrative 3D reconstructions, only where one of the sets fits"),
+  reconstructions: z.array(z.object(Staged)).describe("Moments to stage as illustrative 3D reconstructions, only where one of the sets fits"),
+});
+
+// The plan held to the target mix, and what the story would want in 3D (target.mjs).
+export const TargetPlan = z.object({
+  staged: z.array(z.object({ ...Staged, scene_id: z.string().describe("The shot to stage in one of the 3D sets"), why: z.string().describe("One sentence: why 3D shows this moment better than the picture planned now") })).describe("Shots to stage in a set that exists, strongest first; empty if none fit"),
+  photos: z.array(z.object({
+    scene_id: z.string().describe("A card, chart or page shot that becomes a real photo"),
+    asset_needed: z.string().describe("The real person, place or event in the photo"),
+    asset_query: z.string().describe("2 to 6 search words for an archive"),
+    label: z.string().describe("A short label under the photo, a name the facts support; empty for none"),
+    fact_ids: z.array(z.string()).describe("The facts the label rests on"),
+    why: z.string().describe("One sentence"),
+  })).describe("Strongest first; empty if none fit"),
+  film: z.array(z.object({
+    scene_id: z.string().describe("A photo shot that real film could play instead of"),
+    query: z.string().describe("2 to 6 words naming the filmed subject as an archive would catalogue it"),
+    years: z.array(z.number()).describe("[from, to]: around the event"),
+    why: z.string().describe("One sentence"),
+  })).describe("Strongest first; empty if none fit"),
+  reasons: z.array(z.object({ kind: z.enum(["3d", "photos", "maps", "documents", "board", "data", "footage", "quotes"]), why: z.string().describe("One plain sentence") })).describe("For each kind left well off its target: why"),
+  ideas: z.array(z.object({
+    scene_id: z.string().describe("The shot it would play in"),
+    title: z.string().describe("3 to 8 words naming the scene, e.g. 'The Culebra Cut, year by year'"),
+    shows: z.string().describe("What is in the picture and what the camera does, in 2 or 3 sentences"),
+    why: z.string().describe("What the viewer understands from it that the planned picture does not give"),
+    known: z.string().describe("What the facts settle about how it looked"),
+    guessed: z.string().describe("What would have to be imagined; empty if nothing"),
+    fact_ids: z.array(z.string()).describe("The facts it rests on"),
+    reuse: z.string().describe("Other stories the same scene would serve, in a few words; empty for this film only"),
+  })).describe("3D scenes the story wants, whether or not a set exists, best first"),
 });
 
 // Titles, thumbnails and description for the upload (tools/package.mjs builds the files).

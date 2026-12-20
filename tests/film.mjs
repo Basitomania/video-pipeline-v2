@@ -130,6 +130,14 @@ const STAGES = [
   ["scenes", (s, p) => p.startsWith("Plan the pictures"), (p) => ({ scenes: p.includes("chapter C1 ") ? scenes.C1 : process.env.SELFTEST_REPLAN ? replanned() : scenes.C2 })],
   ["continuity", (s) => s.includes("You are the story editor"), () => ({ plants: [{ what: "Panama", status: "lands", plant_line: "C1-L3", payoff_line: "C2-L6" }] })],
   ["board", (s) => s.includes("evidence board: one dark board"), () => board],
+  // With $SELFTEST_TARGET a change that may be made; otherwise only ones that may not.
+  ["target", (s) => s.includes("looking at the whole film's shot plan"), () => ({
+    staged: process.env.SELFTEST_TARGET ? [{ scene_id: "C2-S5", set: "chamber", view: "wide", lines: ["No formal consent"], why: "A vote" }, { scene_id: "C2-S2", set: "chamber", view: "high", why: "The terms" }] // WRONG: the second is being read out
+      : [{ scene_id: "C2-S2", set: "chamber", view: "wide", why: "The terms" }, { scene_id: "C1-S2", set: "study", view: "lamp", why: "Him" }], // WRONG: a page being read out, and a picture the board uses
+    photos: [{ scene_id: "C9-S9", asset_needed: "Nothing", asset_query: "nothing at all", why: "None" }], // WRONG: no such shot
+    reasons: [{ kind: "documents", why: "One treaty carries the film." }],
+    ideas: [{ scene_id: "C2-S6", title: "A lock filling with water", shows: "A ship rises between two gates.", why: "How it works.", known: "It opened in 1914.", guessed: "The ship.", fact_ids: ["F6", "F99"], reuse: "Suez" }, // WRONG: there is no F99
+      { scene_id: "C9-S9", title: "Nowhere", shows: "Nothing." }] })], // WRONG: no such shot
   ["onscreen", (s) => s.includes("only what is written and drawn on screen"), (p) => ({ items: between(p, "items").map(({ item, text, facts }) => text === "20 miles wide"
     ? { item, verdict: "wrong", fact_ids: ["F3"], issue: "The treaty says ten miles", fix: "10 miles wide" } : { item, verdict: "supported", fact_ids: facts.length ? facts : ["F1", "F99"] }) })], // WRONG: there is no F99
   ["package", (s) => s.includes("You write the packaging"), () => upload],

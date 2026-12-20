@@ -98,6 +98,26 @@ async function parts() {
   const mix = parseMix("corvid,3d=40").shares;
   is("a visual mix adds up to 100", [mix["3d"], Math.round(Object.values(mix).reduce((a, b) => a + b))], [40, 100]);
   let refused = false; try { parseMix("3d=80,maps=40"); } catch { refused = true; } is("a mix over 100% is refused", refused);
+  // The plan held to the target: ten shots of ten words each, so each is a tenth of the film.
+  const { settle, mixOf, misses, readOut } = await import(path.join(root, "tools/lib/target.mjs")), { assemble } = await import(path.join(root, "tools/lib/overrides.mjs"));
+  const tenLines = Array.from({ length: 10 }, (_, i) => ({ id: `L${i}`, text: i === 0 ? "They gave it the use, occupation and control of land." : "One two three four five six seven eight nine ten" }));
+  const ten = tenLines.map((l, i) => ({ id: `S${i}`, line_id: l.id, starts_at: "", visual: i < 6 ? "document" : i < 8 ? "archive_photo" : "map", quote: i === 0 ? "the use, occupation and control" : "", ...(i === 9 ? { backdrop: "S1" } : {}) }));
+  const aim = { "3d": 20, photos: 20, maps: 20, documents: 30, board: 0, data: 0, footage: 10, quotes: 0 }, to3d = (id) => ({ scene_id: id, to: "3d", why: "w", scene3d: { set: "study", view: "wide" } });
+  const held = settle(["S0", "S1", "S8", "S2", "S2", "S3", "S4", "S99"].map(to3d), { scenes: ten, lines: tenLines, target: aim });
+  is("shots move only from what there is too much of, and stop at the target", [held.kept.map((c) => [c.scene_id, c.from]), held.dropped.length], [[["S2", "documents"], ["S3", "documents"]], 6]);
+  is("and each refusal says why", held.dropped.map((d) => d.why.split(" ").slice(0, 4).join(" ")), ["the narrator reads that", "another shot uses its", "it would fall under", "it was changed already", "the target for 3d", "there is no such"]);
+  is("film needs a photo, and a set's own objection counts", [settle([{ scene_id: "S2", to: "footage" }], { scenes: ten, lines: tenLines, target: aim }).kept.length, settle([to3d("S2")], { scenes: ten, lines: tenLines, target: aim, fits: () => "shown already" }).dropped[0].why], [0, "shown already"]);
+  is("four words in a row of a quotation count as reading it out", [readOut("use, occupation and control", "The use occupation and control of it"), readOut("use, occupation and control", "The use and control")], [true, false]);
+  is("what still misses is listed, with its reason or without", misses(aim, mixOf(ten, tenLines), [{ kind: "3d", why: "No set." }]).map((m) => [m.kind, m.now, m.why]), [["3d", 0, "No set."], ["documents", 60, ""], ["footage", 0, ""]]);
+  const was = [{ id: "A", visual: "map", map: { label: "X" }, description: "d" }, { id: "B", visual: "document", quote: "q", on_screen_text: ["q"], description: "d" }], as = assemble(was, { reconstructions: [{ scene_id: "A", scene3d: { set: "street" }, why: "w" }], photos: [{ scene_id: "B", asset_needed: "Him", asset_query: "him 1903", label: "Him", fact_ids: ["F1"], why: "w" }] });
+  is("a shot that becomes another kind leaves nothing behind", as.map((s) => [s.visual, s.map ?? null, s.quote ?? "", s.on_screen_text ?? []]), [["scene3d", null, "", []], ["archive_photo", null, "", ["Him"]]]);
+  // The dig: one cutting at work and years later. The same view of each is two pictures; the same view twice is not.
+  const { assignViews, looks, lookOf } = await import(path.join(root, "tools/lib/coverage.mjs")), { SETS, yearsFor } = await import(path.join(root, "tools/render3d/clips.mjs"));
+  const dug = (scene_id, at, state, view, place = "Here") => ({ scene_id, at, scene3d: { set: "dig", state, land: "jungle", view, place } }), digs = assignViews([dug("a", 0, "working", "wide"), dug("b", 8, "abandoned", "wide"), dug("c", 60, "working", "wide"), dug("d", 120, "working", "rim", "There")]).map((x) => x.scene3d);
+  is("the same cutting can be shown at work, then left", [digs[0].view, digs[1].view, digs[1].variant ?? 0, lookOf(digs[0]) === lookOf(digs[1])], ["wide", "wide", 0, false]);
+  is("but not twice in one state, and another place is another cutting", [digs[2].view !== "wide", digs[3].variant], [true, 1]);
+  is("a ruin may be later than the work", [yearsFor("dig", { state: "working" })[1] < 1920, yearsFor("dig", { state: "abandoned" })[1] > 1920], [true, true]);
+  is("every set has its script, and each view of the list its camera", Object.entries(SETS).flatMap(([k, v]) => { const py = fs.readFileSync(path.join(root, "tools/render3d", `${k}.py`), "utf8"); return Object.keys(v.views).filter((x) => !new RegExp(`"${x}"\\s*:|"${x}"`).test(py)).map((x) => `${k} ${x}`); }), []);
   is("post addresses are recognised", ["https://x.com/a/status/12", "https://bsky.app/profile/a.b/post/3k", "https://example.org/a"].map((u) => platformOf(u)?.name ?? null), ["X", "Bluesky", null]);
   is("a post's words must be its own", [says("El Canal es, y seguirá siendo, de Panamá", "es y seguira siendo"), says("El Canal es de Panamá", "es y seguirá")], [true, false]);
   const { pinnedBefore, shown, markOf } = await import(path.join(root, "tools/lib/onscreen.mjs")), { around } = await import(path.join(root, "tools/script-agent/onscreen.mjs"));
@@ -189,6 +209,13 @@ async function script() {
   takeBackLineRight(project, L.id, "numbers"); is("a line's answer can be taken back, once", [look(), fs.existsSync(P("script-right.json")), no(() => takeBackLineRight(project, L.id, "numbers"))], [[both, []], false, true]); fs.writeFileSync(P("lines.json"), linesWere);
   is("cards get their backdrops", [by["C2-S3"].backdrop, by["C2-S8"].backdrop], ["C1-S2", "C2-S2"]);
   is("film is planned for a photo scene", by["C2-S6"].footage_query, "Panama Canal opening");
+  const aim = J(P("target.json")), { ideasOf, answerIdea } = await import(path.join(root, "tools/lib/target.mjs"));
+  is("changes that would hurt the film are refused", [aim.changes.length, aim.dropped.map((d) => d.scene_id)], [0, ["C2-S2", "C1-S2", "C9-S9"]]);
+  is("what still misses the target is said", aim.left.length > 0 && aim.left.every((l) => "why" in l), true);
+  const idea = ideasOf(project), key = idea[0]?.key; is("a 3D idea belongs to a real shot and rests on real facts", idea.map((i) => [i.title, i.shot, i.fact_ids, i.state]), [["A lock filling with water", "C2-S6", ["F6"], "open"]]);
+  answerIdea(project, key, "wanted"); W(P("target.json"), { ...aim, ideas: [] }); is("one you want outlives the plan it came from", ideasOf(project).map((i) => [i.title, i.state]), [["A lock filling with water", "wanted"]]);
+  is("and is on the list of what to build", (await tool("render3d/wanted.mjs")).includes("A lock filling with water"));
+  W(P("target.json"), aim); answerIdea(project, key, "no"); is("one you do not want stays away", ideasOf(project)[0].state, "no"); answerIdea(project, key, "open"); is("and an answer can be taken back", [fs.existsSync(P("ideas3d.json")), ideasOf(project)[0].state], [false, "open"]);
   const up = J(P("upload.json"));
   is("a thumbnail of a person needs a photo of one", up.thumbnails[0].layout, "scene");
   is("an extra chapter needs a real line", up.extra_chapters.map((x) => x.line_id), ["C2-L3", "C2-L6"]);
@@ -240,9 +267,9 @@ async function limits() {
   W(D("shorts.json"), { shorts: [{ id: "S1", lines: [], scenes: [{ line_id: "S1-L1", from: "C2-S2" }, { line_id: "S1-L1", from: "C2-S5" }] }] });
   const before = requests("claude", dir).length, again = { SELFTEST_REPLAN: "1" };
   is("planning again can be stopped too", await refused(() => agent(["--from", "polish", "--max-usd", "2.2"], again), limit));
-  is("a run stopped before the upload text", await refused(() => agent(["--max-usd", "0.6"], again), /Stopped before package/)); // the changes below must outlive this stop
+  is("a run stopped before the upload text", await refused(() => agent(["--max-usd", "0.9"], again), /Stopped before package/)); // the changes below must outlive this stop
   await agent(["--max-usd", "50"], again);
-  const late = ["polish", "polish-check", "story-view", "scenes", "continuity", "board", "package"], only = (list) => count(list.filter((r) => late.includes(r.stage)));
+  const late = ["polish", "polish-check", "story-view", "scenes", "continuity", "board", "target", "package"], only = (list) => count(list.filter((r) => late.includes(r.stage)));
   is("and goes on without starting over", count(requests("claude", dir).slice(before)), only(requests("claude")));
   const now = J(D("scenes.json")).scenes, on = (words) => now.find((x) => x.starts_at === words), kept = J(D("overrides.json"));
   is("your words follow their moment to its new number", [on("a zone ten miles").id, on("a zone ten miles").on_screen_text], ["C2-S4", ["Ten miles, in my words"]]);
@@ -280,7 +307,7 @@ async function limits() {
 // A third copy, whose story has holes: what a first-time viewer misses is looked up, put in, checked, and read once more.
 async function story() {
   const dir = `${tmp}-3`, D = (...a) => path.join(dir, ...a), only = (stage) => requests("claude", dir).filter((r) => r.stage === stage).length; fs.mkdirSync(dir);
-  const agent = (...extra) => sh("node", [path.join(root, "tools/script-agent/run.mjs"), "--topic", TOPIC, "--minutes", "2", "--out", dir, ...extra], { env: { ...env, SELFTEST_DIR: dir, SELFTEST_STORY: "1", SELFTEST_TOKENS: "15000", SELFTEST_BIG: "scenes" } });
+  const agent = (...extra) => sh("node", [path.join(root, "tools/script-agent/run.mjs"), "--topic", TOPIC, "--minutes", "2", "--out", dir, ...extra], { env: { ...env, SELFTEST_DIR: dir, SELFTEST_STORY: "1", SELFTEST_TARGET: "1", SELFTEST_TOKENS: "15000", SELFTEST_BIG: "scenes" } });
   is("it stops inside the story at its limit", await refused(() => agent("--max-usd", "5.9"), /Stopped before story-/)); const half = requests("claude", dir).length; await agent("--max-usd", "50");
   is("and goes on from there", [half > 10, only("research"), only("story-outline"), only("write")], [true, 2, 1, 2]);
   const lines = J(D("lines.json")), text = Object.fromEntries(lines.map((l) => [l.id, l.text])), s = J(D("story.json"));
@@ -295,6 +322,14 @@ async function story() {
   // Your own words on a line it added stay through a rebuild.
   const { editLine } = await import(path.join(root, "tools/lib/edit.mjs")); editLine(dir, "C2-L8", { text: "It changed hands in 1999." }); await agent("--from", "report");
   is("your words on an added line are kept", J(D("lines.json")).find((l) => l.id === "C2-L8").text, "It changed hands in 1999.");
+  // The target step on its own: one change that fits goes in, with its place in the plan; a page being read out stays.
+  const mix3d = "3d=45,documents=10,photos=15,maps=15,data=5,board=5,footage=5,quotes=0";
+  const viewsBefore = J(D("scenes.json")).scenes.length; await agent("--from", "target", "--max-usd", "50", "--mix", mix3d);
+  is("a change that fits is made, and words stand without a number", [J(D("target.json")).changes.map((c) => c.scene_id), J(D("scenes.json")).scenes.length, J(D("scenes.json")).scenes.find((s) => s.id === "C2-S5").scene3d.lines], [["C2-S5"], viewsBefore, ["No formal consent"]]);
+  // A shot changed by hand is left alone.
+  const mine = J(D("scenes.json")); const chart = J(D("chapters", "C2", "scenes.json")).scenes.find((s) => s.id === "C2-S5"); mine.scenes = mine.scenes.map((s) => (s.id === "C2-S5" ? { ...chart, org: { ...chart.org, title: "My heading" } } : s)); W(D("scenes.json"), mine);
+  await agent("--from", "target", "--max-usd", "50", "--mix", mix3d);
+  is("the target step leaves a shot of yours alone", [J(D("target.json")).changes.length, J(D("target.json")).dropped.find((d) => d.scene_id === "C2-S5")?.why, J(D("scenes.json")).scenes.find((s) => s.id === "C2-S5").org.title], [0, "you changed this shot yourself", "My heading"]);
   // A script that was finished before this check existed is never rewritten by it.
   const words = fs.readFileSync(D("lines.json"), "utf8"); for (const f of ["story.json", "chapters/C2/scenes.json"]) fs.rmSync(D(f)); const before = only("story-view"); await agent("--max-usd", "50");
   is("a finished script is not read again unasked", [only("story-view"), fs.readFileSync(D("lines.json"), "utf8") === words], [before, true]);

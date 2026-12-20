@@ -9,8 +9,8 @@ import { KINDS } from "./mix.mjs";
 const SCENE = 7;               // seconds a scene lasts on average (measured on Panama), until the real plan is known
 const norm = (s) => String(s ?? "").toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
-// Views of every set, twice where it can be shown by day and by night, plus the study's real page.
-export const looks = () => Object.values(SETS).reduce((n, s) => n + Object.keys(s.views).length * (s.options?.time ? 2 : 1) + (s.page ? 1 : 0), 0);
+// Views of every set, twice where it can be shown by day and by night or in two states, plus the study's real page.
+export const looks = () => Object.values(SETS).reduce((n, s) => n + Object.keys(s.views).length * (s.options?.time || s.states ? 2 : 1) + (s.page ? 1 : 0), 0);
 export const viewsOf = (set) => Object.keys(SETS[set].views);
 
 // Can the sets fill this 3D share over this many seconds? `cities` are aerials of real streets, each its own picture.
@@ -31,7 +31,7 @@ export const coverLine = (c, minutes) => `3D at ${Math.round(minutes)} min: ${c.
   + (c.short ? `${c.short} too few, so 3D is planned at ${Math.round(c.share)}% instead of repeating pictures. New sets would raise it.` : "Enough, without repeating one.");
 
 // What a staged scene looks like; two scenes with the same look show the same picture.
-export const lookOf = (x) => [x.set, pageShot(x) ? `page ${x.paper}` : x.view ?? "wide", x.style ?? x.ship ?? "", x.crowd ?? "", x.time ?? "", x.variant ?? 0].join("|");
+export const lookOf = (x) => [x.set, pageShot(x) ? `page ${x.paper}` : x.view ?? "wide", x.style ?? x.ship ?? "", x.crowd ?? "", x.time ?? "", x.variant ?? 0, ...(x.state ? [x.state, x.land ?? ""] : [])].join("|");
 
 const AGAIN = 180;             // seconds before a view may come back, and then only by the other light or with other people
 const RUN = 25;                // scenes starting closer than this count as one stretch; a set fills at most two in a row
@@ -46,13 +46,13 @@ export function assignViews(list, say = () => {}) {
     const x = { ...item.scene3d }, set = SETS[x.set], last = out.slice(-2);
     if (last.length === 2 && last.every((l) => l.scene3d.set === x.set) && item.at - last[1].at < RUN && last[1].at - last[0].at < RUN) { say(item.scene_id, `a third ${x.set} in a row`); continue; }
     if (set.varies) {
-      const kind = `${x.set}|${x.style ?? x.ship ?? ""}`, here = `${kind}|${norm(x.place)}`;
+      const kind = `${x.set}|${x.style ?? x.ship ?? x.land ?? ""}`, here = `${kind}|${norm(x.place)}`;
       if (!places.has(here)) places.set(here, [...places.keys()].filter((k) => k.startsWith(`${kind}|`)).length);
       if (places.get(here)) x.variant = places.get(here);
     }
-    const seen = (v) => used.get(`${x.set}|${v}`) ?? [];
+    const face = set.states ? `${x.set} ${x.state}` : x.set, seen = (v) => used.get(`${face}|${v}`) ?? [];
     if (pageShot(x)) {
-      if (!seen(`page ${x.paper}`).length) { used.set(`${x.set}|page ${x.paper}`, [item.at]); out.push({ ...item, scene3d: x }); continue; }
+      if (!seen(`page ${x.paper}`).length) { used.set(`${face}|page ${x.paper}`, [item.at]); out.push({ ...item, scene3d: x }); continue; }
       delete x.shot; delete x.paper; // that page was shown: the room instead
     }
     const asked = set.views[x.view] ? x.view : "wide", all = viewsOf(x.set), from = all.indexOf(asked);
@@ -62,7 +62,7 @@ export function assignViews(list, say = () => {}) {
     if (!view) { say(item.scene_id, `every view of the ${x.set} that suits it has been used`); continue; }
     if (view !== asked) say(item.scene_id, `${x.set} ${asked} ${seen(asked).length ? "was already shown" : "does not suit this scene"}: ${view} instead`, true);
     x.view = view;
-    used.set(`${x.set}|${view}`, [...seen(view), { at: item.at, look: lookOf({ ...x, variant: 0 }) }]);
+    used.set(`${face}|${view}`, [...seen(view), { at: item.at, look: lookOf({ ...x, variant: 0 }) }]);
     out.push({ ...item, scene3d: x });
   }
   return out;
