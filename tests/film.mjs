@@ -4,6 +4,13 @@
 export const TOPIC = "Test film: Panama Canal treaty of 1903";
 export const MIX = "3d=20,board=10,footage=8,photos=20,maps=15,documents=12,data=10,quotes=5";
 export const BLOG = "a claim only a blog makes";
+// What the stand-in Internet Archive has when a test asks for it ($SELFTEST_FILM).
+const reel = (identifier, title, year, more = {}) => ({ identifier, title, year, creator: "National Archives", collection: ["usgovfilms"], description: `${title}. Ships pass the Gatun locks, Panama Canal.`, length: 60, ...more });
+export const REELS = [
+  reel("opening", "Opening of the Panama Canal", 1914, { length: 600 }), reel("locks", "Panama Canal locks", 1912, { shotlist: "A steamer rises in the lock" }),
+  reel("talkie", "Panama Canal with narration", 1912, { sound: "Sd" }), // WRONG: sound in 1912
+  reel("upload", "Panama Canal, rare", 1940, { creator: "somebody", collection: ["opensource_movies"], licenseurl: "http://creativecommons.org/publicdomain/zero/1.0/" }), // WRONG: only the uploader says it is free
+  reel("acted", "The battle of the canal", 1914), reel("vague", "Scenes", 1913)];
 export const CITY = { lon: -79.53475, lat: 8.95246, radius: 900 }; // covered by tools/maps/osm/casco-viejo.json
 
 const src = (id, title, kind = "government") => ({ id, title, kind, url: `https://example.org/${id}`, publisher: "Test publisher" });
@@ -99,6 +106,9 @@ const upload = {
 const replanned = () => [scene("C2-S1", "C2-L1", "Panama had declared", "title_card", { on_screen_text: ["Panama"] }), { ...scenes.C2[0], starts_at: "independence on 3 November" }, ...scenes.C2.slice(1)]
   .map((s, i) => ({ ...s, id: `C2-S${i + 1}`, ...(s.org ? { starts_at: "acted without formal consent" } : {}) }));
 
+// With film to plan around: the opening twice (it is long enough), and one that does not exist.
+const filmed = () => scenes.C2.map((s) => (s.id === "C2-S6" ? { ...s, visual: "archive_footage", film: "A1" } : s.id === "C2-S8" ? { ...s, visual: "archive_footage", film: "A7" } : s)); // WRONG: there is no A7
+
 const between = (prompt, tag) => JSON.parse(prompt.match(new RegExp(`<${tag}>\\s*([\\s\\S]*?)\\s*</${tag}>`))[1]);
 const swap = (lines, id, text) => lines.map(({ id: i, text: t, fact_ids, device }) => ({ id: i, text: i === id ? text : t, fact_ids, device }));
 
@@ -127,9 +137,14 @@ const STAGES = [
   ["check-convert", (s) => s.includes("Convert a fact-check report"), (p) => ({ summary: "converted", lines: p.match(/Line IDs: (.*)/)[1].split(", ").map((id) => ({ line_id: id, verdict: id === "C1-L2" ? "wrong" : "supported", issue: id === "C1-L2" ? "Hay was not President" : "", fix: id === "C1-L2" ? HAY : "" })) })],
   ["revise", (s, p) => p.startsWith("The fact-checker reviewed"), (p) => ({ lines: swap(between(p, "chapter"), "C1-L2", "One of them, John Hay, was the American Vice President.") })], // WRONG again
   ["polish", (s, p) => p.startsWith("You are the script editor"), (p) => ({ lines: swap(between(p, "chapter"), "C2-L4", "The envoy acted without formal consent.") })], // WRONG: drops the hedge
-  ["scenes", (s, p) => p.startsWith("Plan the pictures"), (p) => ({ scenes: p.includes("chapter C1 ") ? scenes.C1 : process.env.SELFTEST_REPLAN ? replanned() : scenes.C2 })],
+  ["film", (s, p) => s.includes("archive producer") && p.startsWith("This is the finished script"), () => ({ subjects: !process.env.SELFTEST_FILM ? [] : [
+    { subject: "The canal opening", line_ids: ["C2-L5", "C9-L9"], year: 1914, years: [1910, 1916], queries: ["Panama Canal opening"] }, // WRONG: there is no C9-L9
+    { subject: "Nobody's line", line_ids: ["C9-L9"], year: null, years: [1910, 1916], queries: ["nothing"] }] })], // WRONG: no real line
+  ["film-read", (s, p) => s.includes("archive producer") && p.startsWith("For each subject"), (p) => { const list = JSON.parse(p.match(/^\[\{"film".*\]$/m)[0]), read = (title, shows, quote, place = "") => ({ subject: "T1", film: list.find((x) => x.title === title)?.film ?? 99, shows, quote, place, what: title });
+    return { films: [read("The battle of the canal", "staged", "The battle of the canal"), read("Scenes", "event", "the first ship through"), read("Opening of the Panama Canal", "event", "Opening of the Panama Canal"), read("Panama Canal locks", "event", "rises in the lock", "Gatun")] }; }], // WRONG: "Scenes" has no such words, and the locks were filmed two years before the opening
+  ["scenes", (s, p) => p.startsWith("Plan the pictures"), (p) => ({ scenes: p.includes("chapter C1 ") ? scenes.C1 : process.env.SELFTEST_REPLAN ? replanned() : process.env.SELFTEST_FILM ? filmed() : scenes.C2 })],
   ["continuity", (s) => s.includes("You are the story editor"), () => ({ plants: [{ what: "Panama", status: "lands", plant_line: "C1-L3", payoff_line: "C2-L6" }] })],
-  ["board", (s) => s.includes("evidence board: one dark board"), () => board],
+  ["board", (s) => s.includes("evidence board: one dark board"), () => (process.env.SELFTEST_FILM ? { ...board, footage: [{ scene_id: "C2-S8", film: "A2" }, { scene_id: "C1-S2", film: "A2" }, { scene_id: "C2-S6", film: "A1" }] } : board)], // WRONG: the same reel twice, and a shot that plays film already
   // With $SELFTEST_TARGET a change that may be made; otherwise only ones that may not.
   ["target", (s) => s.includes("looking at the whole film's shot plan"), () => ({
     staged: process.env.SELFTEST_TARGET ? [{ scene_id: "C2-S5", set: "chamber", view: "wide", lines: ["No formal consent"], why: "A vote" }, { scene_id: "C2-S2", set: "chamber", view: "high", why: "The terms" }] // WRONG: the second is being read out

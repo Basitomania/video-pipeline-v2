@@ -29,7 +29,8 @@ const STEPS = [
   ["check", "Write", "Fact-check", "Another pass, told to be independent of the writer, compares every line with its source. What is not backed is rewritten, and what was rewritten is checked again."],
   ["polish", "Write", "Polish", "Rewrites for the ear. Style edits tend to drop a careful word, so every changed line is fact-checked once more; one that fails loses the polish."],
   ["story", "Write", "Viewer check", "Somebody who has seen neither the outline nor the facts reads the script and says what they are still asking. Gaps that weaken the answer are looked up, written in and checked."],
-  ["scenes", "Show", "Shot plan", "Plans a picture for every sentence: photos, pages, maps, cards."],
+  ["film", "Show", "Real film", "Looks in the archives for real film of the story before any shot is planned. A film counts as the event itself only if it was made then and its catalogue says so. Any other is period film, and the year is put on screen. Nothing is downloaded until you approve it."],
+  ["scenes", "Show", "Shot plan", "Plans a picture for every sentence: photos, pages, maps, cards, and the film that was found."],
   ["continuity", "Show", "Read it through", "Reads the finished script as a whole: do the setups pay off, does anything repeat or contradict?"],
   ["board", "Show", "Special shots", "Turns some shots into the evidence board, 3D scenes and archive film, and puts pictures behind the cards."],
   ["target", "Show", "Screen time and 3D", "Measures the plan against your target for screen time, changes shots where the story allows it, and says why when it still misses. Then it names the moments the story would want in 3D, whether or not a set for them exists."],
@@ -96,6 +97,7 @@ export function agentOf(project, { dealt = () => false } = {}) {
   const yes = new Set(loadRight(project).map((r) => `${r.scene} ${r.path} ${r.text}`));
   const items = Object.entries(screen?.checked ?? {}).filter(([id]) => /CARD/.test(id) || scenes.some((s) => s.id === id)).flatMap(([id, x]) => x.items.map((i) => ({ shot: id, ...i, ...(BAD.has(i.verdict) && yes.has(`${id} ${i.path} ${i.text}`) ? { verdict: "yours" } : {}) })));
   const contNotes = continuityNotes(cont).map((n) => ({ ...n, dealt: dealt(n.text) })), left = (story?.gaps ?? []).map((g) => ({ ...g, dealt: dealt(saySo(g)) })), beats = chapters.reduce((n, c) => n + (c.beats?.length ?? 0), 0), draftLines = all("draft");
+  const film = J("archive-film.json"), plays = (f) => scenes.filter((s) => s.footage_film === f.id).map((s) => s.id);
   const aim = J("target.json"), ideas = ideasOf(project), mixNow = aim && scenes.length && now.length ? mixOf(scenes, now) : null;
   const R = {
     research: has("research.md") && many((base ?? facts).sources.length, "source"),
@@ -106,6 +108,7 @@ export function agentOf(project, { dealt = () => false } = {}) {
     check: made("check") > 0 && (sent ? `${many(sent, "line")} sent back` : "Every line held"),
     polish: made("polish-check") > 0 && (stopped("polish") ? `${many(stopped("polish"), "slip")} caught` : "Nothing lost in the polish"),
     story: !!story && (left.length ? `${many(left.length, "question")} left open` : gapsThen.length ? `${many(gapsThen.length, "gap")} closed` : "Nothing was missing"),
+    film: !!film && (film.films.length ? `${many(film.films.length, "film")} found` : film.skipped ? "None looked for" : "Nothing that holds up"),
     scenes: made("scenes") > 0 && `${many(planned.length, "shot")} planned`,
     continuity: !!cont && (contNotes.length ? many(contNotes.length, "note") : "It holds together"),
     board: !!board && `${many((board.shots?.length ?? 0) + (board.reconstructions?.length ?? 0) + (board.footage?.length ?? 0), "shot")} changed`,
@@ -129,6 +132,7 @@ export function agentOf(project, { dealt = () => false } = {}) {
     verdicts: Object.entries(Object.groupBy(all("check"), (v) => v.verdict)).map(([verdict, l]) => ({ verdict, n: l.length })), atSource: all("check").filter((v) => v.verified_at_source).length,
     story: story && { answered: story.read?.answered ?? null, understood: story.read?.answer ?? "", first: gapsThen, left, aside: story.aside ?? [] },
     shots: { planned: planned.length, now: scenes.length, kinds, hand: overrides?.scenes?.length ?? 0 }, continuity: contNotes,
+    film: film && { found: film.films.map((f) => ({ id: f.id, subject: f.subject, kind: f.kind, label: f.label, what: f.what, quote: f.quote, title: f.film.title, source: f.film.source, licence: f.film.licence, page: f.film.page, hand: !!f.film.by_hand, minutes: f.film.seconds ? +(f.film.seconds / 60).toFixed(1) : null, shots: plays(f) })), left: film.left_out, none: film.none, skipped: film.skipped ?? "", sources: film.sources ?? [], lost: film.lost ?? 0 },
     board: board && { pinned: (board.shots ?? []).map((s) => ({ shot: s.scene_id, why: s.why })), sets: (board.reconstructions ?? []).map((s) => ({ shot: s.scene_id, set: s.scene3d?.set, date: s.scene3d?.date ?? "" })), film: (board.footage ?? []).map((s) => ({ shot: s.scene_id, query: s.query })), behind: board.backdrops?.length ?? 0 },
     aim: aim && { rows: Object.entries(KINDS).map(([k, v]) => ({ kind: k, name: v.name, target: aim.target ? Math.round(aim.target[k]) : null, before: Math.round(aim.before[k]), after: Math.round(aim.after[k]), now: mixNow ? Math.round(mixNow[k]) : null })),
       changes: aim.changes.map((c) => ({ ...c, from: KINDS[c.from].name, to: KINDS[c.to].name, shot: scenes.find((s) => s.line_id === c.line_id && s.starts_at === c.starts_at)?.id ?? null })), left: aim.left.map((l) => ({ ...l, name: KINDS[l.kind].name })) }, ideas,

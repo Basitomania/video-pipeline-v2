@@ -81,8 +81,8 @@ export const MAX_FILM_MB = 400; // larger source files are listed but not downlo
 export function filmWaiting(project, only = null) {
   const store = listFile(project, "footage.json");
   return scenesOf(project).filter((s) => (s.visual === "archive_footage" || s.footage_query) && (!only || s.id === only)).flatMap((s) => {
-    const e = store[s.id], c = e?.pick == null ? null : e.found[e.pick]; if (!c || c.mb > MAX_FILM_MB || has(path.join(project, "assets", "footage", `${s.id}.src.mp4`))) return [];
-    return [{ key: filmKey(s.id, c), scene: s.id, title: c.title, from: c.source, licence: c.licence, mb: c.mb, page: c.page }];
+    const e = store[s.id], c = e?.pick == null ? null : e.found[e.pick]; if (!c || c.by_hand || c.mb > MAX_FILM_MB || has(path.join(project, "assets", "footage", `${s.id}.src.mp4`))) return [];
+    return [{ key: filmKey(s.id, c), scene: s.id, title: c.label ? `${c.title} (${c.label})` : c.title, from: c.source, licence: c.licence, mb: c.mb, page: c.page }];
   });
 }
 export const postKey = (id, url) => `post ${id} ${url}`;

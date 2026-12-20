@@ -3,6 +3,7 @@
 // proposes goes through the rules in tools/lib/target.mjs before the plan changes.
 import { SETS } from "../render3d/clips.mjs";
 import { counted, heard, mixOf } from "../lib/target.mjs";
+import { filmList } from "./film.mjs";
 import { KINDS, kindOf, sceneSeconds } from "../lib/mix.mjs";
 
 export const setsText = () => Object.entries(SETS).map(([k, v]) => `- ${k}${v.years ? ` (about ${v.years.join(" to ")})` : ""}: ${v.what}. Views: ${Object.entries(v.views).map(([n, d]) => `${n} (${d})`).join(", ")}.`).join("\n");
@@ -13,7 +14,7 @@ export function gaps(target, shares, seconds, shots) {
   return Object.keys(KINDS).map((k) => ({ kind: k, target: Math.round(target[k]), now: Math.round(shares[k]), shots: Math.round(((target[k] - shares[k]) / 100) * seconds / len) }));
 }
 
-export async function askTarget({ scenes, lines, facts, outline, target, yours = new Set() }) {
+export async function askTarget({ scenes, lines, facts, outline, target, yours = new Set(), films = null }) {
   const [{ call }, { TargetPlan }] = await Promise.all([import("./lib.mjs"), import("./schemas.mjs")]);
   const shown = counted(scenes), secs = sceneSeconds(shown, lines), words = heard(scenes, lines), seconds = secs.reduce((a, b) => a + b, 0);
   const g = target && gaps(target, mixOf(scenes, lines), seconds, scenes.length), few = g?.filter((x) => x.shots >= 1 && ["3d", "footage", "photos"].includes(x.kind)) ?? [], short3d = g?.find((x) => x.kind === "3d").shots ?? 0;
@@ -27,7 +28,7 @@ ${g.map((x) => `- ${KINDS[x.kind].name} (${x.kind}): target ${x.target}, plan ${
 1. Close the gaps where the story allows it. Look at every shot again, not only the ones first thought of, and take pictures from the kinds there are too many of.${few.length ? "" : " Nothing is short by a whole shot: leave the three lists of changes empty."}
 - staged: a shot of any kind (a photo, a page, a map, a card) that one of the 3D sets below would show better. Only where the set truly shows the moment, at a time it fits. Who and what is in the picture must match the words: no crowd, troops or ships the narration does not mention. The stamp's date and place, and any figure and lines, repeat what is said in or before that shot. A quotation that leaves its card keeps its words: put them in lines (they may stand without a figure).
 - photos: a card, chart or page that a real photo would show as well: give what it shows and 2 to 6 words that would find it in an archive. Only a person, place or event that was really photographed, and only where a photo is likely to be free to use: taken before about 1930, or by a government (the White House, the armed forces, a canal authority). Not a press photo of a recent event.
-- film: a photo shot whose subject a camera plausibly filmed, from 1895 on: 2 to 6 words as an archive would catalogue it, and the years. The photo stays if nothing is found.
+- film: ${!films ? "a photo shot whose subject a camera plausibly filmed, from 1895 on: 2 to 6 words as an archive would catalogue it, and the years. The photo stays if nothing is found." : films.length ? 'a photo shot that a film in <film> could play instead of: give its id in film. The archives were searched, and this is all that is left of it. "period" film was not shot at the event: only over words about the place or the time in general.' : "leave this list empty: the archives were searched, and there is no more film."}
 Shots marked fixed were chosen by the maker of the film: never change them.
 Never take a page away while the narrator reads from it, or a number card when the number is the point. Put the strongest change first. What does not fit stays as it is: an honest gap is better than a wrong picture.
 
@@ -48,7 +49,11 @@ ${setsText()}
 </sets_built_so_far>
 Views already in this film, not to be used again: ${[...used].join(", ") || "none"}.
 
-Central question: ${outline.central_question}
+${films?.length ? `<film>
+${filmList(films)}
+</film>
+
+` : ""}Central question: ${outline.central_question}
 
 <shots>
 ${JSON.stringify(shown.map((s, i) => ({ id: s.id, kind: kindOf(s.visual), visual: s.visual, ...(yours.has(s.id) ? { fixed: true } : {}), seconds: Math.round(secs[i]), says: words[s.id] ?? "", shows: s.scene3d ? `${s.scene3d.set}, ${s.scene3d.view}` : s.asset_needed || (s.on_screen_text ?? []).join(" / ") || s.map?.label || s.org?.title || s.description })))}

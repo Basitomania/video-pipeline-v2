@@ -6,6 +6,7 @@
 //   then for every chapter: write -> fact-check at source -> revise + re-check
 //   -> polish for the ear + re-check
 //   then over the whole script: a first-time viewer says what is missing, and it is put in (story.mjs)
+//   then real film of the story is looked for in the archives, so that the shots can be planned around what exists (film.mjs)
 //   then for every chapter: sentence-level scene plan
 //   then over the whole script: continuity check -> evidence board plan -> the plan held to the target mix, and 3D ideas
 //   (target.mjs) -> check of everything written on screen
@@ -18,7 +19,7 @@
 //
 // usage:
 //   node tools/script-agent/run.mjs --topic "..." [--angle "..."] [--minutes 35] [--out projects/<slug>]
-//   [--from research|facts|outline|gaps|write|check|revise|polish|story|scenes|continuity|board|target|onscreen|package|report]   redo from a stage
+//   [--from research|facts|outline|gaps|write|check|revise|polish|story|film|scenes|continuity|board|target|onscreen|package|report]   redo from a stage
 //                    (what it replaces is kept in <out>/stages.before-<time>/; your own changes to pictures and lines are put
 //                    back on top, see tools/lib/overrides.mjs)
 //   [--no-gaps]      skip the top-up research
@@ -41,6 +42,8 @@ import { followPictures, followShorts } from "../lib/pictures.mjs";
 import { applyFixes } from "../lib/onscreen.mjs";
 import { checkOnScreen } from "./onscreen.mjs";
 import { askTarget } from "./target.mjs";
+import { findFilm, filmList } from "./film.mjs";
+import { FIRST_FILM, chapterOf, filmFields, fitFilm, lastYear, spare, uses } from "../lib/archive-film.mjs";
 import { counted, misses, mixOf, settle, withTarget } from "../lib/target.mjs";
 import { checkOutline, checkStory, tell } from "./story.mjs";
 import { mended, roomFor, saySo } from "../lib/story.mjs";
@@ -55,7 +58,7 @@ import { FactSheet, Outline, ChapterScript, FactCheck, ChapterScenes, Continuity
 const here = path.dirname(fileURLToPath(import.meta.url));
 // "report" re-runs no model stage: it rebuilds the outputs from saved results,
 // e.g. after a line is corrected by hand in chapters/<id>/polished.json.
-const STAGES = ["research", "facts", "outline", "gaps", "write", "check", "revise", "polish", "story", "scenes", "continuity", "board", "target", "onscreen", "package", "report"];
+const STAGES = ["research", "facts", "outline", "gaps", "write", "check", "revise", "polish", "story", "film", "scenes", "continuity", "board", "target", "onscreen", "package", "report"];
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) => {
   if (a.startsWith("--")) acc.push([a.slice(2), all[i + 1] && !all[i + 1].startsWith("--") ? all[i + 1] : true]);
@@ -101,7 +104,7 @@ function estimate() {
   const research = 0.6 + 0.06 * budget.searches + 0.06 * budget.fetches;
   const perChapter = 2.6 * (budget.words / budget.chapters / 500);
   const story = args["no-story"] ? 0 : 1.2 + 0.35 * Math.min(4, budget.chapters); // outline check, two readings, research, the chapters it changes (estimated)
-  const mid = story + research + 0.6 /* facts */ + 0.5 /* outline */ + 0.65 /* board, target */ + budget.chapters * (perChapter + (args["no-gaps"] ? 0 : 0.3));
+  const mid = story + research + 0.6 /* facts */ + 0.5 /* outline */ + 0.65 /* board, target */ + 0.25 /* film: two requests, $0.20 measured on a 10-minute film */ + budget.chapters * (perChapter + (args["no-gaps"] ? 0 : 0.3));
   return [Math.max(1, Math.round(mid * 0.75)), Math.ceil(mid * 1.35)];
 }
 if (args.estimate) {
@@ -126,7 +129,7 @@ if (args.from === "report") maxUsd = 0;
 maxUsd ??= estimate()[1];
 setLimit(maxUsd);
 // The target mix, as far as the 3D sets can carry it at this length (tools/lib/coverage.mjs).
-const targetMix = loadMix(out), mix = targetMix && fitMix(targetMix, minutes * 60, { cities: cityCount(targetMix) });
+const targetMix = loadMix(out); let mix = targetMix && fitMix(targetMix, minutes * 60, { cities: cityCount(targetMix) });
 if (mix) console.log(coverLine(mix.cover, minutes));
 const CITIES = ["", "once", "twice", "three times"][citiesPerChapter(mix)];
 const file = (name) => path.join(out, name);
@@ -167,7 +170,7 @@ let edits = capture(out);
 // without --from, and no stage reads a chapter from the version before.
 if (args.from && asks) {
   const made = { research: ["research.md", "citations.json"], facts: ["facts.base.json", "posts.json"], outline: ["outline.draft.json", "outline.base.json", "outline.json"], gaps: ["gaps.done", "*/gaps.json"], write: ["*/draft.json"],
-    check: ["*/check.json", "*/check-report.md"], revise: ["*/revised.json", "*/recheck.json"], polish: ["*/polished.json", "*/polish-check.json"], story: ["story.json", "story/view.json", "story/first.json", "story/research.json", "story/view-again.json", "*/story.json", "*/story-check.json"], scenes: ["*/scenes.json"], continuity: ["continuity.json"], board: ["board.json"], target: ["target.json"],
+    check: ["*/check.json", "*/check-report.md"], revise: ["*/revised.json", "*/recheck.json"], polish: ["*/polished.json", "*/polish-check.json"], story: ["story.json", "story/view.json", "story/first.json", "story/research.json", "story/view-again.json", "*/story.json", "*/story-check.json"], film: ["archive-film.json", "archive-film/subjects.json", "archive-film/found.json", "archive-film/read.json"], scenes: ["*/scenes.json"], continuity: ["continuity.json"], board: ["board.json"], target: ["target.json"],
     onscreen: args.from === "onscreen" ? ["onscreen.json"] : [], package: ["upload.json"] };
   const ids = has("chapters") ? fs.readdirSync(file("chapters")).filter((d) => fs.statSync(file(`chapters/${d}`)).isDirectory()) : [];
   const aside = `stages.before-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}`;
@@ -646,6 +649,27 @@ ${JSON.stringify(writerFacts)}
   fs.rmSync(file("story/due"), { force: true });
 }
 
+// ---------------------------------------------------------------- 9b. real film, before any shot is planned
+// Looked for when the pictures are about to be planned. A film whose shots were planned before this step existed is left as
+// it is, unless it is asked for (--from film, or --from scenes).
+const spoken = chapters.flatMap((c) => finalLines(c)), spokenSeconds = spoken.reduce((n, l) => n + words(l.text), 0) * 60 / 140;
+if (asks && !has("archive-film.json") && (from <= STAGES.indexOf("scenes") || !chapters.some((c) => has(cdir(c, "scenes.json"))))) {
+  const last = lastYear([...spoken.map((l) => l.text), ...facts.facts.map((f) => f.when ?? "")]), share = mix?.shares.footage ?? 5;
+  const skip = share <= 0 ? "The target for archive film is 0%." : last && last < FIRST_FILM ? `The story ends in ${last}, before there was film.` : "";
+  if (skip) { console.log(`Film: none looked for. ${skip}`); save("archive-film.json", { films: [], left_out: [], none: [], subjects: [], skipped: skip }); }
+  else {
+    console.log("Film");
+    const once = async (name, make) => { const f = `archive-film/${name}.json`; if (!has(f)) save(f, await make()); return load(f); };
+    const r = await findFilm({ topic: args.topic, lines: spoken, facts: writerFacts.facts, want: Math.ceil((share / 100) * spokenSeconds / 7), once });
+    save("archive-film.json", r);
+    for (const f of r.films) console.log(`  ${f.id} ${f.label}: ${f.film.title.slice(0, 70)} (${f.film.licence})`);
+    for (const n of r.none) console.log(`  ${n.subject}: ${n.why}`);
+  }
+}
+const films = has("archive-film.json") ? load("archive-film.json").films : null; // null: planned before film was looked for first
+if (mix && films) mix = fitFilm(mix, films, spokenSeconds);
+const filmsFor = Object.groupBy(films ?? [], (f) => chapterOf(f, spoken) ?? "none");
+
 // ---------------------------------------------------------------- 10. sentence-level scene plan (parallel)
 await pool(chapters, JOBS, async (c) => {
   if (runStage("scenes", cdir(c, "scenes.json"))) {
@@ -664,7 +688,8 @@ The rule that matters most: whatever is on screen must show what the narrator is
 - The first scene starts at the first words of ${lines[0]?.id}. Scenes follow the narration in order.
 - A scene should last about 4 to 12 seconds of speech (10 to 30 words). Split longer stretches.
 - archive_photo: a real photo of the named person, place or event from the time; give asset_needed and asset_query (2 to 6 words that would find it in Wikimedia Commons or the Library of Congress).
-- document: a real page; give asset_needed with the document's exact title in quotes and its year (e.g. 'Russia and Persia', American Journal of International Law, 1912), asset_query (title words and year), and quote (the exact words to highlight, copied from a fact's evidence: at least 6 consecutive words, distinctive enough to find the right page in a long volume).
+${filmsFor[c.id]?.length ? `- archive_footage: real film, found in the archives for this chapter and listed in <film>. It is the strongest proof the channel has, so use each one where the narration talks about what it shows, once, or as often as "shots" allows; keep the scene within 4 to 12 seconds. Give film (its id), and asset_needed and asset_query for a photo of the same subject, which is shown if the film cannot be used. A film of kind "event" may play over that event. One of kind "period" was not filmed there and then: use it only over words about the place, the work or the time in general, never over words that say "this is what happened", and never write in on_screen_text that it shows the event; its year is put on screen by itself. Leave out a film that fits none of the words.
+` : ""}- document: a real page; give asset_needed with the document's exact title in quotes and its year (e.g. 'Russia and Persia', American Journal of International Law, 1912), asset_query (title words and year), and quote (the exact words to highlight, copied from a fact's evidence: at least 6 consecutive words, distinctive enough to find the right page in a long volume).
 - map: give map.center [lon, lat], map.span, the places with coordinates, arrows for movements, and a short label. Use accurate coordinates.
   For a map of the past, set map.year. Modern borders are hidden on period maps, so do not rely on them: label the states of that year with map.regions, and draw a border, treaty line, front or route with map.lines only when a cited fact describes it (for example a treaty line running through towns the treaty names). Every line needs its fact_ids; never draw a border from general knowledge.
   To make the country the narration is about stand out, fill it with map.fills (today's borders, washed in red as the narrator names it, with say set to those words). On a period map, fill only a country whose borders then were about the same as today, citing the facts; empires and states that no longer exist get a regions label instead.
@@ -685,7 +710,11 @@ ${JSON.stringify(facts.sources.filter((s) => usable.has(s.id)).map(({ id, title,
 
 <posts>
 ${JSON.stringify(posts.map(({ id, author, platform, date, text, fact_ids }) => ({ id, author, platform, date, text, fact_ids })))}
-</posts>` : ""}`,
+</posts>` : ""}${filmsFor[c.id]?.length ? `
+
+<film>
+${filmList(filmsFor[c.id])}
+</film>` : ""}`,
     });
     save(cdir(c, "scenes.json"), { scenes: validateScenes(c, lines, r.parsed.scenes) });
   }
@@ -732,7 +761,7 @@ function mixBrief() {
 The channel's target mix of screen time, across the whole video: ${Object.entries(KINDS).map(([k, v]) => `${v.name.toLowerCase()} ${pc(s[k])}`).join(", ")}.
 Plan this chapter so the whole can reach it:
 - map scenes for about ${pc(s.maps)} of the chapter's screen time, and document scenes for about ${pc(s.documents)}.
-- archive_photo and card scenes for the rest. A later pass turns some of them into staged 3D scenes (${pc(s["3d"])}), evidence board shots (${pc(s.board)}) and archive film (${pc(s.footage)}); what stays should be about ${pc(s.photos)} photos, ${pc(s.data)} data cards, timelines and org charts, and ${pc(s.quotes)} quote and title cards.${s["3d"] >= 15 ? `
+- archive_photo and card scenes for the rest. A later pass turns some of them into staged 3D scenes (${pc(s["3d"])}), evidence board shots (${pc(s.board)})${films ? "" : ` and archive film (${pc(s.footage)})`}; what stays should be about ${pc(s.photos)} photos, ${pc(s.data)} data cards, timelines and org charts, and ${pc(s.quotes)} quote and title cards.${s["3d"] >= 15 ? `
 - 3D needs moments of action, so give every one an archive_photo scene of its own: a signing, a vote, ships sent, a crowd, troops marching in, a departure, or anything else the story turns on (a dig, a train, a fire, a machine at work), even when no photo of it is likely. Do this instead of folding it into a map or a card. City aerials count as 3D.` : ""}
 The mix is an aim, not a quota. What the narrator is saying comes first: never choose a picture that does not show it, invent a document, or cut a scene short to hit a number.
 `;
@@ -763,8 +792,15 @@ function validateScenes(c, lines, scenes) {
       sc = scene;
     } else delete sc.post;
     if (sc.visual !== "city") sc.city = null;
-    // Film is planned once over the whole video, under a cap (board stage); a chapter's own pick becomes a photo.
-    if (sc.visual === "archive_footage") sc.visual = "archive_photo";
+    // A film that was found plays over its photo, which stays until the film is here. Any other becomes the photo.
+    if (sc.visual === "archive_footage") {
+      const f = (filmsFor[c.id] ?? []).find((x) => x.id === sc.film); sc.visual = "archive_photo";
+      if (f && uses(fixed, f.id) < f.shots) Object.assign(sc, filmFields(f));
+      else console.warn(`  ${sc.id}: ${f ? `${f.id} is used already` : `there is no film "${sc.film ?? ""}"`}; its photo instead`);
+      if (!sc.asset_needed) sc.asset_needed = f?.subject ?? sc.description;
+      if (!sc.asset_query) sc.asset_query = f?.query ?? "";
+    }
+    delete sc.film;
     // A drawn line must rest on a fact the script uses; anything else is dropped, not guessed.
     if (sc.map?.lines?.length) {
       sc.map = { ...sc.map, lines: sc.map.lines.filter((ln) => {
@@ -834,7 +870,9 @@ if (asks && runStage("board", "board.json")) {
   const planned = fromScenes(chapterScenes, all), sceneLen = planned.seconds / Math.max(1, chapterScenes.length);
   const fill = (k) => Math.round((mix.shares[k] / 100) * planned.seconds / sceneLen);
   const cities = chapterScenes.filter((s) => s.visual === "city").length;
-  const footageCap = mix ? fill("footage") : Math.max(1, Math.min(chapters.length, Math.round(minutes / 4)));
+  // When film was looked for first, the chapters have taken what they could; only what is left over can still be placed.
+  const placed = chapterScenes.filter((s) => s.footage_query).length, left = films && spare(films, chapterScenes);
+  const footageCap = Math.min(left ? left.reduce((n, f) => n + f.shots - uses(chapterScenes, f.id), 0) : Infinity, mix ? Math.max(0, fill("footage") - placed) : Math.max(left ? 0 : 1, Math.min(chapters.length, Math.round(minutes / 4)) - placed));
   // Illustrative 3D sets: about one scene per two minutes, at most two per chapter (only where a set fits).
   // Now that the scenes are planned, the real length, scene length and aerials decide how many sets there can be.
   const room = mix && fitMix(targetMix, planned.seconds, { sceneLen, cities }).cover;
@@ -863,12 +901,12 @@ Write lines of at most about 22 characters, separated by \\n. Every word on the 
 fact_ids: the facts that everything on the shot's new items rests on.
 Links: red string between two items whose connection the narration states (a person and the deal they signed, a cause and its effect). A link may reach an item pinned in an earlier shot. Item ids must be unique across the whole board.
 
-${footageCap < 1 ? "Archive film: none for this video; return an empty list." : `Archive film: for at most ${footageCap} of the archive_photo scenes, real film could play instead of the photo. Choose only where a camera plausibly filmed that very subject and it adds the most: a public event, place or machine (a canal, a warship, a parade, a riot, a signing ceremony), from 1895 onwards.${aim(footageCap, "film scenes")} Never for portraits, documents, private moments or anything before film existed; fewer is better, and none is fine. Give 2 to 6 search words naming the subject as an archive would catalogue it (e.g. "Panama Canal locks") and the years [from, to] around the event. The photo stays if no film is found.`}
+${footageCap < 1 ? "Archive film: none for this video; return an empty list." : `Archive film: for at most ${footageCap} of the archive_photo scenes, real film could play instead of the photo. ${left ? `Only film in <film>, which is what the archives have: give its id in film. "period" film was not shot at the event, so only over words about the place or the time in general; a wrong match is worse than the photo.${aim(footageCap, "more film scenes")} None is fine.` : `Choose only where a camera plausibly filmed that very subject and it adds the most: a public event, place or machine (a canal, a warship, a parade, a riot, a signing ceremony), from 1895 onwards.${aim(footageCap, "film scenes")} Never for portraits, documents, private moments or anything before film existed; fewer is better, and none is fine. Give 2 to 6 search words naming the subject as an archive would catalogue it (e.g. "Panama Canal locks") and the years [from, to] around the event. The photo stays if no film is found.`}`}
 
 ${reconCap < 1 ? "3D reconstructions: none for this video; return an empty list." : `3D reconstructions: stage up to ${reconCap} archive_photo or text-card scenes as illustrative 3D sets, in a simple model style with faceless figures, labelled as reconstructions.${aim(reconCap, "staged scenes")} Only where one of these sets truly shows the moment the narration describes, at a time it fits:
 ${Object.entries(SETS).map(([k, v]) => `- ${k}${v.years ? ` (about ${v.years.join(" to ")})` : ""}: ${v.what}. Views: ${Object.entries(v.views).map(([n, d]) => `${n} (${d})`).join(", ")}.`).join("\n")}
 Give each scene the view that tells its moment best, and never the same view of a set twice: a long video must keep showing new pictures. Two scenes in a row may share a set as two angles on one moment, not three. When a scene is about a crowd or troops, take a view that shows them (not the street's tower, or the harbour's water, across or gangway for troops). Use the same "place" only for a real return to it; another place gets its own street or harbour. Who is in the picture must match the words: no crowd, troops or ships the narration does not mention.
-Prefer moments that are about an action (signing, sending ships, voting, marching in, leaving by sea) over moments that are about a person (keep their portrait). Never stage a scene you put on the board or chose for archive film. The stamp's date and place, and any figure and lines, must repeat what the narration says in or before that scene; use a figure only when a number is the point. fact_ids: the facts the stamp, figure and lines rest on.`}
+Prefer moments that are about an action (signing, sending ships, voting, marching in, leaving by sea) over moments that are about a person (keep their portrait). Never stage a scene you put on the board or chose for archive film, or one that plays film. The stamp's date and place, and any figure and lines, must repeat what the narration says in or before that scene; use a figure only when a number is the point. fact_ids: the facts the stamp, figure and lines rest on.`}
 
 Backdrops: every text card you do not put on the board is shown over a darkened photo or page from another scene. For each, pick the archive_photo or document scene below whose picture shows what the card is about: the person it quotes or counts, the treaty whose terms it lists, the place or event it dates. It may come from anywhere in the video. Leave a card out when no picture fits: a wrong picture is worse than none.
 
@@ -877,8 +915,12 @@ ${JSON.stringify(cards.map(({ id, line_id, visual, starts_at, on_screen_text }) 
 </text_card_scenes>
 
 <archive_photo_scenes>
-${JSON.stringify(chapterScenes.filter((s) => s.visual === "archive_photo").map(({ id, line_id, asset_needed }) => ({ id, line_id, shows: asset_needed })))}
-</archive_photo_scenes>
+${JSON.stringify(chapterScenes.filter((s) => s.visual === "archive_photo").map(({ id, line_id, asset_needed, footage_query }) => ({ id, line_id, shows: asset_needed, ...(footage_query ? { plays_film: true } : {}) })))}
+</archive_photo_scenes>${left?.length && footageCap > 0 ? `
+
+<film>
+${filmList(left)}
+</film>` : ""}
 
 <document_scenes>
 ${JSON.stringify(chapterScenes.filter((s) => s.visual === "document").map(({ id, line_id, asset_needed }) => ({ id, line_id, shows: asset_needed })))}
@@ -911,7 +953,7 @@ if (asks && chapterScenes.length && (from <= STAGES.indexOf("target") || boardPl
   // As the film stands with your own changes on it. A shot you changed is yours: it is counted, and left alone.
   const withYours = (plan) => applyEdits(plan, all, structuredClone(edits)).scenes, plain0 = assemble(chapterScenes, boardPlan), now = withYours(plain0), before = mixOf(now, all), target = mix?.shares ?? null;
   const asPlanned = Object.fromEntries(plain0.map((s) => [s.id, JSON.stringify(s)])), yours = new Set(now.filter((s) => asPlanned[s.id] !== JSON.stringify(s)).map((s) => s.id));
-  const r = await askTarget({ scenes: now, lines: all, facts: writerFacts.facts, outline, target, yours });
+  const r = await askTarget({ scenes: now, lines: all, facts: writerFacts.facts, outline, target, yours, films: films && spare(films, now) });
   const secs = sceneSeconds(now, all), startAt = {}; let clock = 0; now.forEach((s, i) => { startAt[s.id] = clock; clock += secs[i]; });
   const facts_ = (ids) => (ids ?? []).filter((id) => factById[id]), why = Object.fromEntries(r.staged.map((x) => [x.scene_id, x.why]));
   let sets = now.filter((s) => s.visual === "scene3d" && s.scene3d).map((s) => ({ scene_id: s.id, scene3d: s.scene3d, at: startAt[s.id] })); const added = [];
@@ -952,7 +994,7 @@ function wrongTime(x) {
 // options only, a real document scene as its page, and short text; over the cap it is dropped.
 function validateReconstructions(list, scenes, shots, footage, cap, any = false) {
   const byId = Object.fromEntries(scenes.map((s) => [s.id, s]));
-  const taken = new Set([...shots.map((b) => b.scene_id), ...footage.map((f) => f.scene_id)]), out = [];
+  const taken = new Set([...shots.map((b) => b.scene_id), ...footage.map((f) => f.scene_id), ...scenes.filter((s) => s.footage_query).map((s) => s.id)]), out = [];
   for (const x of list) {
     const sc = byId[x.scene_id];
     const why = !sc || !(any || sc.visual === "archive_photo" || CARDS.has(sc.visual)) ? "not a photo or card scene"
@@ -980,10 +1022,18 @@ function validateReconstructions(list, scenes, shots, footage, cap, any = false)
   return out;
 }
 
-// Film only for photo scenes, only from years film existed (1895 on), with a short query, under the cap.
+// Film only for photo scenes, only from years film existed (1895 on), with a short query, under the cap. When the archives
+// were searched first, only what was found, and no film more often than it has parts to show.
 function validateFootage(list, scenes, cap) {
   const byId = Object.fromEntries(scenes.map((s) => [s.id, s])), out = [];
   for (const f of list) {
+    if (films) {
+      const it = films.find((x) => x.id === f.film), sc = byId[f.scene_id];
+      const why = sc?.visual !== "archive_photo" ? "not a photo scene" : sc.footage_query || out.some((o) => o.scene_id === f.scene_id) ? "it plays film already" : !it ? `there is no film "${f.film ?? ""}"`
+        : uses(scenes, it.id) + out.filter((o) => o.film === it.id).length >= it.shots ? `${it.id} is used already` : out.length >= cap ? `over the cap of ${cap}` : "";
+      if (why) console.warn(`  footage: ${f.scene_id} dropped (${why})`); else out.push({ scene_id: f.scene_id, film: it.id, query: it.query, years: it.years });
+      continue;
+    }
     const q = String(f.query ?? "").trim(), n = q.split(/\s+/).filter(Boolean).length;
     let years = Array.isArray(f.years) && f.years.length === 2 ? [...f.years].sort((a, b) => a - b) : null;
     const why = byId[f.scene_id]?.visual !== "archive_photo" ? "not a photo scene"

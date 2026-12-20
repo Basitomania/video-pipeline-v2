@@ -4,11 +4,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { answer, BLOG } from "./film.mjs";
+import { answer, BLOG, REELS } from "./film.mjs";
 
 const dir = process.env.SELFTEST_DIR, real = globalThis.fetch;
 if (!dir) throw new Error("stand-ins.mjs is only for tests/run.mjs");
 const note = (x) => fs.appendFileSync(path.join(dir, "requests.jsonl"), JSON.stringify(x) + "\n");
+const requestsOf = (service) => fs.readFileSync(path.join(dir, "requests.jsonl"), "utf8").split("\n").filter((l) => l.includes(`"service":"${service}"`)).length;
 const json = (x, status = 200) => new Response(JSON.stringify(x), { status, headers: { "content-type": "application/json" } });
 
 // Fields an answer leaves out, from the JSON schema in the request: null if allowed, else the emptiest valid value.
@@ -63,9 +64,37 @@ function speech(body) {
 function commons(url) {
   const q = url.searchParams.get("gsrsearch") ?? "", v = (value) => ({ value });
   note({ service: "commons", query: q });
+  if (/filetype:video/.test(q)) return json(process.env.SELFTEST_FILM === "late" && requestsOf("commons") > 3 ? { query: { pages: { 1: { title: "File:Canal at work, 1912.webm", imageinfo: [{ url: "https://upload.wikimedia.org/late.webm", descriptionurl: "https://commons.wikimedia.org/wiki/late", mime: "video/webm", size: 20971520, height: 480, duration: 40, extmetadata: { LicenseShortName: v("Public domain"), DateTimeOriginal: v("1912") } }] } } } } : process.env.SELFTEST_FILM ? { error: { code: "too-busy", info: "Search is currently too busy." } } : {}); // as Commons says it, in a good answer
   const page = (index, name, licence) => ({ index, title: `File:${name}.jpg`, imageinfo: [{ url: `https://upload.wikimedia.org/${encodeURIComponent(name)}.jpg`, thumburl: "", descriptionurl: `https://commons.wikimedia.org/wiki/${encodeURIComponent(name)}`,
     width: 1200, height: 900, size: 50000, mime: "image/jpeg", extmetadata: { LicenseShortName: v(licence), Artist: v("Test artist"), DateTimeOriginal: v("1903") } }] });
   return json({ query: { pages: { 1: page(1, `${q} best`, "CC BY-NC 4.0"), 2: page(2, q, "Public domain") } } });
+}
+
+// With $SELFTEST_FILM the Internet Archive has these reels, whatever is searched for.
+function reels(url) {
+  if (url.pathname.startsWith("/download/")) { note({ service: "download", file: url.pathname }); return new Response(fs.readFileSync(path.join(dir, "reel.mp4"))); }
+  note({ service: "archive" }); const id = url.pathname.match(/^\/metadata\/(.+)/)?.[1];
+  if (id) { const r = REELS.find((x) => x.identifier === id); return json({ metadata: { sound: r.sound, shotlist: r.shotlist }, files: [{ name: `${id}.mp4`, size: String(20 * 1048576), height: "480", length: String(r.length) }] }); }
+  return json(url.pathname === "/advancedsearch.php" ? { response: { docs: REELS } } : {});
+}
+
+// Europeana, as its records really come: one with everything; one without its size, which its host gives; one whose date is only
+// in the record, at an archive that wants no programs; and three that are no use: several dates, a page, a closed licence.
+function europeana(url, init) {
+  const key = new Headers(init.headers).get("x-api-key"); note({ service: "europeana", path: url.pathname, q: url.searchParams.getAll("qf"), query: url.searchParams.get("query"), keyInAddress: /test-key|wskey/.test(url.href) });
+  if (key !== "test-key") return json({ success: false, error: "Invalid API key" }, 401);
+  const file = (id) => `https://${id === "hand" ? "closed" : "film"}.example.org/files/${id}.mp4`;
+  const item = (id, title, year, rights = "http://creativecommons.org/publicdomain/mark/1.0/") => ({ id: `/1/${id}`, guid: `https://www.europeana.eu/item/1/${id}?utm_source=api`, title: [title], ...(year ? { year } : {}), rights: [rights], dataProvider: ["Test Filmarchief"], edmIsShownBy: [file(id)], edmIsShownAt: [`https://closed.example.org/media/${id}`] });
+  const dated = [item("good", "Opening van het kanaal", ["1914"], "https://creativecommons.org/licenses/by-sa/3.0/"), item("dates", "Het kanaal", ["1914", "1998"]), item("page", "Een speler", ["1914"]), item("nc", "Niet vrij", ["1914"], "http://creativecommons.org/licenses/by-nc/4.0/"), item("nosize", "Zonder maat", ["1914"])];
+  if (url.pathname.endsWith("search.json")) return json({ success: true, items: url.searchParams.getAll("qf").some((q) => q.startsWith("YEAR")) ? dated : [...dated, item("hand", "Weeknummer 14-33"), item("late", "Weeknummer 75-34")] });
+  const id = url.pathname.split("/").at(-1).replace(".json", ""), made = { hand: "#1914-08-15", late: "#1975-01-01" }[id];
+  return json({ success: true, object: { proxies: [{ europeanaProxy: true, ...(made ? { dctermsCreated: { def: [made] } } : {}) }, { dcDescription: { nl: ["Schepen varen door de sluizen"], en: ["Ships pass through the locks"] } }],
+    aggregations: [{ webResources: [{ about: file(id), ebucoreHeight: 480, ...(["nosize", "hand"].includes(id) ? {} : { ebucoreHasMimeType: id === "page" ? "text/html" : "video/mp4", ebucoreFileByteSize: 20971520, ebucoreDuration: "90000" }) }] }] } });
+}
+function filmHost(url, init) {
+  note({ service: "film-host", host: url.hostname, path: url.pathname, method: init.method ?? "GET" });
+  if (url.pathname === "/robots.txt") return new Response(url.hostname.startsWith("closed") ? "User-agent: *\nDisallow: /files/\n" : "User-agent: BadBot\nDisallow: /\n\nUser-agent: *\nDisallow: /admin/\n");
+  return new Response(null, { headers: { "content-type": "video/mp4", "content-length": "31457280" } });
 }
 
 // YouTube: one search finds a film, a Short and a film that is also in the channel's list. The key must not be in the address.
@@ -86,8 +115,11 @@ globalThis.fetch = async (input, init = {}) => {
   if (host === "api.anthropic.com" && url.pathname === "/v1/messages") return claude(init.body);
   if (host === "api.elevenlabs.io" && url.pathname.endsWith("/with-timestamps")) return speech(init.body);
   if (host === "www.googleapis.com" && url.pathname.startsWith("/youtube/v3/")) return youtube(url, init);
+  if (host === "api.europeana.eu") return europeana(url, init);
+  if (["film.example.org", "closed.example.org"].includes(host)) return filmHost(url, init);
   if (host === "commons.wikimedia.org") return commons(url);
   if (host === "upload.wikimedia.org") { note({ service: "download", file: decodeURIComponent(url.pathname.slice(1)) }); return new Response(fs.readFileSync(path.join(dir, "photo.jpg"))); }
+  if (host === "archive.org" && process.env.SELFTEST_FILM) return reels(url);
   if (host === "archive.org" || host.endsWith("wikisource.org")) { note({ service: "archive" }); return json({}); }
   note({ service: "BLOCKED", host });
   throw new Error(`the test is offline, and something asked for ${host}`);

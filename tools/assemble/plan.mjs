@@ -401,7 +401,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       const name = `${c.sc.id}.footage.mp4`;
       fs.copyFileSync(path.join(assetDir, a.video), path.join(pub, name));
       const seconds = +execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path.join(pub, name)]).toString().trim();
-      footage = { file: name, seconds };
+      footage = { file: name, seconds, ...(a.film_label ? { label: a.film_label } : {}) }; // "Period film, Panama, 1906"
       visual = "footage";
     }
     if (visual === "board") {

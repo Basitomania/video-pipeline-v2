@@ -4,18 +4,12 @@
 //
 // YouTube's rules, kept here: what it returns is deleted after 30 days (KEEP_DAYS), it is shown as YouTube gave it, and no
 // score of our own is worked out from it.
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { keyOf } from "./keys.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../.."), API = "https://www.googleapis.com/youtube/v3";
+const API = "https://www.googleapis.com/youtube/v3";
 export const KEEP_DAYS = 30;
 
-export function youtubeKey() {
-  if (process.env.YOUTUBE_API_KEY) return process.env.YOUTUBE_API_KEY.trim();
-  const f = path.join(ROOT, ".env");
-  return fs.existsSync(f) ? fs.readFileSync(f, "utf8").match(/^\s*YOUTUBE_API_KEY\s*=\s*["']?([^"'\s#]+)/m)?.[1] : undefined;
-}
+export const youtubeKey = () => keyOf("YOUTUBE_API_KEY");
 
 // "@name", "UC..." or the address of a channel's page -> { handle } or { id }; null if it is none of these.
 export function channelOf(text) {

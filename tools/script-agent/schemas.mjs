@@ -110,6 +110,7 @@ export const ChapterScenes = z.object({
     on_screen_text: z.array(z.string()).describe("At most 3 short items"),
     asset_needed: z.string().describe("For archive_photo, archive_footage and document: the specific real item; else empty"),
     asset_query: z.string().describe("For archive_photo and document: 2 to 6 search words for an archive (Wikimedia Commons, Library of Congress, Internet Archive), e.g. 'Edward Grey portrait 1906'; else empty"),
+    film: z.string().describe("For archive_footage: the id of a film in <film>, e.g. 'A1'; else empty"),
     quote: z.string().describe("For document: the exact words to highlight on the page, copied from a fact's evidence; else empty"),
     map: z.object({
       center: z.array(z.number()).describe("[longitude, latitude]"),
@@ -264,6 +265,27 @@ const Staged = {
   fact_ids: z.array(z.string()).describe("The facts the stamp, figure and lines rest on; empty only if there are none"),
 };
 
+// Real film, looked for before the shots are planned (film.mjs): what to look for, then what each reel shows.
+export const FilmSubjects = z.object({
+  subjects: z.array(z.object({
+    subject: z.string().describe("What we hope to see, in 3 to 10 words"),
+    line_ids: z.array(z.string()).describe("The lines of the script that talk about it"),
+    year: z.number().nullable().describe("The year of the event those lines tell; null if they are about a place or thing"),
+    years: z.array(z.number()).describe("[from, to]: the years in which film of it would still be honest to show here"),
+    queries: z.array(z.string()).describe("1 to 4 searches of 2 to 4 words, most exact first, e.g. 'Roosevelt Panama', 'Culebra Cut'"),
+  })).describe("Best first; empty if a camera saw none of it"),
+});
+export const FilmRead = z.object({
+  films: z.array(z.object({
+    subject: z.string().describe("The subject's id, e.g. 'T1'"),
+    film: z.number().describe("The film's number within that subject"),
+    shows: z.enum(["event", "period", "staged", "other"]),
+    quote: z.string().describe("2 to 12 consecutive words copied exactly from the record that prove it; else empty"),
+    place: z.string().describe("Where it was filmed, in the record's words; else empty"),
+    what: z.string().describe("One plain sentence: what is in the picture, or what is wrong with it"),
+  })).describe("Every film, best first within its subject"),
+});
+
 // The evidence board, planned once over the whole video: a few text-card scenes become board shots
 // that pin up the story's people, terms and turning points (laid out by tools/assemble/board.mjs).
 // The other text cards get a backdrop: a photo or page from another scene, shown darkened behind the card.
@@ -289,6 +311,7 @@ export const BoardPlan = z.object({
   })).describe("For each remaining text card, the photo or page to show behind it; leave a card out when nothing fits"),
   footage: z.array(z.object({
     scene_id: z.string().describe("An archive_photo scene where real film would show the same subject"),
+    film: z.string().describe("The id of a film in <film>, when that list is given; else empty"),
     query: z.string().describe("2 to 6 words naming the filmed subject as an archive would catalogue it, e.g. 'Panama Canal locks'"),
     years: z.array(z.number()).describe("[from, to]: the years the film should come from, around the event"),
   })).describe("A few photo scenes to try real archive film for (the photo stays if none is found); empty if none fit"),
@@ -308,6 +331,7 @@ export const TargetPlan = z.object({
   })).describe("Strongest first; empty if none fit"),
   film: z.array(z.object({
     scene_id: z.string().describe("A photo shot that real film could play instead of"),
+    film: z.string().describe("The id of a film in <film>, when that list is given; else empty"),
     query: z.string().describe("2 to 6 words naming the filmed subject as an archive would catalogue it"),
     years: z.array(z.number()).describe("[from, to]: around the event"),
     why: z.string().describe("One sentence"),

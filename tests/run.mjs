@@ -28,7 +28,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "selftest-")), slug = path.bas
 const made = [path.join(root, "remotion", "public", slug), path.join(root, "out", "package", slug)]; // what the tools write outside the project
 const shown = path.join(root, "out", "selftest"), expectedFile = path.join(here, "expected", "shots.json");
 const P = (...a) => path.join(project, ...a), J = (f) => JSON.parse(fs.readFileSync(f, "utf8")), W = (f, x) => fs.writeFileSync(f, JSON.stringify(x, null, 2));
-const env = { ...process.env, SELFTEST_DIR: tmp, NODE_OPTIONS: `--import=${pathToFileURL(path.join(here, "stand-ins.mjs"))}`, ANTHROPIC_API_KEY: "test", ELEVENLABS_API_KEY: "test", PYTHONDONTWRITEBYTECODE: "1" };
+const env = { ...process.env, SELFTEST_DIR: tmp, NODE_OPTIONS: `--import=${pathToFileURL(path.join(here, "stand-ins.mjs"))}`, ANTHROPIC_API_KEY: "test", ELEVENLABS_API_KEY: "test", EUROPEANA_API_KEY: "", PYTHONDONTWRITEBYTECODE: "1" };
 for (const k of ["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_PROFILE"]) delete env[k];
 
 const running = new Set();
@@ -66,7 +66,7 @@ async function step(name, fn) {
 function cleanUp() {
   for (const c of running) stop(c);
   if (flag("keep")) return;
-  for (const d of [...made, tmp, `${tmp}-2`, `${tmp}-3`, `${tmp}-shots`]) if (path.basename(d).startsWith("selftest-")) fs.rmSync(d, { recursive: true, force: true });
+  for (const d of [...made, tmp, `${tmp}-2`, `${tmp}-3`, `${tmp}-4`, `${tmp}-shots`]) if (path.basename(d).startsWith("selftest-")) fs.rmSync(d, { recursive: true, force: true });
 }
 for (const s of ["SIGINT", "SIGTERM"]) process.on(s, () => { cleanUp(); process.exit(130); });
 
@@ -208,7 +208,7 @@ async function script() {
   put("That was 77 days. ‘A zebra crossed the road’ he said."); const F = JSON.parse(factsWere); F.facts.find((f) => f.id === L.fact_ids[0]).claim += " Corrected."; W(P("facts.json"), F); is("and so is a line whose fact changed", look()[0], both); fs.writeFileSync(P("facts.json"), factsWere);
   takeBackLineRight(project, L.id, "numbers"); is("a line's answer can be taken back, once", [look(), fs.existsSync(P("script-right.json")), no(() => takeBackLineRight(project, L.id, "numbers"))], [[both, []], false, true]); fs.writeFileSync(P("lines.json"), linesWere);
   is("cards get their backdrops", [by["C2-S3"].backdrop, by["C2-S8"].backdrop], ["C1-S2", "C2-S2"]);
-  is("film is planned for a photo scene", by["C2-S6"].footage_query, "Panama Canal opening");
+  is("where the archives have no film, the photo stays and none is planned", [by["C2-S6"].visual, by["C2-S6"].footage_query, J(P("archive-film.json")).films], ["archive_photo", undefined, []]);
   const aim = J(P("target.json")), { ideasOf, answerIdea } = await import(path.join(root, "tools/lib/target.mjs"));
   is("changes that would hurt the film are refused", [aim.changes.length, aim.dropped.map((d) => d.scene_id)], [0, ["C2-S2", "C1-S2", "C9-S9"]]);
   is("what still misses the target is said", aim.left.length > 0 && aim.left.every((l) => "why" in l), true);
@@ -267,9 +267,9 @@ async function limits() {
   W(D("shorts.json"), { shorts: [{ id: "S1", lines: [], scenes: [{ line_id: "S1-L1", from: "C2-S2" }, { line_id: "S1-L1", from: "C2-S5" }] }] });
   const before = requests("claude", dir).length, again = { SELFTEST_REPLAN: "1" };
   is("planning again can be stopped too", await refused(() => agent(["--from", "polish", "--max-usd", "2.2"], again), limit));
-  is("a run stopped before the upload text", await refused(() => agent(["--max-usd", "0.9"], again), /Stopped before package/)); // the changes below must outlive this stop
+  is("a run stopped before the upload text", await refused(() => agent(["--max-usd", "1.2"], again), /Stopped before package/)); // the changes below must outlive this stop
   await agent(["--max-usd", "50"], again);
-  const late = ["polish", "polish-check", "story-view", "scenes", "continuity", "board", "target", "package"], only = (list) => count(list.filter((r) => late.includes(r.stage)));
+  const late = ["polish", "polish-check", "story-view", "film", "scenes", "continuity", "board", "target", "package"], only = (list) => count(list.filter((r) => late.includes(r.stage)));
   is("and goes on without starting over", count(requests("claude", dir).slice(before)), only(requests("claude")));
   const now = J(D("scenes.json")).scenes, on = (words) => now.find((x) => x.starts_at === words), kept = J(D("overrides.json"));
   is("your words follow their moment to its new number", [on("a zone ten miles").id, on("a zone ten miles").on_screen_text], ["C2-S4", ["Ten miles, in my words"]]);
@@ -340,6 +340,77 @@ async function story() {
   is("nothing here asked for the internet", requests("BLOCKED", dir), []);
 }
 
+// A fourth copy, for which the archives have film: what may be called what, where it goes, and what is shown of it.
+async function realFilm() {
+  const { licenceOf, doubts, unfit, settleFilm, fitFilm, chapterOf } = await import(path.join(root, "tools/lib/archive-film.mjs")), rank = (x) => licenceOf(x, 2026).rank, pd = "http://creativecommons.org/publicdomain/zero/1.0/";
+  is("rights: a known collection, the National Archives and great age hold; an uploader's word does not", [{ collection: "prelinger", licenseurl: pd }, { collection: ["usgovfilms"], creator: "National Archives", year: 1944 }, { collection: "opensource_movies", year: 1930 }, { collection: "opensource_movies", year: 1931, licenseurl: pd }, { collection: "opensource_movies", year: 1931 }, { licenseurl: "https://creativecommons.org/licenses/by-nc/4.0/", year: 1910 }].map(rank), [0, 0.5, 0.7, 2, 9, 9]);
+  is("sound in 1912 and colour put in by software are doubted", [doubts({ year: 1912, sound: "Sd" }), doubts({ year: 1912, sound: "Si", color: "B&W" }), doubts({ year: 1914, title: "Canal, restored", id: "x-s-ai-1910s" }), doubts({ year: 1914, title: "Main street, Spain" })].map(Boolean), [true, false, true, false]);
+  const c = (title, year, more = {}) => ({ title, year, url: title, page: title, rank: 0, licence: "Public domain", mb: 20, seconds: 60, description: "", ...more }), T = (found, year = 1903) => [{ id: "T1", subject: "x", year, years: [1898, 1910], line_ids: ["L1"], query: "x", found }], R = (film, shows, quote, place = "") => ({ subject: "T1", film, shows, quote, place, what: "w" });
+  const told = settleFilm(T([c("Ships at Colon", 1903), c("Ships at Colon again", 1899), c("Ships at Colon later", 1908), c("No date here", null), c("Too late by far", 1920)]), [R(0, "event", "ships at colon", "Colon"), R(1, "event", "ships at colon", "Havana"), R(2, "period", "ships at colon"), R(3, "event", "no date"), R(4, "period", "too late")]);
+  is("only film made then is the event; other film says its year, and a place only the catalogue names", told.films.map((f) => [f.kind, f.label]), [["event", "Filmed in 1903"], ["period", "Period film, 1899"]]);
+  is("the rest is left out, with the reason", told.left_out.map((x) => x.why), ["two better ones were found", "the catalogue gives no date", "made in 1920, outside 1898 to 1910"]);
+  const both = T([c("The canal, 1901", 1904), c("Ships", 1905, { description: "Ships at the countryside of Gatun" }), c("The canal, 1890", 1905)]); both.push({ ...both[0], id: "T2", line_ids: ["L2"], found: [both[0].found[1]] });
+  const shared = settleFilm(both, [R(0, "event", "the canal 1901"), R(1, "period", "ships at the countryside", "the countryside of Gatun"), R(2, "period", "the canal 1890"), { ...R(0, "period", "ships at the countryside", "Gatun"), subject: "T2" }]);
+  is("a film with two years gives both and is never the event; a description is no place", shared.films.map((f) => f.label), ["Period film, 1901 to 1904", "Period film, 1905"]);
+  is("one that suits two subjects is kept once, for the lines of both", [shared.films[1].line_ids, shared.none, shared.left_out.map((x) => x.why)], [["L1", "L2"], [], ["its title says 1890 and its date 1905"]]);
+  const { near } = await import(path.join(root, "tools/lib/archive-film.mjs")); is("a film whose record never speaks of it is not read", [near(c("Canal at Panama", 1912), ["Panama Canal"]), near(c("State of the Union", 2010), ["Panama Canal", "Canal Zone"])], [true, false]);
+  is("a film too big to fetch, or too small to see, is left out", [unfit(c("a", 1903, { mb: 900 }), null), unfit(c("a", 1903, { height: 120 }), null)].every(Boolean));
+  const shares = { "3d": 50, photos: 40, footage: 10 }; is("the target for film is what the archives can fill, and the rest goes to the others", [fitFilm({ shares }, [{ shots: 1 }], 700).shares, fitFilm({ shares }, [], 700).shares.footage, fitFilm({ shares }, [{ shots: 3 }], 100).shares], [{ "3d": 55, photos: 44, footage: 1 }, 0, shares]);
+  is("a film is offered to one chapter only", chapterOf({ line_ids: ["L1", "L2", "L3"] }, [{ id: "L1", chapter: "C1" }, { id: "L2", chapter: "C2" }, { id: "L3", chapter: "C2" }]), "C2");
+
+  // Europe's archives, in a program of its own so that the stand-in answers.
+  const eu = async (key) => { const at = path.join(tmp, "europeana"); fs.mkdirSync(at, { recursive: true }); const was = requests("europeana", at).length;
+    const out = await sh("node", ["--input-type=module", "-e", `const m = await import(${JSON.stringify(pathToFileURL(path.join(root, "tools/lib/archive-film.mjs")).href)}); const found = await m.europeana("Panama kanaal", [1910, 1916]); console.log("=>" + JSON.stringify({ found: found.map((c) => ({ ...c, unfit: m.unfit(c, [1910, 1916]) })), lost: m.net.lost, sources: m.sources() }));`], { env: { ...env, SELFTEST_DIR: at, EUROPEANA_API_KEY: key } });
+    return { ...JSON.parse(out.split("=>")[1]), out, asked: requests("europeana", at).slice(was), hosts: requests("film-host", at) }; };
+  const [off, bad, on] = [await eu(""), await eu("wrong"), await eu("test-key")], good = on.found[0];
+  is("without a key Europe is not searched, and it does not claim to be", [off.asked.length, off.lost, off.sources], [0, 0, ["Internet Archive", "Wikimedia Commons"]]);
+  is("a refused key is said, not taken for nothing found", [bad.found.length, bad.lost, /refused.*Check its key/.test(bad.out), bad.out.includes("wrong"), bad.asked.length], [0, 1, true, false, 1]);
+  is("a European film comes with its rights, size, length and archive", [good.title, good.year, good.licence, good.rank, good.mb, good.seconds, good.creator, good.page, good.unfit], ["Opening van het kanaal", 1914, "CC BY-SA 3.0", 1, 20, 90, "Test Filmarchief", "https://www.europeana.eu/item/1/good", ""]);
+  const of = (title) => on.found.find((c) => c.title === title) ?? {};
+  is("what its record leaves out is looked for: the size at its host, the date in the record", [of("Zonder maat").mb, of("Zonder maat").unfit, of("Weeknummer 14-33").year, of("Weeknummer 14-33").description], [30, "", 1914, "Ships pass through the locks Schepen varen door de sluizen"]);
+  is("an archive that wants no programs is not asked for its files, and you are told", [of("Weeknummer 14-33").by_hand, of("Weeknummer 14-33").unfit, on.hosts.filter((r) => r.host.startsWith("closed")).map((r) => r.path), good.by_hand], [true, "", ["/robots.txt"], undefined]);
+  is("one with several dates is not used; a page, a closed licence and other years are not offered", [on.found.length, of("Het kanaal").unfit], [4, "the catalogue gives several dates (1914, 1998)"]);
+  is("it asks only for free film, with the key in no address", [on.asked[0].q, on.asked[0].query, on.asked.some((r) => r.keyInAddress)], [["TYPE:VIDEO", "YEAR:[1910 TO 1916]"], "panama AND kanaal", false]);
+  // Commons too busy at first, and free when it is asked once more.
+  const at2 = path.join(tmp, "busy"); fs.mkdirSync(at2); const late = await sh("node", ["--input-type=module", "-e", `const { findFilm } = await import(${JSON.stringify(pathToFileURL(path.join(root, "tools/script-agent/film.mjs")).href)}); const give = { subjects: [{ subject: "x", line_ids: ["L1"], year: null, years: [1910, 1916], queries: ["canal work"] }], read: [] }; let found; const r = await findFilm({ topic: "t", lines: [{ id: "L1", text: "t" }], facts: [], want: 1, once: async (n, make) => give[n] ?? (found = await make()) }); console.log("=>" + JSON.stringify([found.lost, found.by.T1.map((f) => f.title), r.lost ?? 0]));`], { env: { ...env, SELFTEST_DIR: at2, SELFTEST_FILM: "late" } });
+  is("a search Commons had no time for is made again", JSON.parse(late.split("=>")[1]), [0, ["Canal at work, 1912"], 0]);
+  const { allowed } = await import(path.join(root, "tools/lib/archive-film.mjs")), says = "User-agent: Other\nDisallow: /\n\nUser-agent: x\nUser-agent: *\nAllow: /files/free/\nDisallow: /files/ # no\nDisallow: /*?q=\nDisallow: /end$\n";
+  is("robots.txt is read as it is meant", ["/media/1", "/files/a.mp4", "/files/free/a.mp4", "/media?q=x", "/end", "/ending"].map((p) => allowed(says, p)), [true, false, true, false, false, true]);
+
+  const dir = `${tmp}-4`, D = (...a) => path.join(dir, ...a), e4 = { env: { ...env, SELFTEST_DIR: dir, SELFTEST_FILM: "1" } }, only = (stage) => requests("claude", dir).filter((r) => r.stage === stage).length; fs.mkdirSync(dir);
+  const agent = (...extra) => sh("node", [path.join(root, "tools/script-agent/run.mjs"), "--topic", TOPIC, "--minutes", "2", "--out", dir, "--mix", "3d=15,board=10,footage=25,photos=20,maps=10,documents=10,data=5,quotes=5", "--max-usd", "50", ...extra], e4), run = (file, ...a) => sh("node", [path.join(root, "tools", file), ...a, "--project", dir], e4);
+  W(D("film.json"), { chapter_cards: "opening" }); // the film's own settings, which are something else
+  const said = await agent(), film = J(D("archive-film.json")), by = () => Object.fromEntries(J(D("scenes.json")).scenes.map((s) => [s.id, s])), order = requests("claude", dir).map((r) => r.stage);
+  is("film is looked for before any shot is planned", [order.indexOf("film") < order.indexOf("scenes"), only("film"), only("film-read")], [true, 1, 1]);
+  is("what was found, and as what", film.films.map((f) => [f.id, f.label, f.film.title, f.line_ids, f.shots]), [["A1", "Filmed in 1914", "Opening of the Panama Canal", ["C2-L5"], 3], ["A2", "Period film, Gatun, 1912", "Panama Canal locks", ["C2-L5"], 1]]);
+  is("acted, unproven and wrongly dated film is left out", film.left_out.map((x) => x.title).sort(), ["Panama Canal with narration", "Panama Canal, rare", "Scenes", "The battle of the canal"]);
+  is("it says where it looked", film.sources, ["Internet Archive", "Wikimedia Commons"]);
+  is("an archive that did not answer is not called empty", [film.lost > 0, /got no answer/.test(said)], [true, true]);
+  is("a shot plays what was found, and one that does not exist becomes a photo", [by()["C2-S6"].footage_film, by()["C2-S6"].visual, by()["C2-S8"].visual], ["A1", "archive_photo", "archive_photo"]);
+  is("what is left over goes to one more shot, once", [by()["C2-S8"].footage_film, by()["C1-S2"].footage_film], ["A2", undefined]);
+  const { agentOf } = await import(path.join(root, "tools/lib/agent.mjs")); is("the Studio says where each film plays", agentOf(dir).film.found.map((f) => [f.kind, f.shots]), [["event", ["C2-S6"]], ["period", ["C2-S8"]]]);
+
+  // Fetched after a yes: the found film itself, its label, and two shots of one reel that show different parts of it.
+  const all = J(D("scenes.json")); all.scenes.find((s) => s.id === "C2-S3").visual = "archive_photo"; Object.assign(all.scenes.find((s) => s.id === "C2-S3"), { footage_film: "A1", footage_query: "x", footage_years: [1910, 1916] }); W(D("scenes.json"), all);
+  const asked = requests("archive", dir).length; await run("assets/footage.mjs"); is("film that was found already is not searched for again", requests("archive", dir).length, asked);
+  is("no film comes without a yes", await refused(() => run("assets/footage.mjs", "--download"), /approve/), true);
+  execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x240:r=10:d=70", "-pix_fmt", "yuv420p", D("reel.mp4")]);
+  await run("approve.mjs", "film", "--yes"); await run("assets/footage.mjs", "--download");
+  const got = J(D("assets", "assets.json")), cut = (id) => J(D("assets", "footage.json"))[id].cut, [p, q] = ["C2-S3", "C2-S6"].map(cut);
+  is("period film keeps its label", [got["C2-S8"].film_label, got["C2-S6"].film_label], ["Period film, Gatun, 1912", "Filmed in 1914"]);
+  is("one reel is fetched once, and no part of it is shown twice", [requests("download", dir).filter((r) => /opening/.test(r.file)).length, p.start + p.seconds <= q.start || q.start + q.seconds <= p.start], [1, true]);
+
+  // Film its archive will not give to a program: nothing to approve or fetch, and it is used once you have put it there.
+  const kept = J(D("archive-film.json")); kept.films.find((f) => f.id === "A2").film.by_hand = true; W(D("archive-film.json"), kept); for (const f of ["C2-S8.src.mp4", "C2-S8.mp4"]) fs.rmSync(D("assets", "footage", f));
+  await run("assets/footage.mjs"); const fetched = requests("download", dir).length, told2 = await run("assets/footage.mjs", "--download", "--only", "C2-S8");
+  is("such film is left for you to download, with where to save it", [/download it yourself from .*C2-S8\.src\.mp4/.test(told2), requests("download", dir).length === fetched, fs.existsSync(D("assets", "footage", "C2-S8.mp4"))], [true, true, false]);
+  fs.copyFileSync(D("reel.mp4"), D("assets", "footage", "C2-S8.src.mp4")); await run("assets/footage.mjs", "--download", "--only", "C2-S8"); is("and is used once it is there", fs.existsSync(D("assets", "footage", "C2-S8.mp4")));
+
+  // A film planned before this step existed goes on as it was.
+  fs.rmSync(D("archive-film.json")); const before = only("film"); await agent("--from", "target"); is("a film planned before this is left alone", [only("film"), fs.existsSync(D("archive-film.json")), J(D("film.json"))], [before, false, { chapter_cards: "opening" }]);
+  is("nothing here asked for the internet", requests("BLOCKED", dir), []);
+}
+
 async function assets() {
   await tool("assets/search.mjs");
   const found = J(P("assets", "candidates.json"));
@@ -355,7 +426,7 @@ async function assets() {
   // A page and a film, as a person would add them.
   fs.copyFileSync(P("page.jpg"), P("assets", "C2-S2.jpg")); fs.mkdirSync(P("assets", "footage"), { recursive: true }); fs.copyFileSync(P("film.mp4"), P("assets", "footage", "C2-S6.mp4"));
   a["C2-S2"] = { images: ["C2-S2.jpg"], credit: "Test page. Public domain", highlights: [{ box: [200, 700, 1000, 750], say: "the use, occupation and" }] };
-  a["C2-S6"].video = "footage/C2-S6.mp4"; W(P("assets", "assets.json"), a);
+  a["C2-S6"].video = "footage/C2-S6.mp4"; a["C2-S6"].film_label = "Period film, Panama, 1913"; W(P("assets", "assets.json"), a);
 }
 
 async function voice() {
@@ -400,6 +471,7 @@ async function plan() {
   is("every shot is there, in its kind", Object.fromEntries(timeline.clips.map((c) => [c.id, c.visual])), KINDS);
   const { cardsOf, mustCredit } = await import(path.join(root, "tools/lib/film.mjs")), { buildPlan } = await import(path.join(root, "tools/assemble/plan.mjs"));
   is("only a photo that is free without one goes uncredited", ["A. Public domain, via X", "CC0, via X", "No restrictions, via X", "B. CC BY 4.0, via X", "C. CC BY-SA 3.0, public domain in the US", "© Me", "Me. Mine", ""].map(mustCredit), [false, false, false, true, true, true, true, true]);
+  { const f = timeline.clips.find((c) => c.visual === "footage"); is("period film says on screen that it is", f.footage.label, "Period film, Panama, 1913"); }
   const pd = timeline.clips.filter((c) => /public domain/i.test(c.credit)); is("a page keeps its source", pd.length > 0 && pd.every((c) => ["document", "footage"].includes(c.visual)));
   // No cards, but the music still has its moment: the first shot starts at once and the voice comes after the same pause.
   const o = buildPlan(project, { chapterCards: "opening" }), voiceAt = J(P("audio", "captions.json")).lines[0].start, n = o.clips.length;
@@ -625,7 +697,7 @@ try {
   const apart = Promise.all([step("Code is valid", code), step("Small parts", parts), step("Git holds no media or keys", gitClean), step("Ideas and the news check", ideas)]);
   await ready;
   if (await step("Script agent", script)) {
-    const both = await Promise.all([step("Archive pictures", assets), step("Voice", voice), step("Limit, going on, own changes", limits), step("Story", story)]);
+    const both = await Promise.all([step("Archive pictures", assets), step("Voice", voice), step("Limit, going on, own changes", limits), step("Story", story), step("Archive film", realFilm)]);
     if (both.every(Boolean) && await step("Plan", plan)) {
       await step("Notes and corrections", notes);
       await step("Changes to a shot", shots);

@@ -96,7 +96,7 @@ node tools/script-agent/run.mjs --topic "..." --minutes 35 --out projects/<slug>
 
 Research → fact sheet → outline (chapters), checked for holes → top-up research for gaps → per chapter:
 write → fact-check at source → revise and re-check → polish and re-check, then the story check over the whole script,
-then a scene plan per chapter, one continuity read of the whole script (do the setups pay off? repeats? contradictions?), one evidence-board plan over the whole video (which text-card scenes become board shots),
+then a search for real film of the story, then a scene plan per chapter, one continuity read of the whole script (do the setups pay off? repeats? contradictions?), one evidence-board plan over the whole video (which text-card scenes become board shots),
 and a fact-check of everything written on screen.
 Everything is saved under `projects/<slug>/chapters/<id>/`, so a stopped run goes on when you give the same command again: only
 what is missing is made. `--from <stage>` redoes a stage onward; what it replaces is kept in `stages.before-<time>/`.
@@ -188,6 +188,40 @@ Never asked for: searches, drafts, previews, single chapters or shots, and the f
 
 Outputs: `script.md`, `narration.txt`, `lines.json` (lines with chapters), `scenes.json`, `chapters.json`, `facts.json`.
 
+### Real film comes first
+
+Before any shot is planned, the `film` stage looks for real film of the story, so that shots are planned around what exists
+(`tools/script-agent/film.mjs`; two requests, $0.20 measured on a 10-minute film; the search itself is free, takes a few minutes and downloads nothing).
+
+1. The model names what a camera plausibly filmed, with the years in which film of it would still be honest to show.
+2. The Internet Archive (US National Archives, early Library of Congress films, Prelinger, newsreels) and Wikimedia Commons are searched.
+3. The model reads each film's catalogue record and says what it shows, quoting the record.
+
+Then the rules in `tools/lib/archive-film.mjs` decide:
+
+| | |
+|---|---|
+| Rights | a known public-domain collection, the US National Archives, Prelinger, an open licence, or published more than 95 years ago (free in the US; other countries can differ). An uploader's own claim is not enough |
+| Date | the catalogue must give one that can be true: no sound in 1912, no ship that was not built yet, nothing coloured or sharpened by software. If its title names another year, the label gives both |
+| What it shows | the quote has to be in the record. Fiction and re-enactments are left out |
+| The event itself | only if it was made that year or the next |
+| Period film | anything else that fits: used only over general words, and the screen says so ("Period film, Panama, 1912") |
+
+What was found, what was left out and why is in `archive-film.json` and in the Studio (Script agent, Real film). If the archives have less than the
+target for film, the other kinds take the time. A story that ends before 1895 is not searched for. A film whose shots were planned
+before this stage existed is left alone unless you ask (`--from film`, which plans its pictures again). The Library of
+Congress refuses automated searches, so its own site is not searched.
+
+**Europe's archives** are searched too once `EUROPEANA_API_KEY` is in `.env`. The key is free: make an account on europeana.eu and
+request a Personal key under [Manage API keys](https://www.europeana.eu/account/api-keys). A Personal key is for one person's own,
+non-production use; for a service or work at scale, Europeana asks for a Project key. Only film marked public domain, CC0, CC BY or CC BY-SA is
+asked for, and only where the record names the film file itself. Searches are made in the country's language as well.
+Before a file is touched, its host's `robots.txt` is read. Some archives, the Dutch Open Images among them, let you reuse their film but ask
+programs not to fetch it: those are found and planned with, and you download them from their page. The film search says where to save each one.
+
+The **US National Archives' own catalogue** is not searched: the terms of its API ask that nothing it returns is stored, and this
+pipeline keeps the record of every film as its proof. Many of its reels are found through the Internet Archive.
+
 ### The visual mix
 
 Set what share of screen time each kind of picture should get, and the scene planner works towards it:
@@ -200,7 +234,7 @@ node tools/mix.mjs --default --set balanced                               # for 
 node tools/script-agent/run.mjs --topic "..." --mix "corvid, quotes=5"    # or straight away, for a new video
 ```
 
-Kinds: `3d` (Blender sets and city aerials), `photos`, `maps`, `documents`, `board`, `data`, `footage`, `quotes`.
+The default, `balanced`, aims for 8% archive film where it exists. Kinds: `3d` (Blender sets and city aerials), `photos`, `maps`, `documents`, `board`, `data`, `footage`, `quotes`.
 It is an aim, not a quota: the planner is told never to choose a picture that does not show what is being said.
 
 **The plan is held to it.** After the board, 3D and film are planned, the `target` stage measures the plan and looks at
@@ -259,9 +293,9 @@ node tools/approve.mjs film --project projects/<slug>                         # 
 node tools/assets/footage.mjs --project projects/<slug> --download [--only C2-S28]
 ```
 
-The search looks in the Internet Archive (Prelinger Archives, newsreels, US government films) and Wikimedia Commons
-for public-domain or openly licensed moving images, lists each candidate with its licence, size, length and
-description in `assets/footage.json`, and flags dates that cannot be right (a "1912" film with sound or colour).
+A scene planned around film that was found already (`"footage_film"`) is not searched for again. Otherwise the search looks in the
+same archives, lists each candidate with its licence, size, length and description in `assets/footage.json`, and says what is
+wrong with those whose rights or date do not hold; only one that holds is picked unasked.
 Nothing over 400 MB is downloaded. After download it cuts up to 20 seconds from the best stretch inside one shot
 (no cuts, no intertitles, most detail and motion, weighted to the first eight seconds) and saves a contact sheet
 of the whole film (`assets/footage/<scene>.sheet.jpg`). The automatic pick can be on the wrong subject: check the
@@ -271,11 +305,8 @@ warning to move the segment.
 The clip plays in place of the scene's photo, pillarboxed if it is 4:3, in black and white with grain and a slow
 push, slowed (to half speed at most) if it is shorter than the scene, and credited on screen and in `CREDITS.md`.
 News footage from broadcasters is not searched: it is copyrighted, and using it is a fair-use call to make by hand.
-The script agent's board stage proposes footage too, under limits: about one scene per four minutes of narration
-and at most one per chapter (8 for a 30-minute video), only on photo scenes (the photo stays if no film is found
-or you don't approve one), only for subjects a camera plausibly filmed, and never before 1895. A chapter's scene
-plan cannot choose footage itself. Every download still waits for your approval, and every cut for a check of its
-contact sheet.
+Two shots of one reel show different parts of it. Every download still waits for your approval, and every cut for a check
+of its contact sheet: the catalogue says what is in a reel, not at which minute.
 
 **Social media posts.** A scene with a `"post_url"`, or a quote or document scene whose cited source is a post,
 can show the real post: `node tools/assets/social.mjs --project projects/<slug>` lists the posts with
