@@ -100,6 +100,7 @@ function clean3d(x) {
   for (const [k, allowed] of Object.entries(set.options ?? {})) if (x[k] != null) { if (!allowed.includes(x[k])) throw new EditError(`${k}: one of ${allowed.join(", ")}`); out[k] = x[k]; }
   for (const k of ["date", "place", "figure"]) if (x[k]) out[k] = text(x[k], 80, k);
   if (x.lines) out.lines = x.lines.slice(0, 3).map((l) => text(l, 60, "line under the figure")).filter(Boolean);
+  if (out.lines && Array.isArray(x.say) && x.say.some(Boolean)) out.say = out.lines.map((_, i) => (x.say[i] ? text(x.say[i], 40, "words that bring in a line") : null));   // each line comes in as its words are said
   if (x.set === "study") { if (x.people != null) out.people = !!x.people; if (x.shot) out.shot = x.shot === "page" ? "page" : "wide"; if (x.paper) out.paper = text(x.paper, 20, "page"); }
   if (["warship", "harbour"].includes(x.set) && x.ships != null) out.ships = Math.min(3, Math.max(1, Math.round(Number(x.ships) || 1)));
   if (x.variant != null) out.variant = Number(x.variant) || 0;

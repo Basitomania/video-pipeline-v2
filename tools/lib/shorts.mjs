@@ -4,7 +4,9 @@
 // { "shorts": [{ "id": "S1", "title", "caption", "hashtags": ["#Panama"], "why",
 //     "lines":  [{ "id": "S1-L1", "text", "fact_ids": ["F22"] }],
 //     "scenes": [{ "line_id": "S1-L1", "starts_at": "first words", "visual", "on_screen_text": [], "from": "C1-S3", ... }] }] }
-// "from" takes a film scene whole (its picture, page, map, 3D set...); anything the Short's scene says itself wins. A page
+// "from" takes a film scene whole (its picture, page, map, 3D set...); anything the Short's scene says itself wins.
+// "picture" names a picture of the Short's own, kept in the film's assets.json without being in any film shot (a page the
+// film never shows); give it a "visual" ("document", "archive_photo"). "credit" puts a shorter credit of its own on the picture. A page
 // the film marks for other words can be marked for these: "marks": [{ "box": [x0, y0, x1, y1], "say": "ten miles wide" }].
 
 // One length that suits YouTube Shorts (up to 180 s), Reels and TikTok.
@@ -81,6 +83,7 @@ export function checkShorts(shorts, film) {
     for (const c of s.scenes) {
       if (!ids.has(c.line_id)) add("fail", "Scenes", `a scene names the line ${c.line_id}, which is not there`);
       if (c.from && !scenes.has(c.from)) add("fail", "Scenes", `takes ${c.from}, which is not in the film`);
+      if (c.picture && film.assets && !film.assets[c.picture]?.images?.length) add("fail", "Scenes", `its picture ${c.picture} is not among the film's pictures`);
       if (!c.from && !c.visual) add("fail", "Scenes", `a scene on ${c.line_id} has neither "from" nor "visual"`);
       if (c.starts_at && ids.has(c.line_id) && !flat(s.lines.find((l) => l.id === c.line_id).text).includes(flat(c.starts_at))) add("warn", "Scenes", `"${c.starts_at}" is not in ${c.line_id}; it will start with the line`);
     }

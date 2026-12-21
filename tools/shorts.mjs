@@ -30,8 +30,8 @@ if (!args.project) { console.error("usage: shorts.mjs --project projects/<p> [--
 const film = path.resolve(args.project), slug = path.basename(film), rel = (f) => path.relative(ROOT, f);
 const J = (f) => JSON.parse(fs.readFileSync(f, "utf8")), has = (f) => fs.existsSync(f), F = (...a) => path.join(film, ...a);
 if (!has(F("shorts.json"))) { console.error(`No ${rel(F("shorts.json"))} yet. The script agent writes it (its "shorts" stage, paid), or write it by hand: see tools/lib/shorts.mjs`); process.exit(1); }
-const { shorts } = J(F("shorts.json")), source = { facts: J(F("facts.json")).facts, scenes: J(F("scenes.json")).scenes, lines: J(F("lines.json")) };
 const assets = J(F("assets", "assets.json"));
+const { shorts } = J(F("shorts.json")), source = { facts: J(F("facts.json")).facts, scenes: J(F("scenes.json")).scenes, lines: J(F("lines.json")), assets };
 const only = typeof args.only === "string" ? args.only.split(",").map((s) => s.trim()) : null, unknown = (only ?? []).filter((id) => !shorts.some((s) => s.id === id));
 if (unknown.length) { console.error(`No Short called ${unknown.join(", ")}. There are: ${shorts.map((s) => s.id).join(", ")}`); process.exit(1); }
 const todo = shorts.filter((s) => !only || only.includes(s.id));
@@ -66,11 +66,12 @@ function build(s) {
   const mine = {}, use = (id, as = id) => {
     const a = assets[id]; if (!a || mine[as]) return;
     const said = scenes.find((c) => c.id === as), line = s.lines.find((l) => l.id === said?.line_id)?.text ?? "";
-    mine[as] = { ...a, ...pageMarks(said, a, line, heard) };
+    mine[as] = { ...a, ...pageMarks(said, a, line, heard), ...(said?.credit ? { credit: said.credit } : {}) };   // a shorter credit of its own fits the upright frame
     for (const f of [...(a.images ?? []), ...(a.video ? [a.video] : [])]) if (has(F("assets", f))) link(F("assets", f), P("assets", f));
   };
   scenes.forEach((c) => {
-    if (c.from && ["archive_photo", "archive_footage", "document", "quote_card"].includes(c.visual)) use(c.from, c.id);
+    if (c.picture) use(c.picture, c.id);                                                  // a picture of the Short's own
+    else if (c.from && ["archive_photo", "archive_footage", "document", "quote_card"].includes(c.visual)) use(c.from, c.id);
     [c.backdrop, c.scene3d?.paper, ...(c.board?.add ?? []).map((i) => i.from)].filter(Boolean).forEach((id) => use(id));
   });
   put(P("assets", "assets.json"), mine);

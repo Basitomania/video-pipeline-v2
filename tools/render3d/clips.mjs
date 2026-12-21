@@ -53,6 +53,8 @@ export const SETS = {
     page: false, views: { wide: "drifting round and in from high up", low: "lower over the roofs", high: "almost straight down" } },
   hotel: { what: "the front of a grand city hotel of about 1900 at night (brick and stone, a dozen storeys, corner towers, gas lamps and cabs on the avenue below); the camera rises from the street to one lit window high up, where a meeting is (a meeting in a named hotel, a guest arriving)",
     years: [1870, 1935], views: { rise: "from the avenue up to the lit window", street: "across the avenue at the entrance", window: "close on the lit window" } },
+  station: { what: "a city railway station of about 1900 at night, inside its iron train shed: a steam train just in at the platform with lit coaches and steam rising, gas lamps, porters and luggage, and near the camera one man meeting two who have just stepped off (an arrival by train, someone met at the station, a departure)",
+    years: [1850, 1935], views: { platform: "down the platform towards the engine, past the meeting", meet: "close on the three men by the train", wide: "high, from the end of the shed" } },
   gold: { what: "a close-up of a fortune on a strongroom table in lamplight: stacked gold bars, sacks of coin with one spilled open (a price paid in gold, a treasury, a payment; put the sum in figure)",
     views: { push: "slowly in over the table", slide: "along the bars", top: "from above" } },
 };
@@ -62,7 +64,7 @@ export const yearsFor = (set, spec = {}) => (set === "harbour" ? (spec.ship === 
 export const scriptFor = (set) => path.join(here, `${set}.py`);
 export function specFor(project, scene3d, assets) {
   const page = scene3d.paper && assets[scene3d.paper]?.images?.[0];
-  const { date, place, figure, lines, ...drawn } = scene3d;
+  const { date, place, figure, lines, say, ...drawn } = scene3d;
   // A Short (tools/shorts.mjs leaves a short.json in its folder) is drawn upright.
   // A town is built from the street plan kept for its area (tools/maps/osm/); render.mjs turns it into the set's city file.
   const osm = drawn.set === "town" ? findOsm({ ...drawn, radius: Math.max(drawn.radius ?? 1200, 1200) }) ?? findOsm(drawn) : undefined;

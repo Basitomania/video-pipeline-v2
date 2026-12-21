@@ -413,6 +413,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       if (!c.sc.scene3d) { console.warn(`  ${c.sc.id}: scene3d with no spec; title card`); visual = "title_card"; }
       else {
         scene3d = { ...c.sc.scene3d };
+        if (scene3d.say?.some(Boolean)) scene3d.linesAt = scene3d.say.map((s) => (s ? timeSay(s, c) : null));   // each line under the figure comes in as it is said
         const pf = scene3d.paper && assets[scene3d.paper]?.images?.[0];
         if (pf && fs.existsSync(path.join(assetDir, pf))) { if (!fs.existsSync(path.join(pub, pf))) fs.copyFileSync(path.join(assetDir, pf), path.join(pub, pf)); scene3d.paper = pf; }
         else delete scene3d.paper;

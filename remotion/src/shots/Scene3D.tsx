@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { AbsoluteFill, OffthreadVideo, continueRender, delayRender } from "remotion";
 import * as THREE from "three";
 import type { Scene3DSpec } from "../types";
-import { GOLD, MONO, SANS, clamp, ease } from "../theme";
+import { GOLD, SANS, clamp, ease } from "../theme";
 import { H, SAFE_TOP, TALL, W, fs } from "../size";
 import { Shade } from "./Tall";
 
@@ -253,6 +253,7 @@ export const Scene3DShot: React.FC<{ spec: Scene3DSpec; t: number; D: number; sr
   });
 
   const cine = !TALL && spec.look !== "clean", BAR = Math.round((H - W / 2.39) / 2);
+  const comes = (i: number) => { const at = spec.linesAt?.[i]; return at != null ? ease(Math.max(0.8, at - 0.15), Math.max(1.2, at + 0.35), t) : ease(1.4 + i * 0.4, 2 + i * 0.4, t); };
   const small = { fontFamily: SANS, fontSize: fs(13), letterSpacing: TALL ? 1 : 2.5, textTransform: "uppercase" as const, color: "#f3eadacc", textShadow: "0 1px 4px #0008" };
   return (
     <AbsoluteFill style={{ background: "#0b0908", opacity: ease(0, 0.6, t) }}>
@@ -280,8 +281,10 @@ export const Scene3DShot: React.FC<{ spec: Scene3DSpec; t: number; D: number; sr
         <div style={{ position: "absolute", left: TALL ? 60 : 64, bottom: TALL ? H - 1270 : cine ? BAR + 34 : 170, opacity: ease(0.8, 1.5, t), transform: `translateY(${16 * (1 - ease(0.8, 1.5, t))}px)` }}>
           {spec.figure && <div style={{ fontFamily: SANS, fontWeight: 800, fontSize: TALL ? 118 : 66, ...(TALL ? { lineHeight: 1 } : {}), color: "#fff7ee", letterSpacing: 1, textShadow: "0 4px 24px #000c" }}>{spec.figure}</div>}
           {(spec.lines ?? []).map((l, i) => (
-            <div key={i} style={{ ...(spec.figure ? { fontFamily: MONO, fontSize: fs(17), letterSpacing: TALL ? 1 : 2.5, textTransform: "uppercase" as const } : { fontFamily: SANS, fontWeight: 600, fontSize: fs(30) }), color: "#efe6d6", marginTop: i ? 6 : 12, textShadow: spec.figure ? "0 1px 8px #000" : "0 1px 3px #000, 0 0 12px #000, 0 0 28px #000",
-              opacity: ease(1.4 + i * 0.4, 2 + i * 0.4, t) }}>{l}</div>
+            // Under a figure the lines are the shot's point, so they are set large enough to read on a phone (an editor's note,
+            // Dec 2026: small mono caps were unreadable), each coming in as its words are said when the plan has timed them.
+            <div key={i} style={{ fontFamily: SANS, fontWeight: 600, fontSize: spec.figure ? fs(38) : fs(30), color: "#efe6d6", marginTop: i ? 8 : 14, textShadow: "0 1px 3px #000, 0 0 12px #000, 0 0 28px #000",
+              opacity: comes(i), transform: `translateY(${10 * (1 - comes(i))}px)` }}>{l}</div>
           ))}
         </div>
       )}
