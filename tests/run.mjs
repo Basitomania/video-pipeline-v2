@@ -155,6 +155,8 @@ async function parts() {
   for (const [n, c] of [["P.post.png", "black"], ["light.png", "white"]]) execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", `color=${c}:s=64x64`, "-frames:v", "1", path.join(posted, "assets", n)]);
   is("your own screenshot of a post needs no approval", [shot({}), shot({ post_own: true })], [1, 0]);
   is("a post in dark mode is known", ["P.post.png", "light.png"].map((n) => pageIsDark(path.join(posted, "assets", n))), [true, false]);
+  { const { reanchor } = await import(path.join(root, "tools/lib/shorts.mjs")), was = "It began on May 3. Three days later, its army came home.";
+    is("a picture keeps its place when its line is reworded", [reanchor(was, "It began on May 3. By May 6, its army came home.", "Three days later, its"), reanchor(was, "It began on May 3. By May 6, its army came home.", "its army came"), reanchor(was, "Its army came home after it began.", "")], ["By May 6, its", "its army came", ""]); }
   const { pageMarks } = await import(path.join(root, "tools/lib/shorts.mjs")), film = { highlights: [{ box: [1, 2, 3, 4], say: "ten miles" }] }, hears = (say, line) => line.includes(say);
   is("a Short marks a page for its own words", [pageMarks({}, film, "ten miles wide", hears), pageMarks({}, film, "something else", hears), pageMarks({ marks: [{ box: [5, 6, 7, 8], say: "else" }] }, film, "something else", hears), pageMarks({}, {}, "", hears)], [film, { highlights: [[1, 2, 3, 4]] }, { highlights: [{ box: [5, 6, 7, 8], say: "else" }] }, {}]);
   const { filled: fillIn } = await import(path.join(root, "tools/script-agent/lib.mjs")), { ChapterScenes } = await import(path.join(root, "tools/script-agent/schemas.mjs")), { z } = await import("zod"), shape = z.toJSONSchema(ChapterScenes);
@@ -326,6 +328,20 @@ async function limits() {
   await agent(["--max-usd", "50"]);
   is("going on pays for nothing twice", count(requests("claude", dir)), count(requests("claude")));
   is("and gives the same film", [J(D("lines.json")), J(D("scenes.json")).scenes], [J(P("lines.json")), J(P("scenes.json")).scenes]);
+  // Shorts: writing them is paid for once, even when the run stops before their check.
+  { const shorts = (usd) => sh("node", [path.join(root, "tools/script-agent/shorts.mjs"), "--project", dir, "--count", "1", "--max-usd", usd], { env: { ...env, SELFTEST_DIR: dir, SELFTEST_TOKENS: "15000" } }), asked = (s) => requests("claude", dir).filter((r) => r.stage === s).length;
+    is("Shorts stop at the limit after they are written, and are kept", [await refused(() => shorts("0.35"), /Stopped before shorts-check/), asked("shorts"), fs.existsSync(D("shorts.draft.json")), fs.existsSync(D("shorts.json"))], [true, 1, true, false]);
+    const told = await sh("node", [path.join(root, "tools/script-agent/shorts.mjs"), "--project", dir, "--count", "1", "--estimate"]); await shorts("5");
+    is("so going on pays only for the checks", [/for the checks alone/.test(told), asked("shorts"), J(D("shorts.json")).shorts[0].title, fs.existsSync(D("shorts.draft.json"))], [true, 1, "Two names on a treaty", false]);
+    // The story: a first-time viewer says what is left open, an editor answers it from the facts, what changed is checked again.
+    const s1 = J(D("shorts.json")).shorts[0];
+    is("a first-time viewer reads each Short, and what is left open is answered", [asked("shorts-view"), asked("shorts-story"), asked("shorts-check"), s1.lines[0].text, s1.story.gaps.map((g) => g.question), s1.story.left.map((x) => x.question)],
+      [1, 1, 2, "John Hay and Philippe Bunau-Varilla signed the treaty.", ["Who were the two men?", "How old was Panama?"], ["Why then?"]]);
+    const lastAsked = (stage) => { const root = path.join(dir, "runs", "requests"), run = fs.readdirSync(root).filter((d) => !d.startsWith("_")).sort().at(-1); return fs.readFileSync(path.join(root, run, fs.readdirSync(path.join(root, run)).find((f) => f.endsWith(`${stage}.json`))), "utf8"); };
+    is("a line changed for no question asked is put back, and what is only of interest is not given to the editor", [s1.lines[1].text, /How old was Panama/.test(lastAsked("shorts-story-S1"))], ["Panama was new then.", false]);
+    const kept = fs.readdirSync(dir).filter((f) => f.startsWith("shorts.before-")).length, alone = await sh("node", [path.join(root, "tools/script-agent/shorts.mjs"), "--project", dir, "--story", "--only", "S1", "--max-usd", "5"], { env: { ...env, SELFTEST_DIR: dir, SELFTEST_TOKENS: "15000" } });
+    is("the story alone can be checked again, on the Shorts there are, and the earlier ones are kept", [asked("shorts"), asked("shorts-view"), asked("shorts-check"), /0 lines rewritten for the story/.test(alone), fs.readdirSync(dir).filter((f) => f.startsWith("shorts.before-")).length], [1, 2, 2, true, kept + 1]);
+    is("only a Short that is there", await refused(() => sh("node", [path.join(root, "tools/script-agent/shorts.mjs"), "--project", dir, "--story", "--only", "S9", "--estimate"]), /No such Short/)); }
 
   // Changes by hand: words on a card, another backdrop, a heading, a picture added and one taken out, a line reworded.
   const s = J(D("scenes.json")), at = (id) => s.scenes.find((x) => x.id === id), lines = J(D("lines.json"));

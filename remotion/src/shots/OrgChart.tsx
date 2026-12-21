@@ -8,6 +8,17 @@ import { MapStamp } from "./Map";
 // from its parent, then the tag drops in). A dashed red link is a contested or irregular one, with its label on the
 // line. A node lights up red when the narrator names it (highlights, timed by plan.mjs). Several roots sit side by side.
 const TOP = TALL ? 430 : 300, BOTTOM = TALL ? 1180 : 820, BOX_H = TALL ? 132 : 104;
+// In a Short a card is narrow, so a name wraps: the largest size at which it wraps as the browser will wrap it and still
+// fits the card with its role under it. Fitting the longest word alone let "Manuel Amador Guerrero" take three lines and
+// spill out of the card (Dec 2026). Monospaced capitals are about 0.62 em a letter.
+const tallLabel = (label: string, w: number, sub: boolean) => {
+  for (let s = 40; s > 16; s--) {
+    const per = Math.floor((w - 50) / (s * 0.62)); let lines = 1, run = 0;
+    for (const word of label.split(/\s+/)) { if (word.length > per) { lines = 99; break; } run = run ? run + 1 + word.length : word.length; if (run > per) { lines++; run = word.length; } }
+    if (lines * s * 1.15 + (sub ? 8 + 24 * 1.25 : 0) <= BOX_H - 14) return s;
+  }
+  return 16;
+};
 
 type Placed = { id: string; label: string; sub: string; x: number; y: number; w: number; level: number; parent: string | null; link: string; linkLabel: string };
 
@@ -88,7 +99,7 @@ export const OrgChartShot: React.FC<{ org: OrgSpec; t: number; D: number; top: n
               display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", textAlign: "center", padding: "0 18px",
               transform: `rotate(${((n.x * 7 + n.y * 3) % 5 - 2) * 0.25}deg) scale(${1 + 0.03 * h})` }}>
               <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 8, background: h ? RED : n.level === 0 ? GOLD : "#8c8273" }} />
-              <div style={{ fontFamily: MONO, fontWeight: 700, fontSize: TALL ? Math.min(40, Math.floor((n.w - 50) / (Math.max(...n.label.split(" ").map((w) => w.length), n.label.length / 2) * 0.64))) : n.label.length > 22 ? 22 : 26, letterSpacing: TALL ? 0 : 1.5, color: "#1b1915", textTransform: "uppercase", lineHeight: 1.15 }}>{n.label}</div>
+              <div style={{ fontFamily: MONO, fontWeight: 700, fontSize: TALL ? tallLabel(n.label, n.w, !!n.sub) : n.label.length > 22 ? 22 : 26, letterSpacing: TALL ? 0 : 1.5, color: "#1b1915", textTransform: "uppercase", lineHeight: 1.15 }}>{n.label}</div>
               {n.sub && <div style={{ marginTop: 8, fontFamily: SANS, fontWeight: TALL ? 600 : 500, fontSize: TALL ? 24 : 17, letterSpacing: TALL ? 0 : 1.5, color: h ? "#b3261e" : "#5d564b", textTransform: "uppercase" }}>{n.sub}</div>}
             </div>
           );

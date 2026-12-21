@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { api, onLog, useJobs, useProjects, useProject, type Job, type Run } from "@/lib/api";
 import { ago, money, place, size, took, tool } from "@/lib/format";
 import { CopyButton, Empty, Loading, Notes, State } from "@/parts/bits";
+import { LogLine } from "@/parts/log";
 import { useRun } from "@/parts/run";
 
 export const jobLevel = { queued: "idle", running: "live", done: "ok", failed: "fail", stopped: "warn" } as const;
@@ -28,7 +29,7 @@ function Log({ job }: { job: Job }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col"><div className="flex items-center gap-2 pb-2"><Input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find in this log" aria-label="Find in this log" className="h-8 max-w-64" />{find && <span className="text-[13px] text-muted-foreground">{shown.length} lines</span>}<span className="ml-auto" /><CopyButton text={text} label="Copy the log" /></div>
       <div ref={box} onScroll={(e) => { const b = e.currentTarget; stick.current = b.scrollHeight - b.scrollTop - b.clientHeight < 40; }} tabIndex={0} className="min-h-40 flex-1 overflow-auto rounded-lg bg-well p-4 font-mono text-[12.5px] leading-[1.65]">
-        {shown.length ? shown.map((l, i) => <div key={i} className={cn("break-words whitespace-pre-wrap", /\b(FAIL|Error|failed|refused)\b/.test(l) ? "text-fail" : /\b(warn|warning)\b/i.test(l) ? "text-warn" : /^\s*ok\b/.test(l) && "text-ok")}>{l || " "}</div>) : <span className="text-muted-foreground">{find ? "No line has that." : job.state === "queued" ? "Waiting for the job before it." : "No output yet."}</span>}</div></div>
+        {shown.length ? shown.map((l, i) => <LogLine key={i} text={l} find={find} />) : <span className="text-muted-foreground">{find ? "No line has that." : job.state === "queued" ? "Waiting for the job before it." : "No output yet."}</span>}</div></div>
   );
 }
 

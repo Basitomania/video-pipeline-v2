@@ -21,6 +21,11 @@ export const TitleCard: React.FC<ShotProps> = ({ clip, t }) => {
           {clip.text[0] ?? clip.asset}
         </div>
         <div style={{ height: 6, background: GOLD, width: 420 * ease(0.4, 1.2, t), margin: "40px auto 0" }} />
+        {/* A Short's card says who said it under the rule; with one line only, "Bunau-Varilla to Hay" never showed (Dec 2026). */}
+        {TALL && clip.text.slice(1).map((s, i) => (
+          <div key={i} style={{ fontFamily: MONO, fontWeight: 700, fontSize: 40, letterSpacing: 1, color: PAPER, textTransform: "uppercase", lineHeight: 1.25, marginTop: i ? 14 : 34,
+            opacity: ease(0.8 + i * 0.3, 1.3 + i * 0.3, t) }}>{s}</div>
+        ))}
       </div>
     </AbsoluteFill>
   );

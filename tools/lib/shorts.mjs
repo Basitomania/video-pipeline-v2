@@ -35,6 +35,20 @@ export function numbersIn(text) {
 
 const flat = (s) => String(s).toLowerCase().replace(/[’‘]/g, "'").replace(/[^\p{L}\p{N}' ]+/gu, " ").replace(/\s+/g, " ").trim();
 // The quoted words in a line: 'in perpetuity'. An apostrophe inside a word does not open a quotation.
+// Where a picture starts once its line is reworded: the same words if they are still there, else the words at the same place
+// in the new wording, a sentence start for a sentence start. Without it the checker's rewrite of "Three days later" into
+// "By November 6" dropped the picture planned on those words, and the one before it was held for 14 seconds (Dec 2026).
+export function reanchor(was, now, at) {
+  if (!at || flat(now).includes(flat(at))) return at;
+  const words = (t) => [...String(t).matchAll(/\S+/g)].map((m) => ({ w: m[0], i: m.index })), old = words(was), neu = words(now), n = flat(at).split(" ").length;
+  const k = old.findIndex((_, j) => flat(old.slice(j, j + n).map((x) => x.w).join(" ")).startsWith(flat(at)));
+  if (k < 0 || !neu.length) return "";
+  const opens = (list, j) => j === 0 || /[.!?]['"’”]?$/.test(list[j - 1].w), want = Math.round((k / Math.max(1, old.length)) * neu.length);
+  const near = (ok) => neu.map((_, j) => j).filter(ok).sort((a, b) => Math.abs(a - want) - Math.abs(b - want))[0];
+  const j = (opens(old, k) ? near((j) => opens(neu, j) && j > 0) : undefined) ?? Math.min(want, neu.length - 1);
+  return neu.slice(j, j + Math.min(4, Math.max(3, n))).map((x) => x.w).join(" ");
+}
+
 export const quotesIn = (text) => [...String(text).replace(/[‘’]/g, "'").matchAll(/(?:^|[\s(])'([^]*?[^\s])'(?=$|[\s.,;:!?)])/g)].map((m) => m[1].replace(/[.,!?]$/, ""));
 
 // What is wrong with a set of Shorts: [{ id, level: "fail" | "warn", name, detail }]. `film` is { facts, scenes, lines }.

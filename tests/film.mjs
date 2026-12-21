@@ -114,6 +114,12 @@ const swap = (lines, id, text) => lines.map(({ id: i, text: t, fact_ids, device 
 
 // [stage name, how to know the request, the answer]. The answer is an object (structured output) or text.
 const STAGES = [
+  ["shorts", (s) => s.includes("You write vertical Shorts"), () => ({ shorts: [{ title: "Two names on a treaty", why: "Who signed.", caption: "Who signed it.", hashtags: ["#Panama"], lines: [{ id: "L1", text: "Two men signed the treaty.", fact_ids: ["F1"] }, { id: "L2", text: "Panama was new then.", fact_ids: ["F2"] }], scenes: [] }] })],
+  ["shorts-view", (s) => s.includes("scrolling Shorts"), () => ({ story: "A treaty.", gaps: [{ line_id: "S1-L1", question: "Who were the two men?", why: "The story is about them.", need: true }, { line_id: "S1-L2", question: "How old was Panama?", why: "Curious.", need: false }], hook_paid: true, ending_lands: true, ending: "It lands." })],
+  ["shorts-story", (s) => s.includes("story editor for a history channel's Shorts"), (p) => ({ // answers Q1 in line 1, and rewrites line 2 for no question at all: WRONG
+    lines: [...p.split("<facts>")[0].matchAll(/^(S\d+-L\d+) \[([^\]]*)\]: (.*)$/gm)].map(([, id, f, text], i) => ({ id, text: i ? "Panama had just broken away." : "John Hay and Philippe Bunau-Varilla signed the treaty.", fact_ids: f.split(" ").filter(Boolean), for: i ? "" : "Q1" })),
+    closed: ["Who were the two men?"], left: [{ question: "Why then?", why: "No fact says." }] })],
+  ["shorts-check", (s) => s.includes("You are a strict fact-checker"), () => ({ lines: [{ line_id: "S1-L1", ok: true, issue: "", rewrite: "" }], titles: [] })],
   ["research", (s) => s.includes("research producer for a documentary YouTube"), () => "## Sources\nS1\n\n## Facts\nF1\n\n## Cold open candidates\nThe signing.\n\n## Plant and payoff links\nNone.\n\n## Posts\nnone\n"],
   ["gaps", (s) => s.includes("You fill specific gaps"), () => "## Sources\nS1\n\n## Facts\nGAP-FACTS"],
   ["facts", (s) => s.includes("convert a research dossier"), (p) => (p.includes("GAP-FACTS") ? gapSheet : sheet)],

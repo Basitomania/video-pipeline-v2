@@ -406,6 +406,22 @@ export const ShortsCheck = z.object({
   titles: z.array(z.object({ short_id: z.string(), ok: z.boolean(), issue: z.string(), rewrite: z.string().describe("Empty if ok") })).describe("Every Short's title, judged the same way"),
 });
 
+// A Short's story (tools/script-agent/shorts.mjs): what a first-time viewer is left asking, then the lines that answer it.
+export const ShortView = z.object({
+  story: z.string().describe("What this Short is about, in one sentence"),
+  gaps: z.array(z.object({ line_id: z.string(), question: z.string().describe("What you are left asking, in plain words"), why: z.string().describe("Why the story needs it"),
+    need: z.boolean().describe("True only if the story does not make sense, or its ending does not land, without the answer; false for something you would merely like to know") })).describe("Most important first, at most 5; empty if the story is whole"),
+  hook_paid: z.boolean().describe("The end settles what the first line opened"),
+  ending_lands: z.boolean().describe("The last line lands, with weight, for someone who heard only this Short"),
+  ending: z.string().describe("One sentence on why the ending lands or does not"),
+});
+export const ShortFix = z.object({
+  lines: z.array(z.object({ id: z.string(), text: z.string(), fact_ids: z.array(z.string()),
+    for: z.string().describe("For a line you changed: the question it answers (Q1, Q2, ..., or END for the ending), or ROOM if it only gives up words to make room; empty if unchanged") })).describe("Every line, in order, changed or not"),
+  closed: z.array(z.string()).describe("The questions now answered"),
+  left: z.array(z.object({ question: z.string(), why: z.string().describe("Why it could not be answered: no fact, or no room") })),
+});
+
 // Ideas for films (tools/script-agent/ideas.mjs).
 const Seen = z.array(z.object({ title: z.string(), publisher: z.string(), url: z.string().describe("The full address, starting with https://"), date: z.string().describe("When it was published, as given; else empty") }));
 export const IdeaList = z.object({

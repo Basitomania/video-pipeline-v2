@@ -77,10 +77,11 @@ const Highlight: React.FC<{ b: Box; q: number; seed: number; dark?: boolean }> =
 // Top left: the source in a black strip, and the scene's labels beneath it in black strips of their own
 // (they sit over the page, so they need their own ground).
 const Stamp: React.FC<{ credit: string; text: string[]; t: number }> = ({ credit, text, t }) => (
-  <div style={{ position: "absolute", left: TALL ? 60 : 64, top: TALL ? SAFE_TOP : 52, maxWidth: 900, opacity: ease(0.3, 1, t) }}>
+  <div style={{ position: "absolute", left: TALL ? 60 : 64, top: TALL ? SAFE_TOP : 52, maxWidth: TALL ? W - 120 : 900, opacity: ease(0.3, 1, t) }}>
+    {/* In a Short the whole credit is read on a phone, so it wraps at a size a phone shows; on one line it was cut after "Wikisou". */}
     {credit && (
-      <div style={{ display: "inline-block", maxWidth: 900, background: "#0b0b0af0", padding: "7px 12px", fontFamily: MONO, fontSize: TALL ? 19 : 12.5, letterSpacing: 1.4,
-        color: "#d9d4c8", textTransform: "uppercase", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{credit.replace(/&amp;/g, "&")}</div>
+      <div style={{ display: "inline-block", maxWidth: TALL ? W - 120 : 900, background: "#0b0b0af0", padding: "7px 12px", fontFamily: MONO, fontSize: TALL ? 24 : 12.5, letterSpacing: TALL ? 0.6 : 1.4,
+        color: "#d9d4c8", textTransform: "uppercase", ...(TALL ? { lineHeight: 1.3 } : { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }) }}>{credit.replace(/&amp;/g, "&")}</div>
     )}
     {text.map((s, i) => (
       <div key={i} style={{ marginTop: i ? 4 : 10, opacity: ease(0.6 + i * 0.3, 1.1 + i * 0.3, t) }}>
