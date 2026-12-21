@@ -4,7 +4,7 @@ Topic in, finished documentary cut out. Built for 30–40 minute videos; short o
 Run every command from this folder.
 
 Setup: `npm ci`, `npm ci --prefix remotion`, `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`, copy
-`.env.example` to `.env` and add your ElevenLabs key. Also needs ffmpeg, Blender and Playwright's headless Chrome
+`.env.example` to `.env` and add your ElevenLabs key. Needs Node 22.18 or newer. Also needs ffmpeg, Blender and Playwright's headless Chrome
 (`npx playwright-core install chromium-headless-shell`).
 
 ## The Studio (control app)
@@ -492,12 +492,7 @@ drone plays; `--bgm none` gives narration only.
 
 **3D reconstructions.** A scene with `"visual": "scene3d"` is an illustrative 3D set in the same model style as the
 city shots (simple shapes, faceless mannequin figures, warm low light, haze, a slow camera move), labelled
-"Illustrative reconstruction" on screen (`remotion/src/shots/Scene3D.tsx`). Sets:
-
-- `study`: a lamp-lit desk at night; `"people": true` seats two figures at it (a signing, a meeting);
-  `"shot": "page"` goes close on the desk, and `"paper": "<scene id>"` lays that scene's real page on it.
-- `warship`: one to three white-hulled gunboats of about 1900 on a hazy sea (`"ships": 2`).
-- `chamber`: a legislative chamber, curved tiers of seated figures around a rostrum.
+"Illustrative reconstruction" on screen (`remotion/src/shots/Scene3D.tsx`). There are eleven sets (table below).
 
 ```json
 "scene3d": { "set": "chamber", "date": "1914 to 1921", "place": "U.S. Senate",
@@ -505,40 +500,52 @@ city shots (simple shapes, faceless mannequin figures, warm low light, haze, a s
 ```
 
 `date` and `place` make the top-left stamp; `figure` and `lines` put a large number lower left, as Corvid lays figures
-over a scene. Everything written on the shot must come from the narration. A reconstruction carries no photo credit
-(a real page on the desk keeps its own).
+over a scene. Up to three lines come in one after the other. To bring each in as it is spoken, give `say` the words to wait for,
+one per line, or `null` for the usual timing: `"say": ["to Colombia", null]`. Everything written on the shot must come from the
+narration. A reconstruction carries no photo credit (a real page on the desk keeps its own).
 
 **The 3D sets.** `tools/render3d/clips.mjs` lists them with the years they suit and their options; the script agent,
 the mix and the checks read that list.
 
 | Set | Shows | Options in `scene3d` |
 |---|---|---|
-| `study` | a lamp-lit desk at night | `people`, `shot: "page"` + `paper` |
-| `warship` | gunboats at sea, 1875-1925 | `ships` 1-3 |
+| `study` | a lamp-lit desk at night | `people` seats two figures (a signing, a meeting); `shot: "page"` goes close, `paper` lays a scene's real page on it; `room` study/hotel |
+| `warship` | white gunboats off a jungle coast, 1875-1925 | `ships` 1-3 |
 | `chamber` | a legislature | |
 | `street` | a town street, 1840-1930 | `style` european/colonial, `crowd`, `time` |
-| `harbour` | a quay with a ship alongside, 1600-1935 | `ship` steam/sail, `ships` 1-3, `crowd`, `time` |
+| `harbour` | a quay with a ship alongside, 1600-1935 | `ship` steam/sail, `ships` 1-3, `crowd`, `time`, `land` temperate/jungle |
 | `dig` | a canal or railway cutting, 1860-1914 | `state` working/abandoned, `land` jungle/dry |
+| `march` | soldiers marching along a railway through the jungle, 1850-1945 | |
+| `town` | a real city from the air, on its own street plan | `lon`, `lat`, `radius`, `year`, `glow` |
+| `hotel` | a grand hotel front at night, rising to one lit window, 1870-1935 | |
+| `station` | a steam train in at a night platform, one man meeting two, 1850-1935 | |
+| `gold` | gold bars, sacks and coins on a strongroom table | |
 
 `crowd` is `none`, `few`, `crowd` (a gathering) or `troops`; `time` is `day` or `night`. For example
 `{ "set": "street", "style": "colonial", "crowd": "troops", "date": "3 November 1903", "place": "Colón" }`.
 
-**Views.** Every set has five or six cameras, chosen with `view`: study `wide lamp over desk high far`, warship `wide bow
+**A town** takes the same spec as a city shot (above), but inside `scene3d`, and stands on the same street plan. `city.mjs` fetches plans only
+for scenes that are city shots, so fetch it first and then make the scene a `scene3d`. Without the plan, `render.mjs` says so and leaves the
+shot out. `year` before 1950 caps the storeys; `glow` lights the square at the focus red. Put towns in by hand: the script agent has no
+field for where a town is.
+
+**Views.** Every set has three to six cameras, chosen with `view`: study `wide lamp over desk high far`, warship `wide bow
 broadside high horizon`, chamber `wide rostrum speaker members high`, street `wide high low side back tower`, harbour
-`wide high water cargo across gangway`, dig `wide high floor machine bench rim`. The dig has the same cameras in both states,
+`wide high water cargo across gangway`, dig `wide high floor machine bench rim`, march `wide low high side`, town `wide low high`, hotel `rise street window`, station
+`platform meet wide`, gold `push slide top`. The dig has the same cameras in both states,
 so one shot can follow the other: the same cutting, years later. Its machines follow photographs of the French works in
-Panama (named in `dig.py`). Street, harbour and dig also take `variant` (1, 2, 3...): another town or port of the
+Panama (named in `dig.py`). Street, harbour, dig and march also take `variant` (1, 2, 3...): another town, port or stretch of line of the
 same kind, with other houses, colours, ships, cargo, light and people. The script agent sets both: no view of a set twice
 (except, after three minutes, by the other light or with other people), at most two scenes of one set in a row, and the
 same place always looks the same.
 
 **3D by length.** A longer video needs more different pictures, so the 3D share follows what the sets can show
-(`tools/lib/coverage.mjs`; 53 looks from six sets). At 25% a film of up to about 25 minutes is covered; past that the
+(`tools/lib/coverage.mjs`; 69 looks from eleven sets). At 25% a film of up to about 32 minutes is covered; past that the
 share is lowered and the rest of the mix takes the time, rather than repeating. `--estimate`, the script agent and
 `tools/mix.mjs` all say so before anything is spent. New sets raise it.
 
-A stamp whose year does not suit the set is refused (no gas lamps in 1964, no steamer in 1698). Street, harbour
-and dig exist only in Blender (built with `kit.py`): until their clip is rendered, the shot shows its stamp on a plain ground.
+A stamp whose year does not suit the set is refused (no gas lamps in 1964, no steamer in 1698). Only the study, warship
+and chamber can also be drawn live in the browser, more simply; for any other set the shot shows its stamp on a plain ground until its clip is rendered.
 To add a set: a script in `tools/render3d/`, an entry in that list, and its name in `remotion/src/types.ts`.
 
 **Draft and finished 3D.** A preview or film first renders the Blender clips it is missing: with `--draft`, half-size
@@ -548,12 +555,11 @@ a reworded stamp or a slightly shorter shot. A film never passes off a draft as 
 
 **Cinematic look (default for 3D).** Blender renders get depth haze, bloom, a slight lens fringe and a film grade
 (warmer highlights, teal-leaning blacks, less saturation, AgX High Contrast), built in the compositor from the depth
-pass (`cinematic()` in `tools/render3d/common.py`; no volumetrics, so no grain). The warship becomes a low overcast
-sea; the study and chamber keep their lamp and skylight with a glow. The overlay adds 2.39:1 letterbox bars, with the
+pass (`cinematic()` in `tools/render3d/common.py`; no volumetrics, so no grain). The study and chamber keep their lamp and skylight with a glow. The overlay adds 2.39:1 letterbox bars, with the
 date stamp in the top bar and captions in the bottom one. `"look": "clean"` in a scene3d spec keeps the plain look.
 
-All three sets have a Blender script in `tools/render3d/` (`study.py`, `warship.py`, `chamber.py`, sharing
-`common.py`), so they are rendered in Blender instead of drawn live
+Every set has a Blender script of its name in `tools/render3d/`. They share `common.py` (materials, camera, the film look), `kit.py` (people,
+buildings, lamps, water, sky) and `flora.py` (jungle, hills, cloud, smoke). What Blender gives over drawing live
 in the browser: bevelled edges, real materials (wood grain, leather, brass, paper), lamp light with soft shadows and
 ambient occlusion, depth of field, and figures fused into smooth single bodies. After `plan.mjs`, run
 
@@ -562,10 +568,15 @@ node tools/render3d/render.mjs --project projects/<slug>   # per frame on an M4 
 ```
 
 then `plan.mjs` again: it plays `assets/render3d/<scene>.mp4` under the shot's stamp and figure. A scene re-renders only
-when its spec, its length, the set's script or `common.py` changes. A set without a script would still be drawn live.
+when its spec, its length, the set's script or a module that script imports changes, so an edit to `common.py` renews every clip. Do not edit one while a render runs.
+
+**Flashing in a new set** has had three causes, each noted where it was fixed. Many lamps overflow Blender's shadow memory: raise `shadow_pool_size` and
+coarsen the lamps' shadows (`street.py`). A sea of many kilometres shadows itself: turn its shadow off (`town.py`). A camera far away with a near clip of
+centimetres lets the sea show through the land: raise `clip_start` (`town.py`). A single still does not show it; look at a run of frames.
+
 Needs Blender (`brew install --cask blender`).
 The script agent's board stage proposes reconstructions too: about one scene per two minutes, at most two per
-chapter, only on photo or card scenes where one of the three sets truly shows the moment (an action such as a
+chapter, only on photo or card scenes where one of the sets truly shows the moment (an action such as a
 signing, ships sent, a vote, rather than a person, whose portrait stays). It never stages a board shot or a footage
 pick; a page close-up needs a real document scene, else it becomes the wide room. Precedence on one scene: board,
 then footage, then reconstruction, then a card's photo backdrop.
@@ -647,7 +658,8 @@ A Short is not cut out of the film. Each tells one story of its own in 60 to 90 
 
 - **The words and pictures** are in `projects/<slug>/shorts.json`, from the script agent (one call writes, a second checks
   every line against the facts) or by hand. A scene with `"from": "C1-S3"` takes that film scene whole: its photo, page,
-  map, film or 3D set. `--list` flags a number or quotation that the cited facts do not hold.
+  map, film or 3D set; whatever the Short's scene says itself wins, so change the Short and not the film. `"picture"` shows a picture the film never does:
+  its name in the film's `assets/assets.json`, with a `"visual"`. `"credit"` puts a shorter credit on a page or photo. `--list` flags a number or quotation that the cited facts do not hold.
 - **Each Short is a small project**, `projects/<slug>/shorts/<slug>-S1/`, rebuilt from `shorts.json` every time, so do not
   edit it. Voice, plan, kept shots, 3D and checks work as for a film. A line said as in the film reuses its recording.
 - **The tall layout** (`remotion/src/size.ts`, `shots/Tall.tsx`): photos fill the screen, pages open on their marked lines,
@@ -685,8 +697,8 @@ Blender and the music mix are logged by the steps that call them (render3d, plan
 ## Testing the pipeline
 
 ```bash
-npm test                 # after changing code, before committing: about a minute
-npm run test:quick       # no rendering: about 20 seconds
+npm test                 # after changing code, before committing: about two minutes
+npm run test:quick       # no rendering: under a minute
 npm run test:blender     # also renders one small Blender draft
 ```
 
@@ -753,6 +765,9 @@ Commit after each approved step (script, pictures, cut), so any version can be b
 - `tools/voice/`: ElevenLabs narration
 - `tools/assemble/`: the shared plan (`plan.mjs`), the evidence board layout (`board.mjs`), the music mix (`music.py`), the shot cache (`segments.mjs`) and the Remotion wrapper (`remotion.mjs`)
 - `tools/audio/vendor/`: the backup synthesized music and mixer, from explainer-video (MIT)
+- `tools/render3d/`: the 3D sets (a Blender script each, sharing `common.py`, `kit.py` and `flora.py`), the list of them (`clips.mjs`) and the renderer (`render.mjs`)
+- `tools/lib/`: what the steps share: approvals, spending limit, checks, run log, edits, notes, the editor's lock
+- `tools/evals/`: how good the fact-checker is
 - `remotion/`: the Remotion project (composition and shot components)
 - `tools/maps/`: world outlines (Natural Earth source files in `src/`), elevation tiles (`terrain/`, fetched by `terrain.mjs`), OpenStreetMap areas for city shots (`osm/`, fetched by `city.mjs`)
 - `tests/`: the one-command test (`npm test`)
