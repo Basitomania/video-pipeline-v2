@@ -20,13 +20,15 @@ export type CitySpec = {
 };
 // An illustrative 3D reconstruction (remotion/src/shots/Scene3D.tsx). Text on it comes from the narration.
 export type Scene3DSpec = {
-  set: "study" | "warship" | "chamber" | "street" | "harbour" | "dig";
+  set: "study" | "warship" | "chamber" | "street" | "harbour" | "dig" | "march" | "town" | "hotel" | "gold";
+  lon?: number; lat?: number; radius?: number; year?: number; glow?: boolean;   // town: where, how far round, the period, the square lit
   look?: "cinematic" | "clean";           // cinematic (default): haze, bloom, film grade, letterbox bars
   date?: string; place?: string;          // top-left stamp
   figure?: string; lines?: string[];      // a large figure lower left, with short lines under it
   people?: boolean;                       // study: two figures at the desk
   shot?: "wide" | "page";                 // study: the room, or close on the page
   paper?: string;                         // study: image file of a real page lying on the desk (plan.mjs fills it)
+  room?: "study" | "hotel";               // study: the desk in a hotel room (Blender only; drawn live as the study)
   ships?: number;                         // warship, harbour: 1 to 3
   style?: "european" | "colonial";        // street
   crowd?: "none" | "few" | "crowd" | "troops"; time?: "day" | "night"; // street, harbour

@@ -9,6 +9,8 @@ spec.json (all optional):
   "time":  "day" | "night" (lamps and portholes lit)
   "view":  "wide" | "high" | "water" | "cargo" | "across" | "gangway" (see VIEWS below)
   "variant": 0, 1, 2 ... another port of the same kind: other sheds, ship colours, cargo, light and people
+  "land":  "temperate" (a northern port: brick sheds, grey hills) | "jungle" (a tropical port: painted sheds with rust-red
+           roofs, jungle hills across the water, a hot sun and fair-weather cloud; flora.py, as at the canal)
 """
 import math, os, random, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -16,6 +18,7 @@ import bpy
 from mathutils import Vector
 from common import args, reset, srgb, mat, wood, finish, cyl, capsule, camera_move, render, cinematic
 from kit import Build, People, copy, hide, wagon, barrel, cobbles, plaster, glow, harbour_water, sky, sun, lamp_light
+from flora import Flora, axis, earth
 
 a, spec = args()
 scene = reset()
@@ -25,6 +28,7 @@ crowd = spec.get("crowd") if spec.get("crowd") in ("none", "few", "crowd", "troo
 night = spec.get("time") == "night"
 variant = max(0, int(spec.get("variant") or 0))
 rnd = random.Random(8 + 97 * variant)
+jungle = spec.get("land") == "jungle"
 # Hull, upperworks, funnel (and the masts): a different company's colours in each port.
 LIVERY = [("#23262a", "#d9d3c5", "#a67a2c"), ("#1f3029", "#d3c9b4", "#7a2c22"), ("#c9c2b2", "#d9d3c5", "#b08d3a"), ("#4b2620", "#cfc4ad", "#2a2a2b")][variant % 4]
 total = max(1, round(a.seconds * a.fps))
@@ -58,11 +62,11 @@ for y in (6, 30, 54):
 q.done(0.03)
 bpy.ops.mesh.primitive_plane_add(size=1, location=(EDGE + 700, 600, SEA)); w = bpy.context.object
 w.scale = (1400, 2000, 1); bpy.ops.object.transform_apply(location=False, scale=True)
-finish(w, harbour_water(srgb("#0c151b" if night else "#24343a"), total, a.seconds))
+finish(w, harbour_water(srgb("#0c151b" if night else "#1b4a52" if jungle else "#24343a"), total, a.seconds, 0.1 if jungle else 0.12))
 
 # ---------------------------------------------------------------- warehouses
-W = Build("sheds", {"brick": plaster("brick", srgb("#6b4a38"), 0.28), "brick2": plaster("brick2", srgb("#8b7f6c"), 0.25), "trim": plaster("trim", srgb("#b0a48e"), 0.15), "door": mat("door", srgb("#39473f"), 0.7),
-                    "roof": plaster("roof", srgb("#4a4c4d"), 0.3), "pane": pane, "lit": lit, "wood": timber, "iron": iron})
+W = Build("sheds", {"brick": plaster("brick", srgb("#d8c9a2" if jungle else "#6b4a38"), 0.22 if jungle else 0.28), "brick2": plaster("brick2", srgb("#c9d1c2" if jungle else "#8b7f6c"), 0.22 if jungle else 0.25), "trim": plaster("trim", srgb("#e9e2cf" if jungle else "#b0a48e"), 0.15), "door": mat("door", srgb("#2f5a4c" if jungle else "#39473f"), 0.7),
+                    "roof": plaster("roof", srgb("#8a4630" if jungle else "#4a4c4d"), 0.35 if jungle else 0.3), "pane": pane, "lit": lit, "wood": timber, "iron": iron})
 y = -24.0
 for k in range(8):
     wd, h, wall = rnd.uniform(13, 17), rnd.uniform(8.5, 12.5), ["brick", "brick2"][k % 2]
@@ -83,6 +87,10 @@ for k in range(8):
     W.box((SHED + 1.0, y + wd / 2, h + 2.1), (2.4, 0.22, 0.26), "wood")                      # the hoist beam
     y += wd
 W.done(0.02)
+if jungle:   # corrugated iron: ribs down the slope, picked out by the low sun
+    rm = W.mats[W.index["roof"]]; N, L_, bs = rm.node_tree.nodes, rm.node_tree.links, rm.node_tree.nodes["Principled BSDF"]
+    tc = N.new("ShaderNodeTexCoord"); wv = N.new("ShaderNodeTexWave"); wv.bands_direction = "Y"; wv.inputs["Scale"].default_value = 2.2; L_.new(tc.outputs["Object"], wv.inputs["Vector"])
+    bp = N.new("ShaderNodeBump"); bp.inputs["Strength"].default_value = 0.55; bp.inputs["Distance"].default_value = 0.05; L_.new(wv.outputs["Fac"], bp.inputs["Height"]); L_.new(bp.outputs["Normal"], bs.inputs["Normal"])
 
 
 # ---------------------------------------------------------------- ships
@@ -180,9 +188,28 @@ for x, y_, r in (((62, 120, 0.9), (105, 210, 1.3), (38, 260, 0.2)), ((48, 150, 0
 hide(ship)
 
 # The far shore, and the mooring lines
-shore = Build("shore", {"h": mat("shore", srgb("#5d655f"), 1.0)})
-for k in range(16): shore.roof(k * 60 - 20, k * 60 + 110, 560, 700, SEA, rnd.uniform(22, 62), "h", rnd.uniform(30, 60), 60)
-shore.done()
+if jungle:   # across the basin: a beach, palms, then forest climbing into hills, as at the canal
+    fl = Flora(rnd, seed=(3.0 + variant, 7.0))
+    edge = lambda x: 470 + 55 * fl.fbm(x, 0, 0.004, 3)
+
+    def ht(x, y):
+        d = y - edge(x)
+        if d < 0: return SEA - 3 + d * 0.05
+        hills = min(1.0, max(0.0, d - 40) / 520); hills = hills * hills * (3 - 2 * hills)
+        return SEA + 1.4 * min(1.0, d / 20) + hills * (120 + 90 * fl.fbm(x, y, 0.003, 5)) + (0 if d < 30 else 1.2 * fl.fbm(x, y, 0.02, 3))
+    fl.land(ht, [-700 + 15 * i for i in range(201)], axis(6, 120, 2600, 1.04, 400), lambda x, y, z: (y - edge(x) - 22) / 18,
+            earth(("#cdb98f", "#c2ab7e", "#b89f72", "#d3c196", "#c9b388"), "#2c3d1c", canopy=("#1b2b14", "#4d6a2b")), "coast")
+    fl.ridge(3000, -3000, 4000, 300, SEA, "#5d6b60", name="ridge1")
+    spots = []
+    for _ in range(7000):
+        x = rnd.uniform(-650, 2300); d = 25 + 1400 * rnd.random() ** 1.6; y = edge(x) + d
+        if y < 2500: spots.append((x, y, rnd.uniform(1.0, 1.7) * (1.3 if d > 300 else 1), "tree" if rnd.random() < (0.55 if d < 60 else 0.85) else "palm"))
+    fl.stock(light=True); fl.forest(ht, spots)
+    fl.clouds((-2500, 3500), (2600, 4800), (300, 560), 14, (100, 220))
+else:
+    shore = Build("shore", {"h": mat("shore", srgb("#5d655f"), 1.0)})
+    for k in range(16): shore.roof(k * 60 - 20, k * 60 + 110, 560, 700, SEA, rnd.uniform(22, 62), "h", rnd.uniform(30, 60), 60)
+    shore.done()
 bow, mid_x = -L / 2, EDGE + B / 2 + 1.1
 for y_, at in ((bow - 6, bow + 2.2), (bow + 12, bow + 5.0), (L / 2 + 4, L / 2 - 2)):           # from a bollard to the rail
     p, e = Vector((EDGE - 0.7, first + y_, 0.5)), Vector((mid_x - half_at(at) - 0.05, first + at, SEA + deck_at(at) - 0.2)); prev = p
@@ -264,6 +291,7 @@ if crowd == "troops":
 
 # ---------------------------------------------------------------- light and camera
 if night: sky(scene, srgb("#2b3742"), srgb("#0a1017"), 0.6); sun((-0.5, 0.4, -0.7), 0.7, (0.62, 0.74, 1.0), 3)
+elif jungle: sky(scene, srgb("#cdd7d6"), srgb("#336aa2"), 1.0); sun((-0.55, 0.5, -0.62), 6.2, (1.0, 0.88, 0.7), 1.5)
 else: sky(scene, srgb("#c8bca4"), srgb("#737c81"), 0.85); sun((-0.55, 0.5, -0.55), 5.6, (1.0, 0.84, 0.64), 2.0)
 tall = 5.2 if kind == "steam" else 7.2
 path = ([Vector((-2.6, -15.0, 5.4)), Vector((4.4, 20, tall))], [Vector((-0.6, -8.5, 4.2)), Vector((5.0, 22, tall - 0.6))])
@@ -280,5 +308,6 @@ VIEWS = {
 path, lens, stop = VIEWS.get(spec.get("view"), VIEWS["wide"])
 cam, frames = camera_move(scene, path, lens, a.seconds, a.fps, fstop=stop)
 if night: cine = cinematic(scene, spec, fog=srgb("#1c2730"), near=20, far=260, density=0.8, bloom=0.5, threshold=1.4, saturation=0.85, lift=(0.0, 0.001, 0.003), gain=(1.03, 1.0, 0.96))
+elif jungle: cine = cinematic(scene, spec, fog=srgb("#b2bec2"), near=60, far=2600, density=0.55, bloom=0.2, threshold=1.6, saturation=0.9)
 else: cine = cinematic(scene, spec, fog=srgb("#8e8879"), near=24, far=330, density=0.86, bloom=0.2, threshold=1.6, saturation=0.72)
 render(scene, a, frames, exposure=(0.75 if night else -0.1) if cine else (0.9 if night else 0.1), raytracing=True)

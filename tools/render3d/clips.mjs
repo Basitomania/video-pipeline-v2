@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { findOsm } from "../maps/city.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // 24 samples match 64 on every set (SSIM 0.998 or better, measured 2026-12-18) in about half the time.
@@ -23,9 +24,10 @@ const CROWD = ["few", "none", "crowd", "troops"], TIME = ["day", "night"];
 // A view that would hide the people a scene is about, or stand inside them, is not offered to it.
 const fewPeople = (x) => !["crowd", "troops"].includes(x.crowd);
 export const SETS = {
-  study: { what: "a lamp-lit desk at night. With people, two figures seated at it: a signing, a negotiation, a late meeting. With shot \"page\" and \"paper\" set to a document scene's id, the camera goes close on that real page lying on the desk (for \"they signed\", \"the letter said\")", page: true,
+  study: { what: "a lamp-lit desk at night. With people, two figures seated at it: a signing, a negotiation, a late meeting. With shot \"page\" and \"paper\" set to a document scene's id, the camera goes close on that real page lying on the desk (for \"they signed\", \"the letter said\"). room \"hotel\" is the same desk in a hotel room (papered walls, a curtained window at night, a globe lamp), for a meeting at a hotel, so that it does not look like the study", page: true,
     views: { wide: "the desk and its pool of light", lamp: "close on the lamp and the papers", over: "over one sitter's shoulder at the other", desk: "low along the desk, at the hands", high: "from straight above", far: "small and alone in a dark room" },
-    needs: { over: (x) => !!x.people } },
+    needs: { over: (x) => !!x.people },
+    options: { room: ["study", "hotel"] } },
   warship: { what: "one to three gunboats of about 1900 on a calm sea (warships sent, a blockade, a fleet off a port)", years: [1875, 1925],
     views: { wide: "the ships from the air", bow: "low on the water, the bow coming at us", broadside: "gliding along her side", high: "looking down on the fleet", horizon: "dark shapes far out" } },
   chamber: { what: "a legislature of seated figures around a rostrum (a vote, a ratification, a debate)",
@@ -35,15 +37,24 @@ export const SETS = {
     views: { wide: "down the street at head height", high: "from an upper window", low: "from the cobbles", side: "gliding past the house fronts", back: "the other way, from behind the speaker or the marchers", tower: "up at the church" },
     needs: { side: (x) => x.crowd !== "crowd", tower: fewPeople },
     options: { style: ["european", "colonial"], crowd: CROWD, time: TIME } },
-  harbour: { what: "a stone quay with warehouses, cranes and cargo and a ship alongside (trade, emigration, an arrival or a departure, an expedition). ship \"steam\" is a steamer (about 1875 to 1935), \"sail\" a three-masted ship (about 1600 to 1870). crowd \"few\" is dockers at work, \"crowd\" people waiting to board or greeting a ship, \"troops\" a column embarking, \"none\" an idle port",
+  harbour: { what: "a stone quay with warehouses, cranes and cargo and a ship alongside (trade, emigration, an arrival or a departure, an expedition). ship \"steam\" is a steamer (about 1875 to 1935), \"sail\" a three-masted ship (about 1600 to 1870). crowd \"few\" is dockers at work, \"crowd\" people waiting to board or greeting a ship, \"troops\" a column embarking, \"none\" an idle port. land \"jungle\" is a tropical port (painted sheds, jungle hills across the water: the Caribbean, Panama, West Africa)",
     years: [1600, 1935], varies: true,
     views: { wide: "along the quay to the ship", high: "from a warehouse roof", water: "from the water, the bow above us", cargo: "low between the crates and barrels", across: "the whole ship from across the basin", gangway: "at the foot of the gangway" },
     needs: { water: fewPeople, across: fewPeople, gangway: (x) => x.crowd !== "troops" },
-    options: { ship: ["steam", "sail"], crowd: CROWD, time: TIME } },
+    options: { ship: ["steam", "sail"], crowd: CROWD, time: TIME, land: ["temperate", "jungle"] } },
   dig: { what: "a great canal or railway cutting through the hills: terraces, a bucket excavator, small steam engines with dump cars, gangs of labourers. state \"working\" is the work going on, \"abandoned\" the same cutting years later (nobody there, the machines rusted and overgrown). The cameras are the same for both, so a scene of each with the same view and place shows what became of it. land \"jungle\" is red earth and rain forest (Panama), \"dry\" sand and scrub (Suez)",
     years: [1860, 1914], varies: true, states: true,
     views: { wide: "down the length of the cutting", high: "from the hill above, all the terraces", floor: "on the floor beside the track, the engine coming at us", machine: "at the feet of the excavator", bench: "along a terrace, the track running away", rim: "from the edge of the trees, across to the other side" },
     options: { state: ["working", "abandoned"], land: ["jungle", "dry"] } },
+  march: { what: "a column of soldiers marching along a railway line through the jungle, telegraph poles beside it, forest closing in and hills in the haze (troops on the move, an army moving up the line, soldiers sent across a country)",
+    years: [1850, 1945], varies: true,
+    views: { wide: "ahead of the column, looking down the line", low: "on the ballast, the boots coming at us", high: "from the trees, the whole column", side: "gliding past the ranks" } },
+  town: { what: "a real city from the air, built from its OpenStreetMap street plan: painted houses under tile roofs, squares with trees, the sea (where something happened in a city; lon, lat and radius say where, year caps the storeys, glow lights the square at the focus red)",
+    page: false, views: { wide: "drifting round and in from high up", low: "lower over the roofs", high: "almost straight down" } },
+  hotel: { what: "the front of a grand city hotel of about 1900 at night (brick and stone, a dozen storeys, corner towers, gas lamps and cabs on the avenue below); the camera rises from the street to one lit window high up, where a meeting is (a meeting in a named hotel, a guest arriving)",
+    years: [1870, 1935], views: { rise: "from the avenue up to the lit window", street: "across the avenue at the entrance", window: "close on the lit window" } },
+  gold: { what: "a close-up of a fortune on a strongroom table in lamplight: stacked gold bars, sacks of coin with one spilled open (a price paid in gold, a treasury, a payment; put the sum in figure)",
+    views: { push: "slowly in over the table", slide: "along the bars", top: "from above" } },
 };
 export const pageShot = (x) => x.set === "study" && x.shot === "page" && !!x.paper;
 export const yearsFor = (set, spec = {}) => (set === "harbour" ? (spec.ship === "sail" ? [1600, 1875] : [1870, 1935]) : set === "dig" && spec.state === "abandoned" ? [1865, 1935] : SETS[set]?.years ?? null);
@@ -53,7 +64,9 @@ export function specFor(project, scene3d, assets) {
   const page = scene3d.paper && assets[scene3d.paper]?.images?.[0];
   const { date, place, figure, lines, ...drawn } = scene3d;
   // A Short (tools/shorts.mjs leaves a short.json in its folder) is drawn upright.
-  return { ...drawn, ...(fs.existsSync(path.join(project, "short.json")) ? { tall: true } : {}), paper: page ? path.join(project, "assets", page) : undefined };
+  // A town is built from the street plan kept for its area (tools/maps/osm/); render.mjs turns it into the set's city file.
+  const osm = drawn.set === "town" ? findOsm({ ...drawn, radius: Math.max(drawn.radius ?? 1200, 1200) }) ?? findOsm(drawn) : undefined;
+  return { ...drawn, ...(fs.existsSync(path.join(project, "short.json")) ? { tall: true } : {}), paper: page ? path.join(project, "assets", page) : undefined, ...(osm ? { osm } : {}) };
 }
 export function fingerprint(spec, quality, samples = QUALITY[quality].samples) {
   const src = fs.readFileSync(scriptFor(spec.set), "utf8");

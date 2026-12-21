@@ -67,6 +67,17 @@ M = {
     "skin": mat("skin", srgb("#cdb8a0"), 0.6),
     "chair": wood("chair", srgb("#4a2f1c"), srgb("#2b1a0e")),
 }
+# room "hotel": the same desk in a hotel room, so a meeting there does not read as the study: papered walls over a pale
+# dado, a tall curtained window with the city's night behind it, and a frosted globe lamp instead of the green shade.
+hotel = spec.get("room") == "hotel"
+if hotel:
+    M["wall"] = mat("wall", srgb("#3d1d20"), 0.9)
+    M["panel"] = mat("panel", srgb("#b3a790"), 0.6)
+    M["leather"] = mat("leather", srgb("#4a2023"), 0.55)
+    M["shade"] = mat("shade", srgb("#efe6d6"), 0.25, 0.0, **{"Transmission Weight": 0.4, "Emission Color": (*srgb("#ffd6a0"), 1), "Emission Strength": 1.2})
+    M["velvet"] = mat("velvet", srgb("#8c2229"), 0.85, 0.0, **{"Sheen Weight": 0.6})
+    M["glass"] = mat("glass", srgb("#0a1220"), 0.1, 0.0, **{"Emission Color": (*srgb("#3f5f8f"), 1), "Emission Strength": 0.5})
+    M["frame"] = mat("frame", srgb("#d6cebd"), 0.5)
 
 # ---------------------------------------------------------------- objects
 def finish(o, m, bevel=0.0, smooth=False):
@@ -105,7 +116,24 @@ def capsule(r, length, a, b, m):
 # Room
 bpy.ops.mesh.primitive_plane_add(size=14, location=(0, 0, 0)); finish(bpy.context.object, M["floor"])
 box((14, 0.08, 12), V(0, 6.0, -3.2), M["wall"], 0)
-box((14, 0.05, 1.1), V(0, 0.55, -3.14), M["panel"], 0.004)
+box((14, 0.05, 0.85 if hotel else 1.1), V(0, 0.425 if hotel else 0.55, -3.14), M["panel"], 0.004)
+if hotel:  # the window on the back wall, where the cameras that look across the desk see it
+    wx, wy, wz, wh = -1.9, 1.75, -3.11, 1.6  # centre and height of the glass, above the dado
+    box((1.2, 0.02, wh), V(wx, wy, wz), M["glass"], 0)
+    for dy in (-1, 1): box((1.36, 0.07, 0.08), V(wx, wy + dy * (wh / 2 + 0.04), wz + 0.03), M["frame"], 0.004)
+    for dx in (-0.64, 0.64): box((0.08, 0.07, wh + 0.16), V(wx + dx, wy, wz + 0.03), M["frame"], 0.004)
+    box((0.04, 0.05, wh), V(wx, wy, wz + 0.03), M["frame"], 0.002); box((1.2, 0.05, 0.04), V(wx, wy + wh * 0.18, wz + 0.03), M["frame"], 0.002)
+    box((1.5, 0.16, 0.05), V(wx, wy - wh / 2 - 0.1, wz + 0.08), M["frame"], 0.004)  # sill
+    top = wy + wh / 2 + 0.3
+    for side in (-1, 1):  # curtains to the floor, gathered in three folds each, and the pelmet over them
+        for k, (dx, dz) in enumerate(((0.0, 0.0), (0.16, 0.05), (0.32, 0.0))):
+            box((0.17, 0.08, top), V(wx + side * (0.72 + dx), top / 2, wz + 0.12 + dz), M["velvet"], 0.03)
+    box((2.4, 0.18, 0.26), V(wx, top + 0.1, wz + 0.14), M["velvet"], 0.02)
+    bpy.ops.object.light_add(type="AREA", location=V(wx, wy + 0.2, wz - 0.6)); night = bpy.context.object
+    night.data.energy = 40; night.data.size = 1.4; night.data.color = (0.55, 0.68, 1.0)
+    night.rotation_mode = "QUATERNION"; night.rotation_quaternion = (V(0, 0.8, 0) - night.location).to_track_quat("-Z", "Y")
+    bpy.ops.object.light_add(type="POINT", location=V(wx, wy + 0.6, wz + 0.9)); sconce = bpy.context.object  # a dim wall light on the curtains
+    sconce.data.energy = 14; sconce.data.color = (1.0, 0.7, 0.45); sconce.data.shadow_soft_size = 0.2
 # Desk: top, leather inset, two pedestals with drawers and brass knobs
 box((1.9, 1.0, 0.06), V(0, 0.77, 0), M["desk"], 0.01)
 box((1.55, 0.7, 0.006), V(0, 0.803, 0), M["leather"], 0.002)

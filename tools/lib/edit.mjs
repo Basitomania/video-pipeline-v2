@@ -103,6 +103,7 @@ function clean3d(x) {
   if (x.set === "study") { if (x.people != null) out.people = !!x.people; if (x.shot) out.shot = x.shot === "page" ? "page" : "wide"; if (x.paper) out.paper = text(x.paper, 20, "page"); }
   if (["warship", "harbour"].includes(x.set) && x.ships != null) out.ships = Math.min(3, Math.max(1, Math.round(Number(x.ships) || 1)));
   if (x.variant != null) out.variant = Number(x.variant) || 0;
+  if (x.set === "town") for (const k of ["lon", "lat", "radius", "year", "glow"]) if (x[k] != null) out[k] = k === "glow" ? !!x[k] : Number(x[k]);   // where the town is
   if (x.look === "clean") out.look = "clean";
   return out;
 }

@@ -15,6 +15,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { startRun } from "../lib/runlog.mjs";
 import { QUALITY, TAIL, scriptFor, specFor, fingerprint, readManifest, isCurrent } from "./clips.mjs";
+import { buildCity } from "../maps/city.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url)), root = path.resolve(here, "../..");
 const args = process.argv.slice(2), opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : undefined; };
@@ -42,7 +43,11 @@ for (const s of J(path.join(project, "scenes.json")).scenes) {
   }
   const dur = +(length[s.id] + TAIL).toFixed(2), file = path.join(outDir, `${s.id}.mp4`), work = path.join(outDir, `${s.id}.frames`);
   fs.rmSync(work, { recursive: true, force: true }); fs.mkdirSync(work);
-  const specFile = path.join(work, "spec.json"); fs.writeFileSync(specFile, JSON.stringify(spec));
+  // A town gets its city file next to its spec; the spec itself (and so the fingerprint) only names the street plan.
+  const cityfile = spec.set === "town" && spec.osm ? path.join(work, "city.json") : null;
+  if (spec.set === "town" && !spec.osm) { console.warn(`${s.id}: no street plan for this area (node tools/maps/city.mjs --project ${path.relative(root, project)})`); continue; }
+  if (cityfile) fs.writeFileSync(cityfile, JSON.stringify(buildCity(spec.osm, spec)));
+  const specFile = path.join(work, "spec.json"); fs.writeFileSync(specFile, JSON.stringify(cityfile ? { ...spec, cityfile } : spec));
   const t0 = Date.now();
   console.log(`${s.id}: rendering ${dur} s of the ${spec.set} set in Blender${quality === "draft" ? " (draft)" : ""}...`);
   execFileSync(BLENDER, ["-b", "--factory-startup", "--python", scriptFor(spec.set), "--", "--spec", specFile, "--out", work, "--seconds", String(dur), "--fps", String(timeline.fps),
