@@ -11,8 +11,10 @@ const ICON = { ok: Check, warn: AlertTriangle, fail: X, info: Info, live: Loader
 export const State = ({ level, children, className }: { level: keyof typeof ICON; children: ReactNode; className?: string }) => {
   const I = ICON[level]; return <span className={cn("inline-flex items-center gap-1.5 text-[13px] font-medium whitespace-nowrap", TONE[level], className)}><I className={cn("size-3.5 shrink-0", level === "live" && "animate-spin")} strokeWidth={2.25} />{children}</span>;
 };
-export const stageLevel = (s: string): keyof typeof ICON => (s === "done" || s === "before log" ? "ok" : s === "stale" ? "warn" : s === "failed" || s === "check failed" ? "fail" : "idle");
-export const stageWord = (s: string) => ({ done: "Done", "before log": "Done", stale: "Out of date", failed: "Failed", "check failed": "Needs fixing", "not run": "Not started" })[s] ?? s;
+// Once the film is up, a check it failed or a change since is for another upload. A run that broke off still says so.
+export const stageUp = (s: string, up: boolean) => (up && (s === "check failed" || s === "stale") ? "up" : s);
+export const stageLevel = (s: string): keyof typeof ICON => (s === "done" || s === "before log" || s === "up" ? "ok" : s === "stale" ? "warn" : s === "failed" || s === "check failed" ? "fail" : "idle");
+export const stageWord = (s: string) => ({ done: "Done", "before log": "Done", stale: "Out of date", failed: "Failed", "check failed": "Needs fixing", "not run": "Not started", up: "On YouTube" })[s] ?? s;
 
 export const Notes = ({ list }: { list: { level: Level; text: string }[] }) => list.length ? <ul className="space-y-1.5">{list.map((n, i) => { const I = ICON[n.level] ?? Circle; return <li key={i} className="flex gap-2 text-[13px] leading-snug"><I className={cn("mt-0.5 size-3.5 shrink-0", TONE[n.level])} /><span className="min-w-0 break-words">{n.text}</span></li>; })}</ul> : null;
 

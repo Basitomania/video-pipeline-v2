@@ -14,7 +14,7 @@ export type Settled = { path: string; item: string; why: string; at: string };
 // What you said was wrong while watching, and where it stands now: open, look (it may be right: say so) or closed.
 export type MyNote = { id: string; at: string; text: string; what: string; shot: string; line: string | null; heard: string; state: string; now: "open" | "look" | "closed"; why: "changed" | "fixed" | "again" | "gone" | null; visual: string | null; frame: number | null; time: number | null; picture: number | null; video?: "in" | "waiting" | null; log: { at: string; what: string; text?: string }[] };
 // One thing on the Corrections page: a note of yours, or something a check found.
-export type Wrong = { kind: "note" | "screen" | "check" | "line"; id: string; level: Level; text: string; note?: MyNote; scene?: string; line?: string; path?: string; act?: string; read?: { line: string; text: string }[]; done?: boolean; at?: string };
+export type Wrong = { kind: "note" | "screen" | "check" | "line"; id: string; level: Level; text: string; note?: MyNote; scene?: string; line?: string; path?: string; act?: string; read?: { line: string; text: string }[]; done?: boolean; at?: string; later?: boolean };
 // What is left before the upload, the same list on the Overview and on Publish (tools/lib/left.mjs).
 export type ToDo = { id: "film" | "corrections" | "news" | "editor" | "package"; name: string; state: "ok" | "todo" | "off"; text: string };
 // A 3D shot and what you said of it (tools/lib/looks.mjs). `key` is the version you are shown.
@@ -164,4 +164,6 @@ export function useLive() {
   }, []);
 }
 // Your notes on the film (not its Shorts) that are not closed.
+// What to work on now. The rest is about a video that is on YouTube already, and kept for another upload of it.
+export const openNow = (p: Project) => p.wrong.list.filter((x) => !x.later);
 export const notesOf = (p: Project, on: (n: MyNote) => boolean) => p.wrong.list.flatMap((x) => (x.note?.what === "film" && on(x.note) ? [x.note] : []));

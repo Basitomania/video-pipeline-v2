@@ -4,7 +4,7 @@ import { Box, Clapperboard, Download, FileText, Flag, Film, FlaskConical, Gauge,
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
-import { api, useApprovals, useJobs, useLive, useOnline, useOutdated, useProject, type Job, type Project } from "@/lib/api";
+import { api, openNow, useApprovals, useJobs, useLive, useOnline, useOutdated, useProject, type Job, type Project } from "@/lib/api";
 import { Loading, Oops } from "@/parts/bits";
 import { place, starter } from "@/lib/format";
 import { RunProvider } from "@/parts/run";
@@ -83,7 +83,7 @@ function Rail({ slug }: { slug?: string }) {
 }
 function ProjectItems({ slug, page }: { slug: string; page: string }) {
   const { data } = useApprovals(slug), { data: p } = useProject(slug);
-  const count = (id: string) => (id === "downloads" && data ? waitingCount(data) : id === "corrections" ? p?.wrong.list.length : id === "3d" && !p?.online?.film ? p?.looks?.look : undefined);
+  const count = (id: string) => (id === "downloads" && data ? waitingCount(data) : id === "corrections" ? p && openNow(p).length : id === "3d" && !p?.online?.film ? p?.looks?.look : undefined);
   return GROUPS.map(([group, pages]) => <div key={group ?? "film"} role={group ? "group" : undefined} aria-label={group ?? undefined} className={cn("space-y-0.5", group && "pt-3")}>
     {group && <div aria-hidden className="px-2.5 pb-1 text-xs text-muted-foreground">{group}</div>}
     {pages.map(([id, name, I]) => <Item key={id} to={`/film/${slug}${id ? `/${id}` : ""}`} on={page === id} icon={I} count={count(id)}>{name}</Item>)}</div>);

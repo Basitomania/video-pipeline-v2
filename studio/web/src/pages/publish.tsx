@@ -28,7 +28,7 @@ export function Publish({ p }: { p: Project; sel: string | null }) {
         {p.video ? <video src={`/media/${p.video.file}?${new Date(p.video.at).getTime()}`} controls preload="metadata" className="aspect-video w-full rounded-lg bg-well" /> : <Empty title="The film is not rendered yet" action={<RunButton project={p.slug} action="render">Render the film</RunButton>} />}
         <div><h2>{up ? "The film as it is now" : "Before you upload"}</h2>{p.video && <p className="mt-0.5 text-[13px] break-all text-muted-foreground">{p.video.file.replace(/^out\//, "")}, {p.film && clock(p.film.seconds)}, {size(p.video.mb)}, rendered {ago(p.video.at)}</p>}<ul className="mt-3 divide-y border-y">
           {p.left.map(row)}
-        </ul>{bad.length > 0 && <div className="mt-4"><Notes list={bad.map((c) => ({ level: c.level, text: `${c.name}${c.detail ? `: ${c.detail}` : ""}` }))} /></div>}</div>
+        </ul>{!up && bad.length > 0 && <div className="mt-4"><Notes list={bad.map((c) => ({ level: c.level, text: `${c.name}${c.detail ? `: ${c.detail}` : ""}` }))} /></div>}</div>
       </section>
       <div className="mb-14 space-y-5">{film && !film.open && said}{!fresh && today}{(film?.open || fresh) && <details><summary className="cursor-pointer text-muted-foreground hover:text-foreground">{film?.open && fresh ? (news ? "What the editor and the news check said" : "What the editor said, and the news check") : film?.open ? "What the editor said" : "The news check"}</summary><div className="mt-4 space-y-5">{film?.open && said}{fresh && today}</div></details>}</div>
       {!up && (d.upload && p.video ? <div className="mb-14"><UploadList p={p} d={d} /></div> : null)}

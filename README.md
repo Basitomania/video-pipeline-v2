@@ -716,6 +716,8 @@ Nothing is uploaded.
 - **In the Studio**, Publish is a checklist in the order YouTube Studio asks. A tick is for what was there when you ticked it: if the description, a thumbnail or
   the subtitles change later, that step says so. Give it the video's link at the end ("Mark as uploaded"; Shorts have the same): the film's page then links to it, the
   captions use its title, and after the upload it lists what changed since. A new render cannot replace the file of a video on YouTube, and it says that too.
+  From then on, what is still open about that video is no longer counted as work: Corrections keeps it under "For a new upload", with every note as it was, and
+  taking the mark off puts it back.
   Kept in `projects/<slug>/published.json` (`tools/lib/published.mjs`). Nothing talks to YouTube.
 - **The words** are in `projects/<slug>/upload.json`, written by the script agent's `package` stage (a few cents; for
   an existing project: `run.mjs ... --from package`). Every title and thumbnail names the facts it rests on. Edit it by

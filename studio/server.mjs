@@ -17,7 +17,7 @@ import * as jobs from "./jobs.mjs";
 import { EditError, addScene, cutFilm, editLine, editScene, editShort, filmOf as wholeFilm, filmStart, history, marksOf, ownPicture, pageFile, readLine, removeScene, rightNow, save, sayLineRight, sayRight, takeBackLineRight, takeBackRight, undo, visualsFor } from "../tools/lib/edit.mjs";
 import { IDEAS, IdeaError, keepWith, loadSettings, loadVideos, mark, saveSettings } from "../tools/lib/ideas.mjs";
 import { NoteError, addNote, answerNote, corrections, judge3d, keyOf, loadNotes, readNotes, remarks, settle } from "../tools/lib/notes.mjs";
-import { leftOf } from "../tools/lib/left.mjs";
+import { forLater, leftOf } from "../tools/lib/left.mjs";
 import { LookError, bestLook, looksOf, setBest } from "../tools/lib/looks.mjs";
 import { newsOf, newsPrice, wordsOf } from "../tools/lib/news.mjs";
 import { openLines, standing } from "../tools/lib/checked.mjs";
@@ -225,7 +225,7 @@ const routes = [
   ["GET", "/api/past/:p", ({ p }) => { if (![IDEAS, EVALS].includes(p)) throw new Refused("A film has its own page for this"); const l = runsOf(readEvents(projectDir(p))); return { runs: rowsOf(l), spent: l.reduce((n, r) => n + r.cost, 0) }; }], // what is no film has its past runs too
   ["GET", "/api/evals/lines/:p", ({ p }) => J(path.join(must(p), "lines.json")).map(({ id, text }) => ({ id, text }))],
   ["POST", "/api/evals/missed", async (_, req) => { const { film, line, text, wrong, kind } = await json(req), r = addMissed(path.join(ROOT, "projects", EVALS), must(film), { line, text, wrong, kind }); send("changed", { project: EVALS }); return r; }],
-  ["GET", "/api/projects/:p", ({ p }) => { must(p); return state(p).then((s) => { const w = wrong(p, s), locks = locksOf(must(p)); return { ...summary(p), ...s, wrong: w, locks, left: leftOf({ s, wrong: w, lock: locks.film, news: newsOf(must(p)) }), online: onYouTube(must(p)), looks: looksLeft(p), voiceReady: !!voiceOf(p).id }; }); }],
+  ["GET", "/api/projects/:p", ({ p }) => { must(p); return state(p).then((s) => { const w = wrong(p, s), locks = locksOf(must(p)), up = onYouTube(must(p)); w.list = forLater(w.list, up); return { ...summary(p), ...s, wrong: w, locks, left: leftOf({ s, wrong: w, lock: locks.film, news: newsOf(must(p)), up }), online: up, looks: looksLeft(p), voiceReady: !!voiceOf(p).id }; }); }],
   ["POST", "/api/projects/:p/notes", async ({ p }, req) => { const { what, frame, text } = await json(req), n = addNote(must(p), { what, frame, text }); picture(p, n.id); return { id: n.id, shot: n.shot }; }],
   ["POST", "/api/projects/:p/notes/:id", async ({ p, id }, req) => { const { do: what, text } = await json(req); if (what === "fixed") throw new Refused("Look at it, then close the note"); answerNote(must(p), id, { do: what, text }); if (what === "still") picture(p, id); return { ok: true }; }],
   ["POST", "/api/projects/:p/settle", async ({ p }, req) => { const { text, back } = await json(req), w = wrong(p, await state(p)); if (!(back ? w.settled : w.list).some((x) => x.done && x.text === text)) throw new Refused("That is not on the list any more"); settle(must(p), text, !!back); return { ok: true }; }],
