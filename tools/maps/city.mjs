@@ -4,6 +4,8 @@
 // streets around its focus point. Raw Overpass exports are kept in tools/maps/osm/ (listed in index.json
 // with the area each covers); plan.mjs turns them into a compact city file per shot with buildCity().
 //
+// A 3D town ("visual": "scene3d", set "town") says where it is the same way, and is fetched the same way.
+//
 //   node tools/maps/city.mjs --project projects/<p>            list each city shot and whether its area is here
 //   node tools/maps/city.mjs --project projects/<p> --fetch    download the missing areas (ask the user first:
 //                                                              downloads need OK per batch)
@@ -152,8 +154,16 @@ export function buildCity(osmFile, spec) {
   return { center: [lon0, lat0], credit: CITY_CREDIT, buildings, land, islands, greens, roads };
 }
 
-// The city shots whose streets are not here yet.
-export const missingCities = (scenes) => scenes.filter((s) => s.visual === "city" && s.city && !findOsm(s.city));
+// Two kinds of picture stand on a street plan: a city shot, and a town built in Blender (tools/render3d/town.py), which looks further
+// out and so is fetched wide. [{ id, city, osm }]: where each is, and its plan if that is here.
+const placed = (x) => Number.isFinite(x?.lon) && Number.isFinite(x?.lat);
+const wide = (x) => ({ lon: x.lon, lat: x.lat, radius: Math.max(x.radius ?? CITY_RADIUS, CITY_RADIUS) });
+export const planFor = (scene3d) => (scene3d?.set === "town" && placed(scene3d) ? findOsm(wide(scene3d)) ?? findOsm(scene3d) ?? undefined : undefined);
+export const streetShots = (scenes) => scenes.flatMap((s) => (s.visual === "city" && s.city ? [{ id: s.id, city: s.city, osm: findOsm(s.city) }]
+  : s.visual === "scene3d" && s.scene3d?.set === "town" && placed(s.scene3d) ? [{ id: s.id, city: { ...wide(s.scene3d), label: s.scene3d.place ?? "" }, osm: planFor(s.scene3d) ?? null }] : []));
+export const missingCities = (scenes) => streetShots(scenes).filter((s) => !s.osm);
+// Is a street plan on screen in this clip of the timeline? Then its makers are credited.
+export const onStreets = (c) => !!c.city || c.scene3d?.set === "town";
 
 // ---------------------------------------------------------------- CLI
 if (import.meta.url === `file://${process.argv[1]}`) {
@@ -162,11 +172,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (pi < 0) { console.error("usage: city.mjs --project projects/<p> [--fetch]"); process.exit(1); }
   const project = path.resolve(args[pi + 1]);
   const slug = path.basename(project);
-  const scenes = JSON.parse(fs.readFileSync(path.join(project, "scenes.json"), "utf8")).scenes.filter((s) => s.visual === "city" && s.city);
-  if (!scenes.length) { console.log("No city shots (visual \"city\" with a city spec)."); process.exit(0); }
+  const scenes = JSON.parse(fs.readFileSync(path.join(project, "scenes.json"), "utf8")).scenes, shots = streetShots(scenes);
+  if (!shots.length) { console.log("No city shots (visual \"city\" with a city spec, or a 3D town with its lon and lat)."); process.exit(0); }
   const missing = [];
-  for (const s of scenes) {
-    const have = findOsm(s.city);
+  for (const s of shots) {
+    const have = s.osm;
     console.log(`${s.id}: ${s.city.lon},${s.city.lat} r=${s.city.radius ?? CITY_RADIUS} m  ${have ? `ok (${path.basename(have)})` : "MISSING"}`);
     if (!have) missing.push(s);
   }

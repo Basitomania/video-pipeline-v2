@@ -9,34 +9,17 @@
 // film never shows); give it a "visual" ("document", "archive_photo"). "credit" puts a shorter credit of its own on the picture. A page
 // the film marks for other words can be marked for these: "marks": [{ "box": [x0, y0, x1, y1], "say": "ten miles wide" }].
 
-// One length that suits YouTube Shorts (up to 180 s), Reels and TikTok.
-export const LENGTH = { min: 60, max: 90, limit: 180, title: 100, caption: 2200, hashtags: 5 };
+import { doubts, numbersIn, quotesIn } from "./claims.mjs";
+export { numbersIn, quotesIn };
+
+// Short enough to be watched to the end, on YouTube Shorts (up to 180 s), Reels and TikTok. It was 60 to 90 until Dec 2026: three
+// Shorts of 87 to 94 s each told most of the film. The voice runs 12 to 18% over the estimate below, so the words aim lower.
+export const LENGTH = { min: 30, max: 45, limit: 180, title: 100, caption: 2200, hashtags: 5 };
 const WPS = 2.45; // words a second, as the film's narrator speaks, pauses included
 export const wordsOf = (s) => s.lines.reduce((n, l) => n + l.text.split(/\s+/).filter(Boolean).length, 0);
 export const secondsOf = (s) => wordsOf(s) / WPS;
 
-const ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" ");
-const TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
-// Every number in a text, in figures ("$250,000", "1903") or words ("seventeen", "four hundred", "seventy-six").
-export function numbersIn(text) {
-  const out = new Set(), s = String(text).toLowerCase().replace(/(\d),(?=\d{3})/g, "$1");
-  for (const m of s.matchAll(/\d+(?:\.\d+)?/g)) out.add(+m[0]);
-  let n = null;
-  const close = () => { if (n !== null) out.add(n); n = null; };
-  for (const w of s.split(/[^a-z]+/)) {
-    const one = ONES.indexOf(w), ten = TENS.indexOf(w);
-    if (w && one >= 0) n = n !== null && n % 10 === 0 && n >= 20 && one > 0 && one < 10 ? n + one : (close(), one);
-    else if (w && ten > 0) { close(); n = ten * 10; }
-    else if (w === "hundred" && n !== null) n *= 100;
-    else if (w === "thousand" && n !== null) n *= 1000;
-    else if (w) close();
-  }
-  close();
-  return out;
-}
-
 const flat = (s) => String(s).toLowerCase().replace(/[’‘]/g, "'").replace(/[^\p{L}\p{N}' ]+/gu, " ").replace(/\s+/g, " ").trim();
-// The quoted words in a line: 'in perpetuity'. An apostrophe inside a word does not open a quotation.
 // Where a picture starts once its line is reworded: the same words if they are still there, else the words at the same place
 // in the new wording, a sentence start for a sentence start. Without it the checker's rewrite of "Three days later" into
 // "By November 6" dropped the picture planned on those words, and the one before it was held for 14 seconds (Dec 2026).
@@ -51,8 +34,6 @@ export function reanchor(was, now, at) {
   return neu.slice(j, j + Math.min(4, Math.max(3, n))).map((x) => x.w).join(" ");
 }
 
-export const quotesIn = (text) => [...String(text).replace(/[‘’]/g, "'").matchAll(/(?:^|[\s(])'([^]*?[^\s])'(?=$|[\s.,;:!?)])/g)].map((m) => m[1].replace(/[.,!?]$/, ""));
-
 // What is wrong with a set of Shorts: [{ id, level: "fail" | "warn", name, detail }]. `film` is { facts, scenes, lines }.
 export function checkShorts(shorts, film) {
   const out = [], facts = Object.fromEntries(film.facts.map((f) => [f.id, f])), scenes = new Set(film.scenes.map((s) => s.id)), seen = new Set();
@@ -62,7 +43,7 @@ export function checkShorts(shorts, film) {
     if (!/^S\d+$/.test(s.id)) add("fail", "Name", `"${s.id}": name Shorts S1, S2, S3`);
     if (seen.has(s.id)) add("fail", "Name", "used twice"); seen.add(s.id);
     const sec = secondsOf(s), ids = new Set(s.lines.map((l) => l.id));
-    if (sec < LENGTH.min - 5 || sec > LENGTH.max + 5) add("warn", "Length", `about ${sec.toFixed(0)} s (${wordsOf(s)} words); aim for ${LENGTH.min} to ${LENGTH.max} s`);
+    if (sec < LENGTH.min - 5 || sec > LENGTH.max) add("warn", "Length", `about ${sec.toFixed(0)} s (${wordsOf(s)} words); aim for ${LENGTH.min} to ${LENGTH.max} s`);
     if (s.title.length > LENGTH.title) add("fail", "Title", `${s.title.length} characters, over ${LENGTH.title}`);
     if (/[<>]/.test(s.title)) add("fail", "Title", "YouTube refuses < and >");
     if ((s.caption ?? "").length > LENGTH.caption) add("fail", "Caption", `${s.caption.length} characters, over ${LENGTH.caption}`);
@@ -73,12 +54,8 @@ export function checkShorts(shorts, film) {
       const unknown = (l.fact_ids ?? []).filter((f) => !facts[f]);
       if (unknown.length) add("fail", l.id, `cites ${unknown.join(", ")}, not in facts.json`);
       if (!(l.fact_ids ?? []).length) { add("warn", l.id, "cites no fact"); continue; }
-      const cited = l.fact_ids.map((f) => facts[f]).filter(Boolean), ground = cited.map((f) => `${f.claim} ${f.evidence} ${f.when} ${f.note}`).join(" ");
-      const known = numbersIn(ground), odd = [...numbersIn(l.text)].filter((n) => n > 2 && !known.has(n));
-      if (odd.length) add("warn", l.id, `${odd.join(", ")} is in none of its facts (${l.fact_ids.join(", ")}): worked out, or wrong?`);
-      for (const q of quotesIn(l.text)) if (!flat(ground).includes(flat(q)) && !spoken.includes(flat(q))) add("fail", l.id, `quotes '${q}', which neither its facts nor the film says`);
-      const shaky = cited.filter((f) => f.confidence === "low" || (f.disputed && f.confidence !== "high")).map((f) => f.id);
-      if (shaky.length && !/reported|said|says|account|disputed|according|claim|about/i.test(l.text)) add("warn", l.id, `${shaky.join(", ")} is disputed or weakly sourced: say whose account it is`);
+      // Words in quotation marks that nobody said are never right in a Short; the rest is for you to judge.
+      for (const d of doubts(l, film.facts, { sources: film.sources, also: spoken })) add(d.path.startsWith("quote:") ? "fail" : "warn", l.id, d.path.startsWith("quote:") ? `quotes ${d.item}, which neither its facts nor the film says` : d.text);
     }
     for (const c of s.scenes) {
       if (!ids.has(c.line_id)) add("fail", "Scenes", `a scene names the line ${c.line_id}, which is not there`);

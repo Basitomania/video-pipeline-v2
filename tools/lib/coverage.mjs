@@ -30,8 +30,10 @@ export function fitMix(mix, seconds, opts) {
 export const coverLine = (c, minutes) => `3D at ${Math.round(minutes)} min: ${c.wanted} scenes wanted${c.cities ? ` (${c.cities} city aerials)` : ""}, ${c.looks} different looks from ${Object.keys(SETS).length} sets. `
   + (c.short ? `${c.short} too few, so 3D is planned at ${Math.round(c.share)}% instead of repeating pictures. New sets would raise it.` : "Enough, without repeating one.");
 
+// Another town is another picture, whatever the camera.
+const whereOf = (x) => (SETS[x.set]?.where && x.lon != null ? `${Number(x.lon).toFixed(2)},${Number(x.lat).toFixed(2)}` : "");
 // What a staged scene looks like; two scenes with the same look show the same picture.
-export const lookOf = (x) => [x.set, pageShot(x) ? `page ${x.paper}` : x.view ?? "wide", x.style ?? x.ship ?? "", x.crowd ?? "", x.time ?? "", x.variant ?? 0, ...(x.state ? [x.state, x.land ?? ""] : [])].join("|");
+export const lookOf = (x) => [x.set, pageShot(x) ? `page ${x.paper}` : x.view ?? "wide", x.style ?? x.ship ?? "", x.crowd ?? "", x.time ?? "", x.variant ?? 0, whereOf(x), ...(x.state ? [x.state, x.land ?? ""] : [])].join("|");
 
 const AGAIN = 180;             // seconds before a view may come back, and then only by the other light or with other people
 const RUN = 25;                // scenes starting closer than this count as one stretch; a set fills at most two in a row
@@ -50,7 +52,7 @@ export function assignViews(list, say = () => {}) {
       if (!places.has(here)) places.set(here, [...places.keys()].filter((k) => k.startsWith(`${kind}|`)).length);
       if (places.get(here)) x.variant = places.get(here);
     }
-    const face = set.states ? `${x.set} ${x.state}` : x.set, seen = (v) => used.get(`${face}|${v}`) ?? [];
+    const face = set.states ? `${x.set} ${x.state}` : `${x.set}${whereOf(x)}`, seen = (v) => used.get(`${face}|${v}`) ?? [];
     if (pageShot(x)) {
       if (!seen(`page ${x.paper}`).length) { used.set(`${face}|page ${x.paper}`, [item.at]); out.push({ ...item, scene3d: x }); continue; }
       delete x.shot; delete x.paper; // that page was shown: the room instead

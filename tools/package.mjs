@@ -20,6 +20,7 @@ import { ROOT } from "./lib/checks.mjs";
 import { PAGE_LOCK, filmOf, saveLock } from "./lib/editor.mjs";
 import { mustCredit } from "./lib/film.mjs";
 import { checkWords, LIMITS } from "./lib/package.mjs";
+import { onStreets } from "./maps/city.mjs";
 
 const argv = process.argv.slice(2), opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; };
 if (!opt("--project")) { console.error("usage: package.mjs --project projects/<p> [--only A] [--open]"); process.exit(1); }
@@ -114,7 +115,7 @@ const credits = has(P("assets", "CREDITS.md")) ? fs.readFileSync(P("assets", "CR
 const unique = [...new Map(credits.map((c) => [c.url || c.what, c])).values()];
 const music = has(P("music", "CREDITS.txt")) ? fs.readFileSync(P("music", "CREDITS.txt"), "utf8").split("\n").map(clean).filter(Boolean) : [];
 const maps = [tl.clips.some((c) => c.map) && "Maps: Natural Earth (today's borders)", tl.clips.some((c) => c.map?.terrain) && "Elevation: Mapzen / AWS Terrain Tiles (SRTM, GMTED, ETOPO1)",
-  tl.clips.some((c) => c.city) && "City buildings: © OpenStreetMap contributors (ODbL)"].filter(Boolean);
+  tl.clips.some(onStreets) && "City buildings: © OpenStreetMap contributors (ODbL)"].filter(Boolean);
 const made = [tl.clips.some((c) => c.scene3d || c.city) && "3D scenes are illustrative reconstructions, labelled on screen.", has(P("audio", "captions.json")) && J(P("audio", "captions.json")).engine === "elevenlabs" && "Narrated with an AI voice."].filter(Boolean);
 // As full as fits. Step by step: shorter titles; public-domain pictures as one line naming the collections (they need no
 // credit; a licence that does, like CC BY, is always spelled out); then the most used sources, with the whole list in

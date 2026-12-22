@@ -28,6 +28,7 @@ import { state as approvalState } from "./lib/approvals.mjs";
 import { loadStory, saySo } from "./lib/story.mjs";
 import { continuityNotes } from "./lib/agent.mjs";
 import { filmOf } from "./lib/editor.mjs";
+import { onStreets, streetShots } from "./maps/city.mjs";
 import { KINDS, loadMix, fromTimeline, fromScenes } from "./lib/mix.mjs";
 
 const argv = process.argv.slice(2), opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; };
@@ -116,8 +117,8 @@ const SIDE = [
     needed: () => scenes.filter((s) => s.post_url).length,
     files: () => (exists(P("assets")) ? fs.readdirSync(P("assets")).filter((f) => f.endsWith(".post.png")).map((f) => P("assets", f)) : []) },
   { id: "city", name: "City maps", parent: "Assets", tools: ["city"], how: `node tools/maps/city.mjs --project projects/${slug}`,
-    needed: () => (tl?.clips ?? []).filter((c) => c.city).length || scenes.filter((s) => s.visual === "city").length,
-    files: () => ((tl?.clips ?? []).some((c) => c.city) ? [tlFile] : []) },
+    needed: () => (tl?.clips ?? []).filter(onStreets).length || streetShots(scenes).length,
+    files: () => ((tl?.clips ?? []).some(onStreets) ? [tlFile] : []) },
   { id: "news", name: "News check", parent: "Script", tools: ["news"], how: `node tools/script-agent/news.mjs --project projects/${slug}`, needed: () => 0, files: () => [] },
   { id: "editor", name: "Editor's check", parent: "Render", tools: ["editor"], how: `node tools/script-agent/editor.mjs --project projects/${slug}`, needed: () => 0, files: () => [] },
 ];
@@ -166,7 +167,8 @@ const note = (id, n) => { if (!id) return; if (!perScene.has(id)) perScene.set(i
 for (const r of latestByTool.values()) for (const e of r.events) {
   if ((e.type === "warn" || e.type === "error") && !homeless(e.msg)) note(e.step, { level: e.type === "error" ? "fail" : "warn", text: e.msg, tool: r.tool });
   if (e.type === "step" && e.status === "fallback") note(e.step, { level: "warn", text: `planned ${e.data.planned}, shown as ${e.data.visual}`, tool: r.tool });
-  if (e.type === "step" && r.tool === "render3d") note(e.step, { level: "info", text: e.cached ? "Blender clip (cached)" : `Blender render ${dur(e.ms)} (${e.data?.s_per_frame} s/frame)`, tool: r.tool });
+  if (e.type === "step" && r.tool === "render3d" && e.status === "failed") note(e.step, { level: "warn", text: `Blender did not finish it: ${e.msg}`, tool: r.tool });
+  else if (e.type === "step" && r.tool === "render3d") note(e.step, { level: "info", text: e.cached ? "Blender clip (cached)" : `Blender render ${dur(e.ms)} (${e.data?.s_per_frame} s/frame)`, tool: r.tool });
 }
 for (const e of events.filter((e) => e.type === "approval")) note(e.step, { level: "info", text: `downloaded ${e.file} (${e.mb} MB, ${e.licence}) ${ago(e.t)}`, tool: e.tool });
 for (const [stage, list] of Object.entries(checks)) for (const c of list) if (c.step && c.level !== "ok") note(c.step, { level: c.level, text: `${c.name}: ${c.detail}`, tool: `${stage} check`, ...(c.path ? { path: c.path, item: c.item, says: c.detail } : {}) });
@@ -200,8 +202,8 @@ const sceneRows = scenes.map((s) => {
 // `step`: the next bit of work, which the Overview leads to. The rest is something to put right (tools/lib/notes.mjs gathers it);
 // `done`: only you can say it is dealt with, so the Studio lets you tick it off; `act`: what answers it.
 const todo = [];
-for (const [stage, list] of Object.entries(checks)) for (const c of list) if (c.level === "fail") todo.push({ level: "fail", text: `${stage}: ${c.step ? c.step + " " : ""}${c.name}: ${c.detail}`, ...(c.step ? { scene: c.step } : stage !== "script" || /^missing/.test(c.detail) ? { step: true } : {}), ...(c.path ? { path: c.path, item: c.item, says: c.detail } : {}) });
-for (const c of checks.script) if (c.level === "warn" && ["What is on screen was fact-checked", "Your changes fit the plan"].includes(c.name)) todo.push({ level: "warn", done: true, ...(c.name === "What is on screen was fact-checked" ? { act: "check-screen" } : {}), text: `${c.name === "Your changes fit the plan" ? "A change of yours did not fit the new plan: " : ""}${c.detail}` });
+for (const [stage, list] of Object.entries(checks)) for (const c of list) if (c.level === "fail") todo.push({ level: "fail", text: `${stage}: ${c.step ? c.step + " " : ""}${c.name}: ${c.detail}`, ...(c.step ? { scene: c.step } : c.line ? { line: c.line } : stage !== "script" || /^missing/.test(c.detail) ? { step: true } : {}), ...(c.path ? { path: c.path, item: c.item, says: c.detail } : {}) });
+for (const c of checks.script) if (c.level === "warn" && ["What is on screen was fact-checked", "Your changes fit the plan", "Keeps people watching", "Every line was fact-checked as it reads now", "Every line was held against its source", "Every quotation is on its page"].includes(c.name)) todo.push({ level: "warn", done: true, ...(c.name === "What is on screen was fact-checked" ? { act: "check-screen" } : /^Every line was/.test(c.name) ? { act: "check-lines" } : {}), text: `${c.name === "Your changes fit the plan" ? "A change of yours did not fit the new plan: " : ""}${c.detail}` });
 for (const [what, name] of [["script", "The script"], ["cut", "The cut"]]) if (approvalState(project, what) === "changed") todo.push({ level: "info", step: true, text: `${name} changed since you approved it: node tools/approve.mjs ${what} --project projects/${slug}` });
 if (exists(P("assets", "plan.json"))) {
   const plan = J(P("assets", "plan.json")), cand = exists(P("assets", "candidates.json")) ? J(P("assets", "candidates.json")) : {};

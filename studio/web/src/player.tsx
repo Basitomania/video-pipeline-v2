@@ -10,6 +10,9 @@ window.remotion_inputProps = JSON.stringify({ project, ...(tall ? { format: "tal
 await import("@engine/size"); // reads the format now, before the player library changes how it can be read
 const [{ Player }, { Documentary }] = await Promise.all([import("@remotion/player"), import("@engine/Documentary")]);
 
+// The keys the Preview page listens for, also when the film itself was clicked.
+addEventListener("keydown", (e) => { if (/^[nN<>]$/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); tell({ key: e.key }); } });
+
 function Stage() {
   const ref = useRef<PlayerRef>(null), [tl, setTl] = useState<Timeline | null>(null), raw = useRef(""), [bad, setBad] = useState(""), first = useRef(Number(q.get("frame") ?? 0)), [rate, setRate] = useState(1);
   const load = async () => { try { const r = await fetch(`/media/public/${project}/timeline.json`, { cache: "no-store" }); if (!r.ok) throw new Error(); const t = await r.text(); if (t !== raw.current) { raw.current = t; first.current = ref.current?.getCurrentFrame() ?? first.current; setTl(JSON.parse(t)); } setBad(""); } catch { if (!raw.current) setBad("There is no preview yet"); } };

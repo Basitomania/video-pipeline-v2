@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { AbsoluteFill, OffthreadVideo, continueRender, delayRender } from "remotion";
 import * as THREE from "three";
 import type { Scene3DSpec } from "../types";
-import { GOLD, SANS, clamp, ease } from "../theme";
+import { GOLD, MONO, SANS, clamp, ease } from "../theme";
 import { H, SAFE_TOP, TALL, W, fs } from "../size";
 import { Shade } from "./Tall";
 
@@ -275,8 +275,11 @@ export const Scene3DShot: React.FC<{ spec: Scene3DSpec; t: number; D: number; sr
         <div style={{ width: 36, height: 3, background: GOLD, marginBottom: 12 }} />
         {spec.date && <div style={{ fontFamily: SANS, fontWeight: 700, fontSize: fs(22), letterSpacing: TALL ? 2 : 3.5, color: "#fff7ee", textTransform: "uppercase", textShadow: "0 1px 6px #0009" }}>{spec.date}</div>}
         {spec.place && <div style={{ ...small, marginTop: 6 }}>{spec.place}</div>}
-        <div style={{ ...small, fontSize: TALL ? 22 : 11, color: "#f3eada99", marginTop: 14 }}>Illustrative reconstruction</div>
+        <div style={{ ...small, fontSize: TALL ? 22 : 11, color: "#f3eada99", marginTop: 14 }}>{spec.set === "town" ? "Illustrative · today's street plan · heights simplified" : "Illustrative reconstruction"}</div>
       </div>
+      {/* A town stands on OpenStreetMap's streets, whose licence asks for this, as on a city shot. */}
+      {spec.set === "town" && rendered && <div style={{ position: "absolute", ...(TALL ? { left: 60, top: SAFE_TOP - 50 } : { right: 46, top: 34 }), padding: "6px 12px", background: "#071419c0", fontFamily: MONO, fontSize: TALL ? 18 : 13,
+        letterSpacing: 1.5, color: "#c9d6d6", textTransform: "uppercase" }}>Buildings: © OpenStreetMap contributors</div>}
       {(spec.figure || !!spec.lines?.length) && (
         <div style={{ position: "absolute", left: TALL ? 60 : 64, bottom: TALL ? H - 1270 : cine ? BAR + 34 : 170, opacity: ease(0.8, 1.5, t), transform: `translateY(${16 * (1 - ease(0.8, 1.5, t))}px)` }}>
           {spec.figure && <div style={{ fontFamily: SANS, fontWeight: 800, fontSize: TALL ? 118 : 66, ...(TALL ? { lineHeight: 1 } : {}), color: "#fff7ee", letterSpacing: 1, textShadow: "0 4px 24px #000c" }}>{spec.figure}</div>}

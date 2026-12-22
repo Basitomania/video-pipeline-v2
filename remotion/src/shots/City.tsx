@@ -246,7 +246,7 @@ export const CityShot: React.FC<{ spec: CitySpec; t: number; D: number; src: (f:
         {spec.date && <div style={{ fontFamily: SANS, fontWeight: 700, fontSize: fs(22), letterSpacing: TALL ? 2 : 3.5, color: "#fff7ee", textTransform: "uppercase", textShadow: "0 1px 6px #0007" }}>{spec.date}</div>}
         {spec.place && <div style={{ ...small, marginTop: 6 }}>{spec.place}</div>}
         <div style={{ ...small, fontSize: TALL ? 22 : 11, color: "#f3eada99", marginTop: 14 }}>
-          {spec.caption ?? (spec.year && spec.year < 1990 ? "Illustrative · today's street plan · heights simplified" : "Illustrative · street plan")}
+          {spec.caption ?? "Illustrative · today's street plan · heights simplified"}
         </div>
       </div>
       <div style={{ position: "absolute", ...(TALL ? { left: 60, top: SAFE_TOP - 50 } : { right: 46, top: 34 }), padding: "6px 12px", background: "#071419c0", fontFamily: MONO, fontSize: TALL ? 18 : 13,

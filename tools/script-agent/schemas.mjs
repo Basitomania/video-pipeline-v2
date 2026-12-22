@@ -54,12 +54,23 @@ export const Script = z.object({
   })),
 });
 
-// Long-form: the outline splits the video into chapters before any narration is written.
+// Long-form: the outline splits the video into chapters before any narration is written. What makes people click and stay is
+// settled here, first: the promise, the scene to open on, and who the film follows (tools/lib/retention.mjs).
 export const Outline = z.object({
   title_options: z.array(z.string()),
   thumbnail_text_options: z.array(z.string()),
   central_question: z.string(),
   one_line_answer: z.string(),
+  opening: z.object({
+    scene: z.string().describe("The strongest scene in the whole story, wherever it falls in time: who does what, where, and how someone takes it"),
+    fact_ids: z.array(z.string()).describe("The facts it rests on"),
+    why: z.string().describe("Why this one, and which other scene it beat, one sentence"),
+  }),
+  cast: z.array(z.object({
+    name: z.string(),
+    who: z.string().describe("Who they are, in the few words a viewer hears the first time"),
+    lead: z.boolean().describe("true for the one or two people the film follows"),
+  })).describe("The only people named in the narration, most important first"),
   chapters: z.array(z.object({
     id: z.string().describe("C1, C2, ..."),
     title: z.string().describe("Short chapter title for YouTube chapters, max 6 words"),
@@ -94,6 +105,8 @@ export const FactCheck = z.object({
     issue: z.string().describe("What is wrong, or empty"),
     fix: z.string().describe("Rewritten line that is accurate, or empty"),
     verified_at_source: z.boolean().describe("True if the source page was fetched and checked for this line"),
+    read_at: z.string().describe("The address where the proof was read, if that is not the cited one; else empty"),
+    also_rests_on: z.array(z.string()).describe("Ids of other facts of the sheet that the line needs and does not cite; usually empty"),
   })),
   summary: z.string(),
 });
@@ -259,6 +272,12 @@ const Staged = {
   room: z.enum(SETS.study.options.room).describe("study only: hotel for a meeting at a hotel, else study"),
   paper: z.string().describe("study 'page' only: the id of a document scene whose real page lies on the desk; else empty"),
   ships: z.number().describe("warship only: 1 to 3; else 0"),
+  flag: z.enum(SETS.warship.options.flag).describe("warship only: the navy the narration says these ships belong to; none if it does not say, or if that navy is not in the list"),
+  lon: z.number().describe("town only: longitude of the square, building or quarter the narration is about, accurate to about 100 metres; else 0"),
+  lat: z.number().describe("town only: its latitude; else 0"),
+  radius: z.number().describe("town only: metres of street plan around it: 600 for a square, 900 for an old quarter, 1500 for a town centre; else 0"),
+  year: z.number().describe("town only: the year shown, which caps the storeys of an old town; 0 for the present or another set"),
+  glow: z.boolean().describe("town only: a red light on the square at that point, only if the event being narrated happened exactly there"),
   date: z.string().describe("Top-left stamp, e.g. '18 November 1903'; only a date the narration gives"),
   place: z.string().describe("Second line of the stamp, e.g. 'Washington · John Hay's house'; only what the narration says"),
   figure: z.string().describe("A large number laid over the scene when a number is the point (e.g. '$25 million'); else empty"),
@@ -363,7 +382,7 @@ export const UploadPackage = z.object({
     person: z.string().describe("person only: the id of an archive_photo scene showing one person clearly; else empty"),
     ground: z.string().describe("person and scene: the id of a map, scene3d or archive_photo scene for the background; empty for a plain one"),
     page: z.string().describe("document only: the id of a document scene; else empty"),
-    lines: z.array(z.string()).describe("1 to 3 lines, at most 4 words in all, that complete the title instead of repeating it"),
+    lines: z.array(z.string()).describe("1 to 3 lines, at most 3 words in all (4 if one is a number), plain and concrete, that complete the title instead of repeating it"),
     accent: z.number().describe("Which line (0, 1 or 2) sits on the coloured block: the surprising one"),
     side: z.enum(["left", "right"]).describe("Where the words go; left unless the picture needs it"),
     color: z.enum(["red", "gold"]),

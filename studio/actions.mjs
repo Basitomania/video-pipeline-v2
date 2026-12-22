@@ -6,7 +6,9 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { approve, approveDownloads, cutKey, filmWaiting, mapsWaiting, picturesWaiting, postsWaiting, scriptKey, shortKey, state } from "../tools/lib/approvals.mjs";
 import { checkPlan, checkScript } from "../tools/lib/checks.mjs";
+import { requireChecked } from "../tools/lib/checked.mjs";
 import { IDEAS, briefOf, loadIdeas } from "../tools/lib/ideas.mjs";
+import { behind, fileOf } from "../tools/lib/editor.mjs";
 import { EVALS } from "../tools/lib/evals.mjs";
 import { openNotes } from "../tools/lib/notes.mjs";
 
@@ -41,6 +43,7 @@ export function voiceOf(slug) {
 }
 const voiceArgs = (slug) => { const v = voiceOf(slug), s = v.settings; return [...(v.id ? ["--voice", v.id] : []), ...(s ? ["--stability", s.stability, "--similarity", s.similarity_boost, "--style", s.style, "--speed", s.speed ?? 1].map(String) : [])]; };
 const againArgs = (p) => { if (p.again === undefined) return []; const l = ids(p.again, LINE, "line"); if (l.length !== 1) throw new Refused("One line at a time"); return ["--again", l[0]]; };
+const onlyLine = (p) => { const l = ids(p.only, LINE, "line"); return l.length ? ["--only", l.join(",")] : []; };
 const needVoice = () => { if (!setup().elevenlabs) throw new Refused("No ElevenLabs key yet. Add ELEVENLABS_API_KEY=... to the .env file in the pipeline folder, then try again."); };
 
 // ---------------------------------------------------------------- downloads waiting for a yes
@@ -80,6 +83,9 @@ const get = (what, list, detail) => ({
   quote: async (s) => { const items = await list(projectDir(s)); if (!items.length) throw new Refused(`No ${what} waiting`); return { mb: sum(items), items, detail }; },
   approve: (s, p, q) => approveDownloads(projectDir(s), q.items, { by: "studio" }) });
 const shortDirs = (slug, p) => { const l = ids(p.shorts, SHORT, "Short"), f = path.join(projectDir(slug), "shorts.json"); return (has(f) ? J(f).shorts : []).filter((x) => !l.length || l.includes(x.id)).map((x) => ({ id: x.id, title: x.title, dir: path.join(projectDir(slug), "shorts", `${slug}-${x.id}`) })); };
+// A finished file that already shows all there is. Making it again is free, but it is a new file: the lock on Publish goes by the file.
+const again = (what, many) => ({ heading: `Render ${many ? "them" : "it"} again?`, yes: "Render again", detail: `Nothing has changed since ${what} ${many ? "were" : "was"} rendered, so you would get the same ${many ? "videos" : "video"} again. Publish may lock until the editor has looked at the new ${many ? "files" : "file"}.` });
+const done = (project, what) => { const f = fileOf(project, what); return !!f && !behind(project, what, f); };
 const shortVersions = (slug, p) => shortDirs(slug, p).map((x) => shortKey(x.dir));
 const approveShorts = (slug, p, q) => shortDirs(slug, p).forEach((x, i) => approve(x.dir, "short", { by: "studio", expected: q.version[i] }));
 export const STAGES = ["facts", "outline", "gaps", "write", "check", "revise", "polish", "story", "scenes", "continuity", "board", "onscreen", "package", "report"];
@@ -125,6 +131,8 @@ export const ACTIONS = {
       const text = await capture(tool("script-agent/run.mjs", ...scriptArgs(s, p), "--estimate")); return { usd: lastNumber(text), about: true, pays: "Claude", detail: text.trim().split("\n").filter((l) => !/^Estimated/.test(l)).join(" ") + (p.from ? " Starting part-way costs less than this. Your own changes go back on top." : "") + " It stops before a request that would pass this amount." }; } },
   "check-screen": { label: (p) => (p.again === true ? "Fact-check everything on screen again" : "Fact-check what is on screen"), args: (s, p) => tool("script-agent/onscreen.mjs", "--project", rel(s), ...(p.again === true ? ["--again"] : [])),
     quote: async (s, p) => { needClaude(); const t = await capture(tool("script-agent/onscreen.mjs", "--project", rel(s), ...(p.again === true ? ["--again"] : []), "--estimate")), usd = lastNumber(t); if (!Number.isFinite(usd)) throw new Refused("Everything on screen has been checked as it now stands"); return { usd, about: true, pays: "Claude", detail: `${t.split(" to read")[0]}: names, dates, numbers, labels and borders, read against the facts. Nothing is changed.` }; } },
+  "check-lines": { label: (p) => (p.only ? `Fact-check ${p.only}` : "Fact-check the lines nobody has checked"), args: (s, p) => tool("script-agent/lines.mjs", "--project", rel(s), ...onlyLine(p)),
+    quote: async (s, p) => { needClaude(); const t = await capture(tool("script-agent/lines.mjs", "--project", rel(s), ...onlyLine(p), "--estimate")), m = t.match(/^(\d+) lines? to hold against (\d+) sources?/), usd = lastNumber(t); if (!m || !Number.isFinite(usd)) throw new Refused("Every line was fact-checked as it now reads"); return { usd, about: true, pays: "Claude", detail: `Opens the sources of ${m[1] === "1" ? "this line" : `these ${m[1]} lines`} and compares the words. No line is changed: what is wrong is listed here, with words the source allows. It stops before a request that would pass this amount.` }; } },
   "find-pictures": { label: () => "Find archive pictures", args: (s) => tool("assets/search.mjs", "--project", rel(s)) },
   "get-pictures": { label: () => "Download pictures", args: (s) => tool("assets/search.mjs", "--project", rel(s), "--download"),
     ...get("picked pictures are", picturesWaiting, "From Wikimedia Commons, the Internet Archive and Wikisource") },
@@ -138,6 +146,7 @@ export const ACTIONS = {
     approve: async (s) => approveDownloads(projectDir(s), await mapsWaiting(projectDir(s)), { by: "studio" }) },
   voice: { label: (p) => (p.again ? `Record ${p.again} again` : "Record the narration"), args: (s, p) => { needVoice(); return tool("voice/run.mjs", "--project", rel(s), ...voiceArgs(s), ...againArgs(p)); },
     quote: async (s, p) => { needVoice(); const q = JSON.parse(await capture(tool("voice/run.mjs", "--project", rel(s), "--dry-run", "--json", ...voiceArgs(s), ...againArgs(p)))); if (!q.voice) throw new Refused("No narrator chosen yet. Add ELEVENLABS_VOICE_ID=... to .env");
+      try { requireChecked(projectDir(s), q.fresh); } catch (e) { if (e.name !== "NotApproved") throw e; throw new Refused(`${e.message.split("\n")[0]} Fact-check them first: Corrections, Check now.`); }
       return q.chars ? { usd: q.usd, pays: "ElevenLabs", detail: p.again ? `${p.again} in the same words, for another reading. The recording it has now is kept, and you can go back to it for free.${q.todo.length > 1 ? ` Lines that changed since they were recorded are recorded too: ${q.todo.filter((id) => id !== p.again).join(", ")}.` : ""} This approves the script as it reads now.` : `${q.todo.length} of ${q.lines} lines, ${q.chars.toLocaleString("en")} characters. The other lines are already recorded. This approves the script as it reads now.`, items: q.todo.map((id) => ({ title: id })), version: scriptKey(projectDir(s)) } : null; },
     approve: (s, p, q) => approve(projectDir(s), "script", { by: "studio", expected: q.version }) },
   take: { label: (p) => `Use the earlier recording of ${p.line}`, args: (s, p) => { const [l] = ids(p.line, LINE, "line"), n = Number(p.n); if (!l || !Number.isInteger(n) || n < 1) throw new Refused("Choose a recording"); return tool("voice/run.mjs", "--project", rel(s), ...voiceArgs(s), "--take", `${l}:${n}`); } },
@@ -148,24 +157,27 @@ export const ACTIONS = {
     args: (s, p) => { const ch = ids(p.chapter, CHAPTER, "chapter"), only = ids(p.only, SCENE, "shot"); return tool("assemble/remotion.mjs", "--project", rel(s), ...(ch.length ? ["--chapter", ch.join(",")] : []), ...(only.length ? ["--only", only.join(",")] : []), ...(p.draft ? ["--draft"] : []), ...(!ch.length && !only.length && !p.draft ? ["--out", nextFilm(s)] : [])); },
     // Only the whole film at full size asks: it is the one you will upload.
     quote: (s, p) => { const d = projectDir(s); if (p.draft || ids(p.chapter, CHAPTER, "chapter").length || ids(p.only, SCENE, "shot").length) return null;
-      const is = state(d, "cut"); if (is === "approved") return null; if (is === "nothing yet") throw new Refused("Update the preview first, so there is something to approve");
+      const is = state(d, "cut"); if (is === "approved") return done(d, "film") ? again(path.basename(fileOf(d, "film"))) : null; if (is === "nothing yet") throw new Refused("Update the preview first, so there is something to approve");
       const look = [...checkScript(d), ...checkPlan(d).filter((c) => c.name !== "3D shot rendered in Blender")].filter((c) => c.level !== "ok"), notes = openNotes(d).filter((n) => n.what === "film");
       return { heading: "Approve this cut?", yes: "Approve and render", version: cutKey(d), detail: `${is === "changed" ? "It changed since you last approved it. " : ""}The film is rendered exactly as the preview shows it now; any change after this asks again.${notes.length ? ` You have ${notes.length} open note${notes.length > 1 ? "s" : ""} on it.` : ""}${look.length || notes.length ? " Worth a look first:" : " Every check passed."}`, items: [...notes.map((n) => ({ scene: n.shot, title: `Your note: ${n.text}` })), ...look.slice(0, 30).map((c) => ({ ...(c.step ? { scene: c.step } : {}), title: `${c.name}: ${c.detail.replace(/(: see them with)? \(?(run )?(node )?tools\/.*$/s, "")}` }))] }; },
     approve: (s, p, q) => approve(projectDir(s), "cut", { by: "studio", expected: q.version }) },
   package: { label: () => "Build the upload package", args: (s) => tool("package.mjs", "--project", rel(s)) },
   "write-shorts": { label: () => "Write Shorts", args: (s, p) => tool("script-agent/shorts.mjs", "--project", rel(s), "--count", String(shortCount(p))),
     quote: async (s, p) => { needClaude(); const t = await capture(tool("script-agent/shorts.mjs", "--project", rel(s), "--count", String(shortCount(p)), "--estimate")); return { usd: lastNumber(t), about: true, pays: "Claude", detail: "Writes them from this film's facts, then checks every line. Shorts you have now are kept as a copy." }; } },
-  "story-shorts": { label: (p) => `Check the story of ${p.shorts || "the Shorts"}`, args: (s, p) => tool("script-agent/shorts.mjs", "--project", rel(s), "--story", ...shortsOnly(p)),
-    quote: async (s, p) => { needClaude(); const t = await capture(tool("script-agent/shorts.mjs", "--project", rel(s), "--story", ...shortsOnly(p), "--estimate")); return { usd: lastNumber(t), about: true, pays: "Claude", detail: "A first-time viewer says what each one leaves open; an editor answers it from this film's facts in the same length, and what changes is checked against the facts again. Lines that change need recording again. The Shorts you have now are kept as a copy." }; } },
+  "story-shorts": { label: (p) => `Improve the story of ${p.shorts || "the Shorts"}`, args: (s, p) => tool("script-agent/shorts.mjs", "--project", rel(s), "--story", ...shortsOnly(p)),
+    quote: async (s, p) => { needClaude(); const t = await capture(tool("script-agent/shorts.mjs", "--project", rel(s), "--story", ...shortsOnly(p), "--estimate")); return { usd: lastNumber(t), about: true, pays: "Claude", detail: "This can rewrite lines. A line that changes has to be recorded again (paid), and the Short approved and rendered again. A first-time viewer says what it leaves open; an editor answers that from this film's facts in the same length, and what changes is checked against the facts. The Shorts you have now are kept as a copy." }; } },
   "voice-shorts": { label: (p) => `Record ${p.shorts || "the Shorts"}`, args: (s, p) => { needVoice(); return tool("shorts.mjs", "--project", rel(s), ...shortsOnly(p), "--voice"); },
-    quote: async (s, p) => { needVoice(); const t = await capture(tool("shorts.mjs", "--project", rel(s), ...shortsOnly(p), "--list")), m = t.match(/still to record: (.*), ([\d,]+) characters \(about \$([\d.]+)/); return m ? { usd: Math.max(0.01, +m[3]), pays: "ElevenLabs", detail: `${m[1]}: ${m[2]} characters. The finished videos are rendered right after. This approves their words and pictures as they are now.`, version: shortVersions(s, p) } : null; },
+    quote: async (s, p) => { needVoice(); const t = await capture(tool("shorts.mjs", "--project", rel(s), ...shortsOnly(p), "--list")), m = t.match(/still to record: (.*), ([\d,]+) characters \(about \$([\d.]+)/); if (!m) return null; const shown = { items: shortDirs(s, p).filter((x) => m[1].split(", ").includes(x.id)).map((x) => ({ scene: x.id, title: x.title })), version: shortVersions(s, p) }, then = "The finished videos are rendered right after. This approves their words and pictures as they are now.";
+      return m[2] === "0" ? { ...shown, heading: shown.items.length > 1 ? "Approve these Shorts?" : "Approve this Short?", yes: "Approve and record", detail: `Every line was recorded before, so the real voice costs nothing. ${then}` } : { ...shown, usd: Math.max(0.01, +m[3]), pays: "ElevenLabs", detail: `${m[2]} characters. ${then}` }; },
     approve: approveShorts },
-  "plan-shorts": { label: () => "Update the Shorts preview", args: (s) => tool("shorts.mjs", "--project", rel(s), "--plan") },
+  "plan-shorts": { label: (p) => `Update the preview of ${p.shorts || "the Shorts"}`, args: (s, p) => tool("shorts.mjs", "--project", rel(s), ...shortsOnly(p), "--plan") },
+  "try-shorts": { label: (p) => `Say ${p.shorts || "the Shorts"} with the test voice`, args: (s, p) => tool("shorts.mjs", "--project", rel(s), ...shortsOnly(p), "--plan", "--mock") },
   "render-shorts": { label: (p) => `Render ${p.shorts || "the Shorts"}`, args: (s, p) => tool("shorts.mjs", "--project", rel(s), ...shortsOnly(p)),
-    quote: async (s, p) => { await capture(tool("shorts.mjs", "--project", rel(s), ...shortsOnly(p), "--list")); const list = shortDirs(s, p); if (list.every((x) => state(x.dir, "short") === "approved")) return null;
+    quote: async (s, p) => { await capture(tool("shorts.mjs", "--project", rel(s), ...shortsOnly(p), "--list")); const list = shortDirs(s, p); if (list.every((x) => state(x.dir, "short") === "approved")) return list.length && list.every((x) => done(projectDir(s), x.id)) ? again(list.length > 1 ? "these Shorts" : list[0].id, list.length > 1) : null;
       return { heading: list.length > 1 ? "Approve these Shorts?" : "Approve this Short?", yes: "Approve and render", version: shortVersions(s, p), detail: "Rendered exactly as they are now; any change after this asks again.", items: [...list.map((x) => ({ scene: x.id, title: x.title })), ...openNotes(projectDir(s)).filter((n) => list.some((x) => x.id === n.what)).map((n) => ({ scene: n.shot, title: `Your note: ${n.text}` }))] }; },
     approve: approveShorts },
 };
 const shortCount = (p) => { const n = Number(p.count ?? 3); if (!(n >= 1 && n <= 5)) throw new Refused("1 to 5 Shorts"); return n; };
 // These write the script or its pictures, so editing by hand waits until they are done.
+export const REWRITES_SHORTS = new Set(["write-shorts", "story-shorts"]);
 export const REWRITES = new Set(["script", "get-pictures", "get-film", "get-posts", "find-pictures", "find-film"]);

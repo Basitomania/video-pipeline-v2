@@ -9,6 +9,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { frameOf } from "./assemble/segments.mjs";
+import { withVideo } from "./lib/editor.mjs";
 import { answerNote, look, openNotes, playing, readNotes } from "./lib/notes.mjs";
 
 const argv = process.argv.slice(2), opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] ?? "" : undefined; };
@@ -33,11 +34,11 @@ try {
   } else if (opt("--fixed") !== undefined) {
     answerNote(project, opt("--fixed"), { do: "fixed", text: opt("--say") }); console.log(`${opt("--fixed")}: the Studio now asks you to look at it`);
   } else {
-    const list = argv.includes("--all") ? readNotes(project) : openNotes(project);
+    const list = withVideo(project, argv.includes("--all") ? readNotes(project) : openNotes(project));
     const WHY = { changed: "the shot has changed since; waiting for you to look", fixed: "said to be fixed; waiting for you to look", again: "closed, but the shot has changed since", gone: "its shot is not in the film now" };
     console.log(list.length ? `${list.length} note${list.length > 1 ? "s" : ""}` : "No open notes");
     for (const n of list) {
-      console.log(`\n${n.id}  ${n.what === "film" ? "Film" : `Short ${n.what}`}  ${n.shot}${n.visual ? ` (${n.visual})` : ""}${n.time == null ? "" : `  ${clock(n.time)}, frame ${n.frame}`}${n.line ? `  line ${n.line}` : ""}  ${n.why ? WHY[n.why] : n.now}\n    ${n.text.replace(/\n/g, "\n    ")}`);
+      console.log(`\n${n.id}  ${n.what === "film" ? "Film" : `Short ${n.what}`}  ${n.shot}${n.visual ? ` (${n.visual})` : ""}${n.time == null ? "" : `  ${clock(n.time)}, frame ${n.frame}`}${n.line ? `  line ${n.line}` : ""}  ${n.why ? WHY[n.why] : n.now}${n.video ? { in: "  (in the video)", waiting: "  (not in the video yet)" }[n.video] : ""}\n    ${n.text.replace(/\n/g, "\n    ")}`);
       if (n.heard) console.log(`    heard: “${n.heard}”`);
       for (const l of n.log) if (l.text) console.log(`    ${{ still: "still wrong", fixed: "fixed", close: "closed", reopen: "opened again" }[l.what] ?? l.what}: ${l.text}`);
       if (n.picture) console.log(`    picture: ${path.relative(process.cwd(), path.join(project, "notes", `${n.id}.jpg`))}`);

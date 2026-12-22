@@ -15,7 +15,7 @@ import path from "node:path";
 import { printOf } from "./approvals.mjs";
 import { ROOT, checkRender } from "./checks.mjs";
 import { measure, sameLook } from "./measure.mjs";
-import { addNote, look, playing, readNotes } from "./notes.mjs";
+import { addNote, alike, look, playing, readNotes } from "./notes.mjs";
 import { readEvents } from "./runlog.mjs";
 
 const J = (f) => JSON.parse(fs.readFileSync(f, "utf8")), has = (f) => fs.existsSync(f), sha = (x) => crypto.createHash("sha256").update(JSON.stringify(x)).digest("hex").slice(0, 12);
@@ -27,17 +27,55 @@ const tlOf = (what) => (what === "draft" ? "film" : what); // a draft shows the 
 
 // ---------------------------------------------------------------- which file
 // The film: the last whole, full-size render the log knows, else the newest one named after the project.
-export function filmOf(project) {
-  const slug = path.basename(project), dir = path.join(ROOT, "out"), name = new RegExp(`^(\\d+-)?${slug.replace(/[^\w-]/g, "\\$&")}\\.mp4$`);
-  const logged = readEvents(project).filter((e) => e.stage === "render" && e.type === "step" && e.out).map((e) => path.join(ROOT, e.out)), loose = has(dir) ? fs.readdirSync(dir).filter((f) => name.test(f)).map((f) => path.join(dir, f)) : [];
-  return [...new Set([...logged, ...loose])].filter(has).map((f) => [f, fs.statSync(f).mtimeMs]).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+const logs = new Map(); // the log grows to tens of megabytes, and is asked for many times on one page
+function loggedIn(project) {
+  const f = path.join(path.resolve(project), "runs", "events.jsonl"); if (!has(f)) return []; const s = fs.statSync(f), at = `${s.size}-${s.mtimeMs}`, kept = logs.get(f); if (kept?.at === at) return kept.list;
+  const list = [...new Set(readEvents(project).filter((e) => e.stage === "render" && e.type === "step" && e.out).map((e) => path.join(ROOT, e.out)))]; logs.set(f, { at, list }); return list;
 }
+// Every whole render of the film that is still there, the latest first; of a Short there is only one.
+export function rendersOf(project, what = "film") {
+  if (what !== "film") return [fileOf(project, what)].filter(Boolean);
+  const slug = path.basename(project), dir = path.join(ROOT, "out"), name = new RegExp(`^(\\d+-)?${slug.replace(/[^\w-]/g, "\\$&")}\\.mp4$`);
+  const logged = loggedIn(project), loose = has(dir) ? fs.readdirSync(dir).filter((f) => name.test(f)).map((f) => path.join(dir, f)) : [];
+  return [...new Set([...logged, ...loose])].filter(has).map((f) => [f, fs.statSync(f).mtimeMs]).sort((a, b) => b[1] - a[1]).map(([f]) => f);
+}
+export const filmOf = (project) => rendersOf(project)[0] ?? null;
 export function fileOf(project, what = "film") {
   const slug = path.basename(project), f = known(what) === "film" ? filmOf(project) : what === "draft" ? path.join(ROOT, "out", `${slug}.draft.mp4`) : path.join(ROOT, "out", "package", slug, "shorts", `${what}.mp4`);
   return f && has(f) ? f : null;
 }
 // The timeline moved on after this render: then the file no longer shows the film as it is planned.
 export function behind(project, what, file) { const { pub } = playing(project, tlOf(what)), f = path.join(pub, "timeline.json"); return has(f) && fs.statSync(f).mtimeMs > fs.statSync(file).mtimeMs; }
+
+// ---------------------------------------------------------------- what the rendered file shows, shot by shot
+// Written down when it is rendered, in runs/rendered/<what>.json: { key, shots: { id: look } }. A shot planned otherwise since then
+// is not in the video yet, whatever a note says about it. With each look, when its words are heard: a new take of a line moves them.
+const seenFile = (project, what) => path.join(project, "runs", "rendered", `${what}.json`), prints = new Map();
+export const keyOfFile = (f) => { const s = fs.statSync(f), at = `${s.size}-${s.mtimeMs}`, kept = prints.get(f); if (kept?.at === at) return kept.key; const key = printOf(f); prints.set(f, { at, key }); return key; };
+function shotNow(film, id) {
+  const l = look(film, id), c = l && film.tl.clips.find((c) => c.id === id); if (!l) return null; const { fps } = film.tl, a = c.from / fps, b = (c.from + c.frames) / fps;
+  return { ...l, heard: (film.tl.words ?? []).filter((q) => { const m = (q.start + q.end) / 2; return m >= a && m < b; }).map((q) => +(q.start - a).toFixed(3)) };
+}
+const shows = (was, now) => (!was || !now ? !was && !now : alike(was, now) && was.heard.length === now.heard.length && was.heard.every((t, i) => Math.abs(t - now.heard[i]) < 0.06));
+const allNow = (film) => Object.fromEntries(film.tl.clips.map((c) => [c.id, shotNow(film, c.id)]));
+const writeDown = (project, what, file, shots) => { save(seenFile(project, what), { key: keyOfFile(file), shots }); return shots; };
+// For the renderer, which knows the very timeline it drew. `dir` is the film's folder, or that of a Short: projects/<p>/shorts/<p>-S1.
+export function rendered(dir, file, tl) { const [, id] = has(path.join(dir, "short.json")) ? path.basename(dir).match(/-(S\d+)$/) ?? [] : [], project = id ? path.resolve(dir, "../..") : dir; writeDown(project, id ?? "film", file, allNow({ ...playing(project, id ?? "film"), tl })); }
+// { shot: look } of the file that is there now; null if there is none, or if nobody can tell any more. A file from before this was
+// kept is written down the first time it is read, as long as nothing was planned after it.
+function inFile(project, what, file = fileOf(project, what)) {
+  if (!file || what === "draft") return null; const f = seenFile(project, what), kept = has(f) ? J(f) : null; if (kept?.key === keyOfFile(file)) return kept.shots;
+  const film = playing(project, what); if (!film.tl || behind(project, what, file)) return null;
+  // A preview update can take the folder apart while it is read. Then the two readings differ, or the timeline is another: not kept.
+  const tf = path.join(film.pub, "timeline.json"), at = fs.statSync(tf).mtimeMs, shots = allNow(film); if (JSON.stringify(allNow(film)) !== JSON.stringify(shots) || !has(tf) || fs.statSync(tf).mtimeMs !== at) return null;
+  return writeDown(project, what, file, shots);
+}
+// Your notes, each with whether the video shows its shot as it is planned now: "in", "waiting" (for a render), or null when there is
+// nothing to say: it is not dealt with yet, there is no video, or nobody can tell.
+export function withVideo(project, notes) {
+  const films = {}, of = (what) => (films[what] ??= { film: playing(project, what), shots: inFile(project, what) });
+  return notes.map((n) => { if (n.now === "open") return { ...n, video: null }; const { film, shots } = of(n.what); return { ...n, video: !film.tl || !shots ? null : shows(shots[n.shot], shotNow(film, n.shot)) ? "in" : "waiting" }; });
+}
 
 // ---------------------------------------------------------------- the measured part, kept per file
 const RULES = 2; // raise it when measure.mjs measures something else: then files are measured again
@@ -65,18 +103,32 @@ export function lastCheck(project, what) { const d = load(project), list = (what
 // { key, at, file, usd, verdict, opening, ending, shots, findings (the editor's own), said: { id: { why, at, sum } }, notes: { id: "N4" } }
 export function keep(project, what, entry) { const d = load(project), was = d[known(what)] ?? {}; d[what] = { ...was, ...entry, said: { ...was.said, ...entry.said }, notes: { ...was.notes, ...entry.notes } }; save(file_(project), d); saveLock(project); return d[what]; }
 
+// What became of a finding since this file was rendered. Its fix can only be in the plan: this is the file it was found in.
+//   open     on Corrections, and not fixed yet            waiting  fixed in the plan, as its note says; the next render has it
+//   changed  the shot was changed, nobody said it is right   closed   you closed the correction, but nothing changed
+function fateOf(x, note, late, plan, shots) {
+  const now = note?.now; if (x.said) return null; if (now === "open") return "open";
+  const moved = !plan.tl ? null : x.shot && shots ? !shows(shots[x.shot], shotNow(plan, x.shot)) : late; if (moved === null) return null;
+  return now ? (moved || late ? (now === "closed" || note.why === "fixed" ? "waiting" : "changed") : now === "closed" ? "closed" : null) : moved && x.shot && shots ? "changed" : null;
+}
+const fixed = (x) => x.fate === "waiting" || x.fate === "changed";
+
 // Where a film stands: { state, open, why, file, at, verdict, opening, ending, findings: [{ ..., said, note }], must, should }.
 //   none  nothing rendered      new  this file was not looked at      open  faults or questions are left      clear  ready
 export function reportOf(project, what = "film") {
   const file = fileOf(project, what), e = load(project)[what], sf = scanFile(project, what), m = has(sf) ? J(sf) : null;
-  if (!file) return { what, state: "none", open: false, why: what === "draft" ? "There is no draft" : "It is not rendered yet", findings: [], must: 0, should: 0 };
-  const key = printOf(file), measured = m?.key === key && m.rules === RULES ? m : null, seen = e?.key === key ? e : null, notes = e?.notes && Object.keys(e.notes).length ? Object.fromEntries(readNotes(project).map((n) => [n.id, n.now])) : {};
+  if (!file) return { what, state: "none", open: false, why: what === "draft" ? "There is no draft" : "It is not rendered yet", findings: [], earlier: [], must: 0, should: 0, waiting: 0 };
+  const key = printOf(file), measured = m?.key === key && m.rules === RULES ? m : null, seen = e?.key === key ? e : null, notes = e?.notes && Object.keys(e.notes).length ? Object.fromEntries(readNotes(project).map((n) => [n.id, n])) : {};
   const findings = [...(measured?.findings ?? []), ...(seen?.findings ?? [])].map((x) => { const s = e?.said?.[x.id], holds = s && x.level !== "must" && (!x.shot || s.sum === (measured?.shots[x.shot]?.sum ?? null)), note = e?.notes?.[x.id]; return { ...x, said: holds ? { why: s.why, at: s.at } : null, note: note in notes ? note : null }; })
     .sort((a, b) => ["must", "should", "could"].indexOf(a.level) - ["must", "should", "could"].indexOf(b.level) || a.at - b.at);
-  const left = (level) => findings.filter((x) => x.level === level && !x.said).length, must = left("must"), should = left("should"), many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
+  const late = what !== "draft" && behind(project, what, file), plan = findings.length || e?.findings?.length ? playing(project, tlOf(what)) : { tl: null }, shown = plan.tl ? inFile(project, what, file) : null;
+  for (const x of findings) x.fate = what === "draft" ? null : fateOf(x, notes[x.note], late, plan, shown);
+  // A new file the editor has not seen: what it found in the one before, and whether that shot looks different now.
+  const earlier = seen || !shown ? [] : (e?.findings ?? []).filter((x) => !e.said?.[x.id] && (x.level !== "could" || e.notes?.[x.id] in notes)).map((x) => ({ ...x, said: null, note: e.notes?.[x.id] in notes ? e.notes[x.id] : null, fate: !x.shot || !e.shots?.[x.shot] ? null : alike(e.shots[x.shot], shown[x.shot]) ? "same" : "in" }));
+  const left = (level, on = () => true) => findings.filter((x) => x.level === level && !x.said && on(x)).length, must = left("must"), should = left("should"), waiting = left("must", fixed) + left("should", fixed), many = (n, one, more) => `${n} ${n === 1 ? one : more}`, faults = left("must", (x) => !fixed(x)), points = left("should", (x) => !fixed(x));
   const state = !seen || !measured ? "new" : must || should ? "open" : "clear", why = state === "new" ? (seen ? "It has to be measured again, which is free" : e ? "It was rendered again after the editor’s last check" : "The editor has not looked at it yet")
-    : state === "open" ? [must && many(must, "fault to fix", "faults to fix"), should && many(should, "point to answer", "points to answer")].filter(Boolean).join(" and ") : "";
-  return { what, state, open: state === "clear" && what !== "draft", why, file: path.relative(ROOT, file), at: seen?.at ?? null, usd: seen?.usd ?? null, measured: measured?.at ?? null, before: !seen && !!e, behind: behind(project, what, file), verdict: seen?.verdict ?? "", opening: seen?.opening ?? "", ending: seen?.ending ?? "", findings, must, should };
+    : state === "open" ? [faults && many(faults, "fault to fix", "faults to fix"), points && many(points, "point to answer", "points to answer")].filter(Boolean).join(" and ").concat(waiting ? `${faults || points ? ", " : ""}${waiting} changed and waiting for a render` : "") : "";
+  return { what, state, open: state === "clear" && what !== "draft", why, file: path.relative(ROOT, file), at: seen?.at ?? null, usd: seen?.usd ?? null, measured: measured?.at ?? null, before: !seen && !!e, behind: behind(project, what, file), verdict: seen?.verdict ?? "", opening: seen?.opening ?? "", ending: seen?.ending ?? "", findings, earlier, must, should, waiting };
 }
 // Your answer to a finding. `stays`: it is right as it is, and why. `back`: take that back. `correct`: make it a note on Corrections.
 export function answer(project, what, id, { do: how, why }) {

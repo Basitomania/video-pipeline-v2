@@ -31,6 +31,7 @@ export type Scene3DSpec = {
   paper?: string;                         // study: image file of a real page lying on the desk (plan.mjs fills it)
   room?: "study" | "hotel";               // study: the desk in a hotel room (Blender only; drawn live as the study)
   ships?: number;                         // warship, harbour: 1 to 3
+  flag?: "none" | "american" | "british" | "french" | "russian" | "dutch"; // warship: whose ships (Blender only; none unless the script says)
   style?: "european" | "colonial";        // street
   crowd?: "none" | "few" | "crowd" | "troops"; time?: "day" | "night"; // street, harbour
   ship?: "steam" | "sail";                // harbour

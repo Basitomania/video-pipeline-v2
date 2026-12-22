@@ -49,9 +49,10 @@ const gapSheet = { sources: [src("S1", "Handover record")], facts: [fact("F1", "
 
 const outline = {
   title_options: ["Test title"], thumbnail_text_options: ["TEST"], central_question: "Who gave him that power?", one_line_answer: "Nobody quite did.",
+  opening: { scene: "Two men sign", fact_ids: ["F1"], why: "It is odd" }, cast: [{ name: "John Hay", who: "the American Secretary of State", lead: true }],
   chapters: [
     { id: "C1", title: "Two Signatures", purpose: "open", beats: ["signing"], fact_ids: ["F1", "F2"], words: 40, ends_with: "who?", gaps: [] },
-    { id: "C2", title: "Ten Miles Wide", purpose: "close", beats: ["terms"], fact_ids: ["F3", "F4", "F5", "F6"], words: 80, ends_with: "", gaps: ["When did the canal change hands?"] },
+    { id: "C2", title: "Twenty Miles Wide", /* WRONG: the on-screen check corrects it */ purpose: "close", beats: ["terms"], fact_ids: ["F3", "F4", "F5", "F6"], words: 80, ends_with: "", gaps: ["When did the canal change hands?"] },
   ],
   plants: [{ what: "Panama", plant_chapter: "C1", payoff_chapter: "C2" }],
 };
@@ -138,7 +139,8 @@ const STAGES = [
   ["story-fix", (s, p) => p.startsWith("A first-time viewer of this film"), (p) => { const was = between(p, "chapter"); return { lines: p.includes("in chapter C1 ") ? [...was, line("C1-L5", "He was a king.", ["F1"])] // WRONG, and there are no right words for it: left out
     : [...swap(was, "C2-L5", "The canal opened in May 1914."), line("C2-L8", MEND, ["F9"])] }; }], // WRONG: May; the checker corrects it
   ["story-check", (s, p) => s.includes("You are the fact-checker") && p.includes("are new, or were changed"), (p) => report(p, { "C1-L5": ["unsupported", "No king", ""], "C2-L5": ["wrong", "It was August", "The canal opened in August 1914."] })],
-  ["recheck", (s, p) => s.includes("You are the fact-checker") && p.startsWith("These lines"), (p) => report(p, { "C1-L2": ["wrong", "Hay was not Vice President", HAY] })],
+  ["recheck", (s, p) => s.includes("You are the fact-checker") && p.includes("were rewritten after an earlier"), (p) => report(p, { "C1-L2": ["wrong", "Hay was not Vice President", HAY] })],
+  ["lines", (s, p) => s.includes("You are the fact-checker") && p.includes("go into the film as they stand"), (p) => report(p, { "C2-L6": ["overstated", "Only the canal passed", "At the end of 1999, the canal itself passed to Panama."], "C2-L5": ["supported", "The text of the page was lost", "", false] })],
   ["polish-check", (s, p) => s.includes("You are the fact-checker") && p.startsWith("An editor"), (p) => report(p, { "C2-L4": ["overstated", "The hedge disappeared", ""] })],
   ["check-convert", (s) => s.includes("Convert a fact-check report"), (p) => ({ summary: "converted", lines: p.match(/Line IDs: (.*)/)[1].split(", ").map((id) => ({ line_id: id, verdict: id === "C1-L2" ? "wrong" : "supported", issue: id === "C1-L2" ? "Hay was not President" : "", fix: id === "C1-L2" ? HAY : "" })) })],
   ["revise", (s, p) => p.startsWith("The fact-checker reviewed"), (p) => ({ lines: swap(between(p, "chapter"), "C1-L2", "One of them, John Hay, was the American Vice President.") })], // WRONG again
@@ -159,7 +161,7 @@ const STAGES = [
     reasons: [{ kind: "documents", why: "One treaty carries the film." }],
     ideas: [{ scene_id: "C2-S6", title: "A lock filling with water", shows: "A ship rises between two gates.", why: "How it works.", known: "It opened in 1914.", guessed: "The ship.", fact_ids: ["F6", "F99"], reuse: "Suez" }, // WRONG: there is no F99
       { scene_id: "C9-S9", title: "Nowhere", shows: "Nothing." }] })], // WRONG: no such shot
-  ["onscreen", (s) => s.includes("only what is written and drawn on screen"), (p) => ({ items: between(p, "items").map(({ item, text, facts }) => text === "20 miles wide"
+  ["onscreen", (s) => s.includes("only what is written and drawn on screen"), (p) => ({ items: between(p, "items").map(({ item, text, facts }) => text === "Twenty Miles Wide" ? { item, verdict: "wrong", fact_ids: ["F3"], issue: "The treaty says ten miles", fix: "Ten Miles Wide" } : text === "20 miles wide"
     ? { item, verdict: "wrong", fact_ids: ["F3"], issue: "The treaty says ten miles", fix: "10 miles wide" } : { item, verdict: "supported", fact_ids: facts.length ? facts : ["F1", "F99"] }) })], // WRONG: there is no F99
   ["package", (s) => s.includes("You write the packaging"), () => upload],
   ["ideas", (s) => s.includes("commissioning editor"), () => ({ text: "Notes on three ideas.", found: ["https://news.example.org/now", "https://www.example.org/then/"] })],

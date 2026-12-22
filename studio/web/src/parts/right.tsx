@@ -19,11 +19,11 @@ export function ScreenNote({ slug, scene, path, level, says, shot, line }: { slu
   };
   return (
     <div className="flex gap-2 text-[13px] leading-snug"><I aria-label={level === "fail" ? "To fix" : "To check"} className={cn("mt-0.5 size-3.5 shrink-0", level === "fail" ? "text-fail" : "text-warn")} />
-      <div className="min-w-0 flex-1"><p className="break-words">{shot && <b className="font-medium">{scene} </b>}{says}</p>
+      <div className="min-w-0 flex-1"><p className="break-words">{shot && !scene.endsWith("-CARD") && <b className="font-medium">{scene} </b>}{says}</p>
         {open ? <form className="mt-2" onSubmit={(e) => { e.preventDefault(); void save(); }} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } }}>
           <label htmlFor={id} className="text-muted-foreground">How do you know it is right?</label><Input id={id} autoFocus value={why} maxLength={300} onChange={(e) => setWhy(e.target.value)} placeholder={line ? "May 1 to May 11 is ten days" : "It is the letter's own title"} className="mt-1" />
           <div className="mt-2 flex gap-2"><Button type="submit" size="xs" disabled={busy || why.trim().length < 3}>{busy && <LoaderCircle className="animate-spin" />}Save</Button><Button type="button" variant="ghost" size="xs" onClick={() => setOpen(false)}>Cancel</Button></div></form>
-        : <div className="mt-1.5 flex gap-2"><Button variant="outline" size="xs" aria-label={`This is right: ${scene}`} onClick={() => setOpen(true)}><Check />This is right</Button>{shot && <Button asChild variant="ghost" size="xs"><Link href={`/film/${slug}/${line ? "script" : "storyboard"}/${scene}`}>{line ? "See the line" : "See the shot"}</Link></Button>}</div>}</div></div>
+        : <div className="mt-1.5 flex gap-2"><Button variant="outline" size="xs" aria-label={`This is right: ${scene}`} onClick={() => setOpen(true)}><Check />This is right</Button>{shot && !scene.endsWith("-CARD") && <Button asChild variant="ghost" size="xs"><Link href={`/film/${slug}/${line ? "script" : "storyboard"}/${scene}`}>{line ? "See the line" : "See the shot"}</Link></Button>}</div>}</div></div>
   );
 }
 

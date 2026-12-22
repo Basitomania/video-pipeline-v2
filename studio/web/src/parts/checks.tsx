@@ -19,14 +19,16 @@ function Go({ slug, close, action, params, quiet, children }: { slug: string; cl
 // Every check there is, when it last ran, and what it costs to run now. The price is asked once more before anything is spent.
 export function CheckNow({ slug }: { slug: string }) {
   const [open, set] = useState(false), { data: c, error } = useChecks(slug, open), own = { slug, close: () => set(false) };
-  const s = c?.screen, n = c?.news, t = c?.story;
+  const s = c?.screen, n = c?.news, t = c?.story, l = c?.lines, todo = l ? l.unchecked + l.source : 0;
   return (
     <Dialog open={open} onOpenChange={set}>
       <DialogTrigger asChild><Button>Check now</Button></DialogTrigger>
       <DialogContent className="sm:max-w-[600px]">
         <DialogHeader><DialogTitle>Check the film</DialogTitle><DialogDescription>What a check finds comes onto this page. No check changes the film.</DialogDescription></DialogHeader>
         {error ? <p className="text-[13px]">{error.message}</p> : !c ? <div className="h-48 animate-pulse rounded-md bg-muted" aria-busy="true" aria-label="Loading" /> : <div className="divide-y border-y">
-          <Row title="Numbers, dates and quotations" button={<span className="shrink-0 text-[13px] text-muted-foreground">Free</span>}>Compared with your facts after every change, by itself.</Row>
+          <Row title="Numbers, dates, names and quotations" button={<span className="shrink-0 text-[13px] text-muted-foreground">Free</span>}>Compared with your facts after every change, by itself.</Row>
+          <Row title="The words, at their source" button={l && (todo ? <Go {...own} action="check-lines">{`Fact-check ${many(todo, "line")}`}</Go> : <span className="shrink-0 text-[13px] text-muted-foreground">Nothing to check</span>)}>
+            {!l ? "Comes after the script." : todo ? <>Claude opens the sources and compares. {[l.unchecked && `${many(l.unchecked, "line has", "lines have")} not been fact-checked as they read now`, l.source && `${many(l.source, "line")} passed without the source being opened`].filter(Boolean).join(", and ")}. You see the price before it starts.</> : `Every line was fact-checked as it reads now${l.bad ? `, and ${many(l.bad, "is", "are")} still to change` : ""}.`}</Row>
           <Row title="The story" button={t && <Go {...own} action="check-story" quiet={!!t.at && !t.changed}>{`Check the story, ${money(t.low)} to ${money(t.high)}`}</Go>}>
             {!t ? "Comes after the script." : <>Claude reads the script as a first-time viewer and says what is missing. {t.at ? `Last run ${ago(t.at)}. ${t.changed ? "The script has changed since." : t.gaps ? `${many(t.gaps, "gap")} found.` : "Nothing was missing."}` : "Not run yet."}</>}</Row>
           <Row title="What is written on screen" button={s && (s.left.shots ? <Go {...own} action="check-screen">{`Check ${many(s.left.shots, "shot")}, about ${money(s.left.usd)}`}</Go> : <Go {...own} action="check-screen" params={{ again: true }} quiet>{`Check all again, about ${money(s.all.usd)}`}</Go>)}>

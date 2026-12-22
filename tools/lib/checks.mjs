@@ -5,8 +5,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { repeats } from "./coverage.mjs";
+import { openLines } from "./checked.mjs";
+import { quoteNotes, quotesOf } from "./pages.mjs";
 import { checkScreen, loadRight, loadScreen } from "./onscreen.mjs";
+import { tooBrief } from "./measure.mjs";
 import { describe, loadEdits } from "./overrides.mjs";
+import { retentionOf } from "./retention.mjs";
+import { LENGTH } from "./shorts.mjs";
 
 const J = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
 const ok = (name, detail = "") => ({ name, ok: true, level: "ok", detail });
@@ -32,9 +37,26 @@ export function checkScript(project) {
   out.push(bare.length > lines.length * 0.5 ? warn("Most lines start a scene", `${bare.length} of ${lines.length} lines start no scene (they ride on the scene before)`) : ok("Most lines start a scene", `${lines.length - bare.length} of ${lines.length}`));
   const unsourced = lines.filter((l) => !(l.fact_ids ?? []).length);
   out.push(unsourced.length ? warn("Every line cites a fact", `${unsourced.length} lines cite none: ${unsourced.slice(0, 6).map((l) => l.id).join(", ")}${unsourced.length > 6 ? "…" : ""}`) : ok("Every line cites a fact"));
+  // Whether these very words were held against their source, and by whom not (checked.mjs).
+  const { bad, unchecked, source } = openLines(project), ids = (l) => l.map((x) => x.id).join(", "), lineWord = (l, one, more) => `${l.length} ${l.length === 1 ? one : more}`;
+  for (const x of bad) out.push({ ...fail("Every line passed the fact-check", `${x.id} is ${x.verdict}: ${x.issue}`), line: x.id });
+  out.push(unchecked.length ? warn("Every line was fact-checked as it reads now", `${lineWord(unchecked, "line was", "lines were")} not fact-checked as ${unchecked.length === 1 ? "it reads" : "they read"} now, because they changed after the check: ${ids(unchecked)}`.replace("because they changed", unchecked.length === 1 ? "because it changed" : "because they changed")) : ok("Every line was fact-checked as it reads now"));
+  out.push(source.length ? warn("Every line was held against its source", `${lineWord(source, "line passed", "lines passed")} on the quotation in the fact sheet, without the source being opened: ${ids(source)}`) : ok("Every line was held against its source"));
+  // Whether the quotations are on the pages they are said to come from. Only for films whose pages were kept.
+  if (fs.existsSync(path.join(project, "runs", "pages")) && fs.existsSync(path.join(project, "facts.json"))) {
+    const sheet = J(path.join(project, "facts.json")), used = new Set(lines.flatMap((l) => l.fact_ids ?? [])), notes = quoteNotes(project, sheet, used), q = quotesOf(project, sheet), there = [...used].filter((id) => q[id]?.state === "there").length;
+    // Many facts, one note for each kind: the Agent page says it fact by fact.
+    const few = (l) => `${l.slice(0, 8).join(", ")}${l.length > 8 ? ` and ${l.length - 8} more` : ""}`;
+    for (const [state, one, more] of [["not", "is not on the page it is cited from, as it is written in the fact sheet", "are not on the pages they are cited from, as they are written in the fact sheet"], ["shut", "is on a page that would not open for Claude, so nobody has read it there", "are on pages that would not open for Claude, so nobody has read them there"]]) { const l = notes.filter((n) => n.state === state).map((n) => n.fact); if (l.length) out.push(warn("Every quotation is on its page", `The ${l.length === 1 ? "quotation" : "quotations"} of ${few(l)} ${l.length === 1 ? one : more}. The Agent page, under Facts, says which words`)); }
+    if (!notes.length) out.push(ok("Every quotation is on its page", `${there} of ${used.size} facts in use found word for word; the rest are not known`));
+  }
+  // What makes people leave, as far as the words show it. Advice: a film is never held up by it.
+  const leaves = retentionOf(project);
+  for (const n of leaves) out.push(warn("Keeps people watching", `${n.line ? `${n.line}: ` : ""}${n.text}`));
+  if (!leaves.length) out.push(ok("Keeps people watching", "the opening, the people named and the ending"));
   // What is written on screen, and your own changes that did not fit the last plan.
   if (fs.existsSync(path.join(project, "facts.json"))) {
-    const { notes, unread, bare: alone } = checkScreen(scenes, lines, J(path.join(project, "facts.json")).facts, loadScreen(project), loadRight(project));
+    const { notes, unread, bare: alone } = checkScreen(scenes, lines, J(path.join(project, "facts.json")).facts, loadScreen(project), loadRight(project), fs.existsSync(path.join(project, "chapters.json")) ? J(path.join(project, "chapters.json")) : []);
     for (const n of notes) out.push({ ...(n.level === "fail" ? fail : warn)("What is on screen rests on facts", n.text, n.id), ...(n.path ? { path: n.path, item: n.item } : {}) });
     out.push(unread.length ? warn("What is on screen was fact-checked", `${unread.length} ${unread.length === 1 ? "shot shows" : "shots show"} names, dates, numbers or labels that were not checked as they now stand${alone.length ? ` (${alone.length} name no fact of their own)` : ""}: ${unread.slice(0, 6).join(", ")}${unread.length > 6 ? "…" : ""}: see them with node tools/script-agent/onscreen.mjs --project projects/${path.basename(project)} --estimate`) : ok("What is on screen was fact-checked"));
   }
@@ -99,15 +121,28 @@ export function checkPlan(project) {
     if (PICTURE.includes(c.visual) && !c.images.length) out.push(warn("Shot has its picture", "placeholder: no photo", c.id));
     if (c.visual === "title_card" && want && want !== "title_card") out.push(warn("Shot kept its planned type", `planned ${want}, fell back to a title card`, c.id));
     const b = c.visual === "scene3d" ? tl.blender?.[c.id] ?? (c.scene3d?.clip ? "final" : "live") : "final";
-    if (b !== "final") out.push(warn("3D shot rendered in Blender", `${{ live: "no Blender clip: drawn live, or a plain ground for a set that exists only in Blender", draft: "a half-size draft", old: "the clip is older than the scene" }[b]} (run tools/render3d/render.mjs)`, c.id));
+    const nowhere = c.scene3d?.set === "town" && !(Number.isFinite(c.scene3d.lon) && Number.isFinite(c.scene3d.lat));
+    if (nowhere) out.push(warn("3D shot rendered in Blender", "a town that does not say where it is: open the shot in Storyboard and give its place on the map", c.id));
+    else if (b !== "final") out.push(warn("3D shot rendered in Blender", `${{ live: "no Blender clip: drawn live, or a plain ground for a set that exists only in Blender", draft: "a half-size draft", old: "the clip is older than the scene" }[b]} (run tools/render3d/render.mjs)`, c.id));
     if (c.visual === "document" && c.highlights?.length && c.highlights[0].length < 5) out.push(warn("What is marked on a page is being said", "the marked words are not spoken while this page is shown", c.id));
     if (c.frames / tl.fps > 25) out.push(warn("No very long shots", `${(c.frames / tl.fps).toFixed(1)} s on one picture`, c.id));
   }
   for (const ids of repeats(clips)) out.push(warn("3D scenes all look different", `${ids.join(" and ")} show the same picture: give one another "view"`, ids.at(-1)));
+  // Known from the plan, so not first when the film is rendered: five of the 71 notes on one film were words nobody could read in
+  // time, and two were runs of pages (Dec 2026).
+  for (const c of clips) { const n = tooBrief(c, tl.fps); if (n) out.push(warn("Words on screen can be read in time", `${n} words in ${(c.frames / tl.fps).toFixed(1)} s: write less, or keep the shot up longer`, c.id)); }
+  for (const r of pagesInARow(clips)) out.push(warn("Pages of text are broken up", `${r.length} pages in a row (${r[0].id} to ${r.at(-1).id}, ${(r.reduce((n, c) => n + c.frames, 0) / tl.fps).toFixed(0)} s): put a face, a map or a scene between them`, r[0].id));
   const mix = path.join(ROOT, "remotion", "public", slug, tl.audio);
   if (!fs.existsSync(mix)) out.push(fail("Audio mix written", "mix.wav missing"));
   else { const d = probe(mix), want = tl.durationInFrames / tl.fps; out.push(Math.abs(d - want) < 0.3 ? ok("Audio mix length matches the picture", `${d.toFixed(1)} s`) : fail("Audio mix length matches the picture", `${d.toFixed(1)} s vs ${want.toFixed(1)} s`)); }
   return out;
+}
+
+// Stretches of more than `most` document shots with nothing else between them.
+export function pagesInARow(clips, most = 3) {
+  const runs = []; let now = [];
+  for (const c of [...clips, null]) { if (c?.visual === "document") { now.push(c); continue; } if (now.length > most) runs.push(now); now = []; }
+  return runs;
 }
 
 // What can only be known by playing the whole file: loudness and black frames. About 20 s for a 7-minute film, and the answer
@@ -137,7 +172,7 @@ export function checkRender(project, file, measured = file && fs.existsSync(file
   if (fs.existsSync(path.join(project, "short.json"))) {
     const size = execFileSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x", file]).toString().trim(), d = probe(file);
     out.push(size === "1080x1920" ? ok("Upright, full size", size) : fail("Upright, full size", `${size}, not 1080x1920`));
-    out.push(d > 180 ? fail("Short enough for YouTube Shorts", `${d.toFixed(0)} s, over 180`) : d < 60 || d > 90 ? warn("60 to 90 seconds", `${d.toFixed(0)} s`) : ok("60 to 90 seconds", `${d.toFixed(0)} s`));
+    out.push(d > 180 ? fail("Short enough for YouTube Shorts", `${d.toFixed(0)} s, over 180`) : d < LENGTH.min || d > LENGTH.max + 5 ? warn(`${LENGTH.min} to ${LENGTH.max} seconds`, `${d.toFixed(0)} s`) : ok(`${LENGTH.min} to ${LENGTH.max} seconds`, `${d.toFixed(0)} s`));
   }
   out.push(...measured);
   const chapters = file.replace(/\.mp4$/i, ".chapters.txt");

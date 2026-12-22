@@ -22,7 +22,7 @@ import { segmentsOf, renderSegments, joinSegments, pruneSegments } from "./segme
 import { startRun } from "../lib/runlog.mjs";
 import { checkRender } from "../lib/checks.mjs";
 import { requireCut } from "../lib/approvals.mjs";
-import { filmOf, saveLock, scan } from "../lib/editor.mjs";
+import { filmOf, rendered, saveLock, scan } from "../lib/editor.mjs";
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) => {
   if (a.startsWith("--")) acc.push([a.slice(2), all[i + 1] && !all[i + 1].startsWith("--") ? all[i + 1] : true]);
@@ -62,6 +62,8 @@ if (need3d.length && args.list) console.log(`3D to render in Blender first: ${ne
 else if (need3d.length) {
   console.log(`Rendering ${need3d.length} 3D clip${need3d.length > 1 ? "s" : ""} in Blender first${args.draft ? " (drafts)" : " (2 to 8 minutes each; --no-3d skips this)"}: ${need3d.join(", ")}`);
   const r = spawnSync("node", [path.join(root, "tools/render3d/render.mjs"), "--project", project, "--only", need3d.join(","), ...(args.draft ? ["--draft"] : [])], { cwd: root, stdio: "inherit" });
+  // A draft goes on without them. A finished film does not: it would take an hour to find a dark ground where a scene should be.
+  if (r.status !== 0 && !args.draft) { console.error("\nThe film was not rendered: a 3D scene is missing (see above). Put it right, or render without it: the same command with --no-3d"); process.exit(1); }
   if (r.status !== 0) console.warn("  Blender did not finish; those shots play what there is (see above)");
   plan(); timeline = readTimeline(); all = segmentsOf(project, timeline, quality); chosen = choose();
 }
@@ -94,6 +96,7 @@ if (!preview && !args.draft) {
   console.log("Checking the finished file (length, loudness, black frames)...");
   for (const c of log.checks(checkRender(project, out))) console.log(`  ${c.ok ? (c.level === "warn" ? "warn" : " ok ") : "FAIL"}  ${c.name}${c.detail ? `: ${c.detail}` : ""}`);
 }
+if (!preview && !args.draft) rendered(project, out, timeline); // what is in it, so a later fix can say that it is not
 // A new file is a file the editor has not seen: Publish is locked again. What can be measured in it is measured now (free).
 if (!preview && !args.draft && !fs.existsSync(path.join(project, "short.json")) && filmOf(project) === out) {
   console.log("Measuring it (flashes, stray sounds)...");

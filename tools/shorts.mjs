@@ -4,6 +4,7 @@
 //
 //   node tools/shorts.mjs --project projects/<p> --list               check the scripts, show lengths and the voice cost
 //   node tools/shorts.mjs --project projects/<p> --mock --draft       watch them with the free test voice, half size
+//   node tools/shorts.mjs --project projects/<p> --plan [--mock]       only bring the live preview up to date, no video
 //   node tools/shorts.mjs --project projects/<p> --voice              record the real voice (paid: see --list), then render
 //   node tools/approve.mjs shorts --project projects/<p>              your yes to their words and pictures: the real voice and
 //                                                                     the full-size video need it, and an edit cancels it
@@ -21,6 +22,8 @@ import { ROOT, checkRender } from "./lib/checks.mjs";
 import { PAGE_LOCK, saveLock } from "./lib/editor.mjs";
 import { mixAudio } from "./assemble/plan.mjs";
 import { LENGTH, checkShorts, fullScene, pageMarks, secondsOf, wordsOf } from "./lib/shorts.mjs";
+import { folderOf, postOf, voiceOf } from "./lib/shorts-now.mjs";
+import { lineKey } from "./lib/takes.mjs";
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) => {
   if (a.startsWith("--")) acc.push([a.slice(2), all[i + 1] && !all[i + 1].startsWith("--") ? all[i + 1] : true]);
@@ -45,7 +48,7 @@ for (const s of todo) {
 if (problems.some((p) => p.level === "fail" && todo.some((s) => s.id === p.id))) { console.error("Fix the lines marked fail in shorts.json first."); process.exit(1); }
 
 // ---------------------------------------------------------------- one small project for each
-const folder = (s) => F("shorts", `${slug}-${s.id}`);
+const folder = (s) => folderOf(film, s.id);
 // Written only when it changed, so nothing downstream looks out of date for no reason.
 const put = (f, data) => { const text = typeof data === "string" ? data : JSON.stringify(data, null, 1); if (has(f) && fs.readFileSync(f, "utf8") === text) return; fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
 const link = (from, to) => { fs.mkdirSync(path.dirname(to), { recursive: true }); if (has(to) && fs.statSync(to).ino === fs.statSync(from).ino) return; fs.rmSync(to, { force: true }); try { fs.linkSync(from, to); } catch { fs.copyFileSync(from, to); } };
@@ -86,13 +89,14 @@ function build(s) {
   return dir;
 }
 
-const recorded = (s) => {
-  const f = path.join(folder(s), "audio", "captions.json"); if (!has(f)) return null;
-  const c = J(f), right = c.lines.length === s.lines.length && s.lines.every((l, i) => c.lines[i].text.trim() === l.text.replace(/\s+/g, " ").trim());
-  return right ? (c.engine === "mock-say" ? "mock" : "real") : null;
-};
-const filmLines = new Set(source.lines.map((l) => l.text.trim()));
-const unsaid = (s) => s.lines.filter((l) => !filmLines.has(l.text.trim())).reduce((n, l) => n + l.text.length, 0);
+const recorded = (s) => ({ real: "real", test: "mock" })[voiceOf(film, s).voice] ?? null;
+// The real voice is the film's own, with its settings, unless --voice names another.
+const cap = has(F("audio", "captions.json")) ? J(F("audio", "captions.json")) : null;
+// A line is paid for once: said in the film, or recorded for this Short before its other lines were changed.
+const filmLines = new Set(source.lines.map((l) => l.text.trim())), kept = (s, l) => cap?.engine === "elevenlabs" && has(path.join(folder(s), "audio", ".cache", `${lineKey(cap, l.text)}.mp3`));
+const unsaid = (s) => s.lines.filter((l) => !filmLines.has(l.text.trim()) && !kept(s, l)).reduce((n, l) => n + l.text.length, 0);
+const node = (tool, ...a) => spawnSync("node", [path.join(ROOT, "tools", tool), ...a], { cwd: ROOT, stdio: "inherit" }).status === 0;
+const PAUSES = ["--pause", "0.28", "--max-pause", "0.45"], testVoice = (s) => node("voice/run.mjs", "--project", folder(s), ...PAUSES, "--mock", "--voice", "mock");
 for (const s of todo) build(s);
 if (args.list) {
   const pay = todo.filter((s) => recorded(s) !== "real"), chars = pay.reduce((n, s) => n + unsaid(s), 0);
@@ -101,17 +105,23 @@ if (args.list) {
 }
 
 // ---------------------------------------------------------------- only the timelines, for a live preview (Studio): no rendering
+// With --mock, a Short that no voice has said yet is said by the free test voice first.
 if (args.plan) {
-  for (const s of todo) if (recorded(s)) execFileSync("node", [path.join(ROOT, "tools/assemble/plan.mjs"), "--project", folder(s), "--remotion", "--transition", "5", "--chapter-cards", "none"], { cwd: ROOT, stdio: "inherit" });
+  // A timeline that is newer than all it is made from stays: writing it again would make the finished video look out of date.
+  const at = (f) => (has(f) ? fs.statSync(f).mtimeMs : 0), fresh = (s) => { const t = at(path.join(ROOT, "remotion", "public", path.basename(folder(s)), "timeline.json")); return t > 0 && [path.join(ROOT, "tools/assemble/plan.mjs"), ...["lines.json", "scenes.json", "short.json", "assets/assets.json", "assets/render3d/render3d.json", "assets/render3d/draft/render3d.json", "audio/captions.json", "music/music.json"].map((f) => path.join(folder(s), f))].every((f) => at(f) < t); };
+  for (const s of todo) if (args.mock && !recorded(s) && !testVoice(s)) { console.error(`${s.id}: the test voice did not work`); process.exitCode = 1; }
+    else if (recorded(s) && fresh(s)) console.log(`${s.id}: the preview is up to date`);
+    else if (recorded(s)) {
+      const f = path.join(ROOT, "remotion", "public", path.basename(folder(s)), "timeline.json"), was = has(f) ? { text: fs.readFileSync(f, "utf8"), at: fs.statSync(f).mtime } : null;
+      execFileSync("node", [path.join(ROOT, "tools/assemble/plan.mjs"), "--project", folder(s), "--remotion", "--transition", "5", "--chapter-cards", "none"], { cwd: ROOT, stdio: "inherit" });
+      if (was && fs.readFileSync(f, "utf8") === was.text) fs.utimesSync(f, was.at, was.at); // the same again, as after an undo: the finished video still shows it
+    }
     else console.log(`${s.id}: no recording of these words yet, so nothing to preview`);
   process.exit(0);
 }
 
 // ---------------------------------------------------------------- voice, picture, checks
-const node = (tool, ...a) => spawnSync("node", [path.join(ROOT, "tools", tool), ...a], { cwd: ROOT, stdio: "inherit" }).status === 0;
 const out = path.join(ROOT, "out", "package", slug, "shorts"); fs.mkdirSync(out, { recursive: true });
-// The real voice is the film's own, with its settings, unless --voice names another.
-const cap = has(F("audio", "captions.json")) ? J(F("audio", "captions.json")) : null;
 const voiceId = typeof args.voice === "string" ? args.voice : cap?.engine !== "mock-say" ? cap?.voice : undefined;
 const bad = [];
 // The version for Reels and TikTok: the finished picture, with the voice over the pipeline's own generated music.
@@ -134,7 +144,7 @@ for (const s of todo) {
   // A real recording of these very words is never replaced by the test voice.
   if (want && want !== state && state !== "real") {
     const set = cap?.settings && want === "real" ? ["--stability", cap.settings.stability, "--similarity", cap.settings.similarity_boost, "--style", cap.settings.style, "--speed", cap.settings.speed].map(String) : [];
-    if (!node("voice/run.mjs", "--project", dir, "--pause", "0.28", "--max-pause", "0.45", ...(want === "mock" ? ["--mock", "--voice", "mock"] : [...(voiceId ? ["--voice", voiceId] : []), ...set]))) { bad.push(s.id); continue; }
+    if (!(want === "mock" ? testVoice(s) : node("voice/run.mjs", "--project", dir, ...PAUSES, ...(voiceId ? ["--voice", voiceId] : []), ...set))) { bad.push(s.id); continue; }
   } else if (!state) { console.error("  no recording of these words yet: --mock (free test voice) or --voice (paid; --list shows the cost)"); bad.push(s.id); continue; }
   const file = args.draft ? path.join(ROOT, "out", "preview", slug, `${s.id}.draft.mp4`) : path.join(out, `${s.id}.mp4`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -146,18 +156,9 @@ if (args.draft) process.exit();
 
 // ---------------------------------------------------------------- the review page
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])), v = Date.now();
-const filmTitle = has(F("upload.json")) ? J(F("upload.json")).titles[0].text : slug;
-// What the licences and the platforms ask for, from what is on screen.
-const credits = (s) => {
-  const tl = path.join(ROOT, "remotion", "public", path.basename(folder(s)), "timeline.json"); if (!has(tl)) return [];
-  const clips = J(tl).clips, mus = path.join(folder(s), "music", "CREDITS.txt");
-  return [...new Set(clips.map((c) => c.credit).filter((c) => /\bCC[ -]?BY|attribution|^post by/i.test(c ?? "")))].concat(
-    clips.some((c) => c.city) ? ["City buildings: © OpenStreetMap contributors (ODbL)"] : [], clips.some((c) => c.map?.terrain) ? ["Elevation: Mapzen / AWS Terrain Tiles"] : [], has(mus) ? fs.readFileSync(mus, "utf8").split("\n").filter((l) => l.trim() && !/attribution not required/i.test(l)) : []);
-};
 const done = shorts.filter((s) => has(path.join(out, `${s.id}.mp4`)));
 const card = (s) => {
-  const f = path.join(out, `${s.id}.mp4`), d = +execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", f]), state = recorded(s), tags = (s.hashtags ?? []).join(" "), c = credits(s);
-  const text = [s.caption, "", `Full story: "${filmTitle}", on the channel.`, ...(c.length ? ["", ...c] : []), "", tags].join("\n").trim();
+  const f = path.join(out, `${s.id}.mp4`), d = +execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", f]), state = recorded(s), text = postOf(film, s);
   fs.writeFileSync(path.join(out, `${s.id}.txt`), `${s.title}\n\n${text}\n`);
   const notes = [...problems.filter((p) => p.id === s.id), ...(state === "mock" ? [{ level: "fail", name: "Voice", detail: "free test voice: record the real one before uploading" }] : state ? [] : [{ level: "fail", name: "Voice", detail: "the script changed after this was recorded: render again" }]),
     ...(d > LENGTH.limit ? [{ level: "fail", name: "Length", detail: `${d.toFixed(0)} s, over YouTube's 180 s for a Short` }] : d < LENGTH.min || d > LENGTH.max ? [{ level: "warn", name: "Length", detail: `${d.toFixed(0)} s; aim for ${LENGTH.min} to ${LENGTH.max}` }] : [])];

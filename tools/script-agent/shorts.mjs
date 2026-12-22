@@ -36,20 +36,22 @@ const usable = scenes.filter((s) => ["document", "map", "scene3d", "org_chart", 
 const pictures = usable.map((s) => ({ id: s.id, kind: s.visual, shows: s.asset_needed || s.map?.label || s.scene3d?.set || s.description, words: s.on_screen_text ?? [], over: (line[s.line_id] ?? "").slice(0, 140) }));
 const sheet = facts.map((f) => ({ id: f.id, claim: f.claim, when: f.when, evidence: f.evidence, confidence: f.confidence, disputed: f.disputed, note: f.note }));
 
-const words = `${Math.round(LENGTH.min * 2.45)} to ${Math.round((LENGTH.max - 10) * 2.45)} words`;
-const SYSTEM = "You write vertical Shorts for a serious history and geopolitics channel. Each is a complete story in about a minute, told in plain spoken sentences, true in every word. You never use outrage, never tease something you do not deliver, and never claim more than the facts given.", PROMPT = `This film is finished. Write ${count} Shorts from the same research, for YouTube Shorts, Instagram Reels and TikTok.
+const words = `${Math.round(LENGTH.min * 2.45)} to ${Math.round((LENGTH.max - 5) * 2.45)} words`;
+// The film's own question is what a Short leaves for the film.
+const question = fs.existsSync(P("script.json")) ? J("script.json").central_question ?? "" : "";
+const SYSTEM = "You write vertical Shorts for a serious history and geopolitics channel. Each is one small, complete story in well under a minute, told in plain spoken sentences, true in every word. You never use outrage, never tease something you do not deliver, and never claim more than the facts given.", PROMPT = `This film is finished. Write ${count} Shorts from the same research, for YouTube Shorts, Instagram Reels and TikTok.
 
 A Short is not a piece cut out of the film and not a trailer for it. Each tells one different story from start to finish, for someone who has not seen the film and may have the sound off.
 
 Each Short:
-- ${words}, in 8 to 12 lines. Short sentences, easy to say aloud. Present it as a story, not a list.
+- ${words}, in 5 to 7 lines: one scene or one turning point, not the whole affair. Short sentences, easy to say aloud. Present it as a story, not a list.
 - Line 1 is the hook: at most 14 words in its first sentence, the strangest or sharpest true thing in this story, with the person or country named. No greeting, no question of the "did you know" kind.
 - Every name gets a few words saying who they are the first time. Assume no knowledge of the film.
 - The end settles what the hook opened, and reads well running back into line 1, because Shorts loop. No "follow for more", no "watch the full video".
-- Every line cites the facts it rests on. Use only these facts: no outside knowledge, even if you are sure of it. A quotation is copied exactly from a fact's evidence. What is disputed or rests on one person's word is told as their account.
+${question ? `- The film answers this: "${question}" A Short may raise it and never answers it, nor walks through the steps to its answer. It settles only the smaller thing its own first line opened.\n` : ""}- Every line cites the facts it rests on. Use only these facts: no outside knowledge, even if you are sure of it. A quotation is copied exactly from a fact's evidence. What is disputed or rests on one person's word is told as their account.
 - The Shorts share as few facts as possible: different people, different turning points.
 
-Pictures: a new one every 3 to 5 seconds, so 12 to 18 for each Short, the first on line 1. Most come from the film, by id: they fill a phone's screen with the same photo, page, map or 3D scene. A page is worth showing when its marked words are being said. Where no picture fits, use a card (data_card for one number, timeline for dates, title_card for a few words) with a photo behind it. The same picture at most twice in a Short. Mix the kinds: not three photos or three cards in a row.
+Pictures: a new one every 3 to 5 seconds, so 8 to 12 for each Short, the first on line 1. Most come from the film, by id: they fill a phone's screen with the same photo, page, map or 3D scene. A page is worth showing when its marked words are being said. Where no picture fits, use a card (data_card for one number, timeline for dates, title_card for a few words) with a photo behind it. The same picture at most twice in a Short. Mix the kinds: not three photos or three cards in a row.
 
 <facts>
 ${JSON.stringify(sheet)}
@@ -157,7 +159,7 @@ async function storyOf(s) {
   const view = kept.view ?? (await call({
     stage: `shorts-view-${s.id}`, effort: "medium", schema: ShortView,
     system: "You are an ordinary, curious person scrolling Shorts. You know nothing about this subject. You notice when a story leaves you asking something it needed to tell you, and you do not go looking for faults that are not there.",
-    prompt: `Below is everything said in a Short of about a minute, in order. You have only these words. If you understand something only because you already knew it from elsewhere, the Short has not told you.
+    prompt: `Below is everything said in a Short, in order. You have only these words. If you understand something only because you already knew it from elsewhere, the Short has not told you.
 
 Say what it is about, then what you are left asking that the story needed to tell you, most important first. A person who arrives without a word on who they are, a choice or a reaction you are not given the reason for, something that is set up and never comes back: these are gaps. Mark each one "need" only if the story does not make sense, or its ending does not land, without the answer. Something you would merely like to know, such as what happened later or an exact amount, is not needed unless the story turns on it. Then say whether the end settles what the first line opened, and whether the last line lands for someone who heard only this.
 
@@ -181,7 +183,7 @@ ${said}
 - Answer a question only with the facts below, and cite every fact a line rests on. Where no fact answers it, leave it, and say so.
 - Keep every line, in the same order and with the same id. Change only a line that answers one of the questions below, and say which in "for"; or a line that gives up words to make room for such an answer, with "for" ROOM. Every other line stays exactly as it is, word for word, even where you would put it differently.
 - The whole Short stays within ${words}; it is ${now} now. It is spoken: short sentences, easy to say aloud.
-- Line 1 stays the hook. The last line settles what line 1 opened and reads well running back into it, because Shorts loop.
+${question ? `- The film itself answers "${question}" If a question below is that one, leave it, and list it under left.\n` : ""}- Line 1 stays the hook. The last line settles what line 1 opened and reads well running back into it, because Shorts loop.
 - A quotation is copied exactly from a fact's evidence. What is disputed or rests on one person's word is told as their account.
 - Give back every line, changed or not.
 

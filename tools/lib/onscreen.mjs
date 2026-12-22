@@ -19,6 +19,7 @@ export const TEXT = new Set(["archive_photo", "archive_footage", "document", "ma
 // words in the scene ("map.lines.0.label"), so a correction can be put there.
 // `pinned` is what earlier shots put on the evidence board (pinnedBefore), so a string to one of those can be named.
 export function shown(s, pinned = {}) {
+  if (s.visual === "chapter_card") return [{ path: "title", kind: "chapter title", text: s.title, claim: false }];
   const out = [], add = (path, kind, text, claim = false, at) => { const t = String(text ?? "").trim(); if (t || at) out.push({ path, kind, text: t, claim: claim || numbersIn(t).size > 0, ...(at ? { at } : {}) }); };
   const maps = s.visual === "map" && s.map, city = s.visual === "city" && s.city, set = s.visual === "scene3d" && s.scene3d, org = s.visual === "org_chart" && s.org, board = s.visual === "board" && s.board;
   if (TEXT.has(s.visual)) (s.on_screen_text ?? []).forEach((t, i) => add(`on_screen_text.${i}`, "text", t, s.visual !== "title_card"));
@@ -58,6 +59,10 @@ export const refsOf = (s) => [...new Set([...(s.fact_ids ?? []), ...(s.visual ==
 // Changes when the words on screen, the line under them or the facts change: then the check no longer holds.
 export const markOf = (s, line) => crypto.createHash("sha256").update(JSON.stringify([shown(s).map((i) => [i.path, i.text, i.at ?? ""]), refsOf(s), line?.text ?? "", line?.fact_ids ?? []])).digest("hex").slice(0, 16);
 
+// The cards between chapters, which carry only a title. They are no scenes of scenes.json, but they are read by the checker too.
+export const cardsOf = (chapters = []) => chapters.map((c) => ({ id: `${c.id}-CARD`, visual: "chapter_card", chapter: c.id, title: c.title }));
+export const markFor = (s, line) => (s.visual === "chapter_card" ? s.title : markOf(s, line));
+
 const at = (o, keys) => keys.reduce((x, k) => x?.[k], o);
 // Puts the checker's corrections in, where the words are still the ones it corrected.
 export function applyFixes(scenes, fixes = []) {
@@ -91,19 +96,20 @@ export const isRight = (right, path, mark) => right.find((r) => r.path === path 
 
 // What is wrong with the words on screen, without asking anyone: [{ id, level, text, path?, item? }], which scenes Claude has
 // not read as they now stand, and what would be listed if you had not said it is right. A note with a path can be answered so.
-export function checkScreen(scenes, lines, facts, saved = { checked: {} }, right = []) {
+// The free part looks at what must rest on a fact; a verdict of Claude's counts for anything it read, a chapter's title included.
+export function checkScreen(scenes, lines, facts, saved = { checked: {} }, right = [], chapters = []) {
   const byId = Object.fromEntries(facts.map((f) => [f.id, f])), line = Object.fromEntries(lines.map((l) => [l.id, l])), notes = [], unread = [], bare = [], settled = [], pinned = pinnedBefore(scenes);
-  for (const s of scenes) {
-    const items = shown(s, pinned[s.id]), claims = items.filter((i) => i.claim); if (!claims.length) continue;
-    const l = line[s.line_id], mark = markOf(s, l), done = saved.checked?.[s.id], read = done?.mark === mark ? done.items : null, own = refsOf(s);
+  for (const s of [...cardsOf(chapters), ...scenes]) {
+    const items = shown(s, pinned[s.id]), claims = items.filter((i) => i.claim), l = line[s.line_id], mark = markFor(s, l), done = saved.checked?.[s.id], read = done?.mark === mark ? done.items : null, own = refsOf(s);
+    if (!claims.length && !read) continue;
     const add = (i, level, text) => { const yes = isRight(right, i.path, mark), item = (i.text || i.kind).replace(/\n/g, " "); if (yes) settled.push({ id: s.id, path: i.path, item, why: yes.why, at: yes.at }); else notes.push({ id: s.id, level, text, path: i.path, item }); };
     const unknown = own.filter((id) => !byId[id]);
     if (unknown.length) notes.push({ id: s.id, level: "fail", text: `rests on ${unknown.join(", ")}, which is not in the fact sheet` });
     if (!read) { unread.push(s.id); if (!own.length) bare.push(s.id); }
-    for (const i of claims) {
+    for (const i of items) {
       const v = read?.find((r) => r.path === i.path);
-      if (v && BAD.has(v.verdict)) { add(i, "fail", `“${i.text || i.kind}” is ${v.verdict}: ${v.issue}${v.fix ? ` Say: “${v.fix}”` : ""}`); continue; }
-      if (/\.(links|arrows)\./.test(i.path)) continue; // its two ends are looked at themselves
+      if (v && BAD.has(v.verdict)) { add(i, "fail", `${s.visual === "chapter_card" ? `The title of chapter ${s.chapter}, ` : ""}“${i.text || i.kind}” is ${v.verdict}: ${v.issue}${v.fix ? `${/[.!?]$/.test(v.issue) ? "" : "."} Say: “${v.fix}”` : ""}${s.visual === "chapter_card" ? ". It is in outline.json; then rebuild with --from report" : ""}`); continue; }
+      if (!i.claim || /\.(links|arrows)\./.test(i.path)) continue; // its two ends are looked at themselves
       const ids = [...new Set([...own, ...(v?.fact_ids ?? []), ...(l?.fact_ids ?? [])])], ground = `${ids.map((id) => byId[id]).filter(Boolean).map(words).join(" ")} ${l?.text ?? ""}`;
       const odd = strange(i.text, ground); if (!odd.length) continue;
       const where = facts.filter((f) => odd.every((n) => !strange(String(n), words(f)).length)).map((f) => f.id).slice(0, 3);

@@ -11,7 +11,7 @@
 // mistaken can be answered with "This is right" in the Studio.
 import fs from "node:fs";
 import path from "node:path";
-import { BAD, checkScreen, isRight, loadRight, loadScreen, markOf, pinnedBefore, refsOf, shown } from "../lib/onscreen.mjs";
+import { BAD, cardsOf, checkScreen, isRight, loadRight, loadScreen, markFor, pinnedBefore, refsOf, shown } from "../lib/onscreen.mjs";
 
 const J = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
 const MOST = 70; // items in one request
@@ -33,11 +33,7 @@ export function around(project, s, i, assets) {
 // The unread scenes, in requests of one chapter or part of one.
 function parcels(scenes, lines, chapters, saved) {
   const line = Object.fromEntries(lines.map((l) => [l.id, l])), pinned = pinnedBefore(scenes);
-  const todo = [...chapters.map((c) => ({ id: `${c.id}-CARD`, visual: "chapter_card", chapter: c.id, title: c.title })), ...scenes].map((s) => {
-    const card = s.visual === "chapter_card", items = card ? [{ path: "title", kind: "chapter title", text: s.title, claim: false }] : shown(s, pinned[s.id]);
-    const mark = card ? s.title : markOf(s, line[s.line_id]);
-    return { s, items, mark, line: line[s.line_id] };
-  }).filter((x) => x.items.length && saved.checked[x.s.id]?.mark !== x.mark);
+  const todo = [...cardsOf(chapters), ...scenes].map((s) => ({ s, items: shown(s, pinned[s.id]), mark: markFor(s, line[s.line_id]), line: line[s.line_id] })).filter((x) => x.items.length && saved.checked[x.s.id]?.mark !== x.mark);
   const out = [];
   for (const x of todo) {
     const last = out.at(-1), ch = x.s.chapter ?? x.line?.chapter ?? x.s.id.split("-")[0];
@@ -128,7 +124,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   let limit; try { limit = argv.includes("--max-usd") ? parseLimit(opt("--max-usd")) : Math.max(0.5, left.usd * 2); } catch (e) { console.error(e.message); process.exit(1); }
   const log = startRun(project, "script", { tool: "onscreen" }); setLimit(limit);
   await checkOnScreen(film);
-  const { notes } = checkScreen(film.scenes, film.lines, film.facts.facts, loadScreen(project), loadRight(project));
+  const { notes } = checkScreen(film.scenes, film.lines, film.facts.facts, loadScreen(project), loadRight(project), film.chapters);
   for (const n of notes) console.log(`  ${n.level === "fail" ? "WRONG" : "check"}  ${n.id}: ${n.text}`);
   console.log(notes.length ? `${notes.filter((n) => n.level === "fail").length} to change, ${notes.filter((n) => n.level === "warn").length} to look at. Nothing was changed.` : "Everything on screen rests on the facts.");
   log.checks(checkScript(project));

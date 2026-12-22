@@ -146,7 +146,7 @@ ${list.map((x, i) => `${i + 1}. ${x.shot} (${x.kind}, ${x.level}): ${x.text} Fix
 </findings>
 
 1. Go through the numbered findings as the one who decides. Keep what a careful viewer would notice or be misled by. Drop what is wrong, what is only taste, and what says the same as another. "should" holds up the film until somebody answers it, so use it only where it is worth that.
-2. Add what only shows in the whole: the same kind of picture too many times in a row, a picture used again with no reason, a stretch that drags or rushes, an opening that does not make a stranger stay, an ending that does not land. What was measured or settled is known already: do not repeat it.
+2. Add what only shows in the whole: the same kind of picture too many times in a row, a picture used again with no reason, a stretch that drags or rushes, an opening that does not make a stranger stay, an ending that does not land.${short ? "" : " For the opening, look at the first 30 seconds: is the first picture clear on a phone, is somebody doing something, and is the question of the film asked by then, or do dates, prices and pages of text come first? For the ending: does the film announce that it is over, or repeat what was said, before its last line?"} What was measured or settled is known already: do not repeat it.
 3. Say in a few plain sentences whether the film is ready.`)] })).parsed;
 }
 if (SHOW) process.exit(0);

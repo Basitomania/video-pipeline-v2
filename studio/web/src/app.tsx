@@ -1,8 +1,9 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, Redirect, Route, Switch, useLocation, useParams } from "wouter";
-import { Clapperboard, Download, FileText, Flag, Film, FlaskConical, Gauge, LayoutGrid, Lightbulb, MonitorPlay, Scissors, ScrollText, Square, Upload, RefreshCw, WifiOff, Workflow } from "lucide-react";
+import { Clapperboard, Download, FileText, Flag, Film, FlaskConical, Gauge, LayoutGrid, Lightbulb, LoaderCircle, Menu, MonitorPlay, Scissors, ScrollText, Smartphone, Square, Upload, RefreshCw, WifiOff, Workflow } from "lucide-react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { api, useApprovals, useJobs, useLive, useOnline, useOutdated, useProject, type Project } from "@/lib/api";
 import { Loading, Oops } from "@/parts/bits";
 import { place } from "@/lib/format";
@@ -20,13 +21,21 @@ import { Projects } from "@/pages/projects";
 import { Publish } from "@/pages/publish";
 import { Runs } from "@/pages/runs";
 import { Script } from "@/pages/script";
+import { Shorts } from "@/pages/shorts";
 import { Storyboard } from "@/pages/storyboard";
 
-const PAGES = [["", "Overview", Gauge], ["agent", "Script agent", Workflow], ["script", "Script", FileText], ["storyboard", "Storyboard", LayoutGrid], ["preview", "Preview", MonitorPlay], ["corrections", "Corrections", Flag], ["downloads", "Downloads", Download], ["editor", "Editor", Scissors], ["publish", "Publish", Upload]] as const;
+// One film's pages, in the order the work goes: make it, look it over, put it out.
+const GROUPS = [
+  [null, [["", "Overview", Gauge]]],
+  ["Make", [["agent", "Script agent", Workflow], ["script", "Script", FileText], ["downloads", "Downloads", Download], ["storyboard", "Storyboard", LayoutGrid]]],
+  ["Review", [["preview", "Preview", MonitorPlay], ["editor", "Editor", Scissors], ["corrections", "Corrections", Flag]]],
+  ["Release", [["publish", "Publish", Upload], ["shorts", "Shorts", Smartphone]]],
+] as const;
+const PAGES = GROUPS.flatMap(([, pages]) => [...pages]);
 
 const Item = ({ to, on, icon: I, children, count }: { to: string; on: boolean; icon: typeof Film; children: ReactNode; count?: number }) => (
-  <Link href={to} aria-current={on ? "page" : undefined} aria-label={typeof children === "string" ? children : undefined} className={cn("flex h-9 items-center gap-2.5 rounded-md px-2.5 text-sm transition-colors max-md:justify-center", on ? "bg-accent font-medium text-foreground" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground")}>
-    <I className={cn("size-4 shrink-0", on && "text-primary")} /><span className="max-md:hidden">{children}</span>{!!count && <span className="ml-auto rounded-full bg-primary px-1.5 text-xs leading-[1.15rem] font-semibold text-primary-foreground max-md:hidden">{count}</span>}
+  <Link href={to} aria-current={on ? "page" : undefined} aria-label={typeof children === "string" ? `${children}${count ? `, ${count}` : ""}` : undefined} className={cn("flex h-8 items-center gap-2.5 max-md:h-10 rounded-md px-2.5 text-sm transition-colors", on ? "bg-accent font-medium text-foreground" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground")}>
+    <I className={cn("size-4 shrink-0", on && "text-primary")} /><span>{children}</span>{!!count && <span className="ml-auto rounded-full bg-primary px-1.5 text-xs leading-[1.15rem] font-semibold text-primary-foreground">{count}</span>}
   </Link>
 );
 
@@ -36,7 +45,7 @@ function Dock() {
   if (!now) return null;
   const part = now.progress ? now.progress.done / now.progress.of : null;
   return (
-    <div className="m-2 rounded-lg border bg-card p-3 text-[13px] max-md:hidden">
+    <div className="m-2 rounded-lg border bg-card p-3 text-[13px]">
       <Link href={`/runs/${now.id}`} className="block font-medium hover:underline">{now.label}</Link><div className="text-muted-foreground">{place(now.project).name}</div>
       <div className="mt-2 h-1 overflow-hidden rounded bg-muted" role="progressbar" aria-valuenow={part == null ? undefined : Math.round(part * 100)}><i className={cn("block h-full rounded bg-live transition-[width]", part == null && "w-1/3 animate-pulse")} style={part == null ? undefined : { width: `${Math.max(3, part * 100)}%` }} /></div>
       <div className="mt-2 flex items-center justify-between text-muted-foreground"><span>{now.progress ? `${now.progress.done} of ${now.progress.of}` : "Working"}{next.length ? ` · ${next.length} waiting` : ""}</span><Button variant="ghost" size="xs" onClick={() => void api(`/jobs/${now.id}/stop`, "POST", {})}><Square />Stop</Button></div>
@@ -44,22 +53,38 @@ function Dock() {
   );
 }
 
-function Rail({ slug }: { slug?: string }) {
+function Links({ slug }: { slug?: string }) {
   const [at] = useLocation(), page = at.split("/")[3] ?? "", { data: jobs } = useJobs(), running = jobs?.filter((j) => ["running", "queued"].includes(j.state)).length;
-  return (
-    <nav className="flex w-56 shrink-0 flex-col border-r bg-rail max-md:w-14" aria-label="Main">
-      <Link href="/" className="flex h-14 items-center gap-2.5 px-4 font-semibold tracking-tight max-md:justify-center max-md:px-0"><Clapperboard className="size-5 text-primary" /><span className="max-md:hidden">Studio</span></Link>
-      <div className="flex-1 space-y-0.5 overflow-y-auto px-2">
-        <Item to="/" on={at === "/"} icon={Film}>Films</Item><Item to="/ideas" on={at.startsWith("/ideas")} icon={Lightbulb}>Ideas</Item><Item to="/runs" on={at.startsWith("/runs")} icon={ScrollText} count={running}>Runs</Item><Item to="/evals" on={at.startsWith("/evals")} icon={FlaskConical}>Evals</Item>
-        {slug && <><div className="truncate px-2.5 pt-5 pb-1.5 text-[13px] font-medium max-md:invisible max-md:py-2" title={slug}>{slug}</div><ProjectItems slug={slug} page={page} /></>}
-      </div>
-      <Dock />
-    </nav>
-  );
+  return <>
+    <Link href="/" className="flex h-14 shrink-0 items-center gap-2.5 px-4 font-semibold tracking-tight"><Clapperboard className="size-5 text-primary" />Studio</Link>
+    <div className="flex-1 space-y-0.5 overflow-y-auto px-2 max-md:pb-4">
+      <Item to="/" on={at === "/"} icon={Film}>Films</Item><Item to="/ideas" on={at.startsWith("/ideas")} icon={Lightbulb}>Ideas</Item><Item to="/runs" on={at.startsWith("/runs")} icon={ScrollText} count={running}>Runs</Item><Item to="/evals" on={at.startsWith("/evals")} icon={FlaskConical}>Evals</Item>
+      {slug && <><div className="truncate px-2.5 pt-5 pb-1.5 text-[13px] font-medium" title={slug}>{slug}</div><ProjectItems slug={slug} page={page} /></>}
+    </div>
+    <Dock />
+  </>;
+}
+// Beside the page when there is room. In a narrow window a bar on top, which opens the same menu over the page.
+function Rail({ slug }: { slug?: string }) {
+  const [open, setOpen] = useState(false), [at] = useLocation(), { data: jobs } = useJobs(), now = jobs?.find((j) => j.state === "running"); useEffect(() => setOpen(false), [at]);
+  useEffect(() => { const wide = matchMedia("(min-width: 48rem)"), shut = () => wide.matches && setOpen(false); wide.addEventListener("change", shut); return () => wide.removeEventListener("change", shut); }, []);
+  return <Sheet open={open} onOpenChange={setOpen}>
+    <nav className="flex w-56 shrink-0 flex-col border-r bg-rail max-md:hidden" aria-label="Main"><Links slug={slug} /></nav>
+    <header className="flex h-12 shrink-0 items-center gap-1 border-b bg-rail px-1.5 md:hidden">
+      <SheetTrigger asChild><Button variant="ghost" size="icon-lg" aria-label="Menu"><Menu className="size-5" /></Button></SheetTrigger>
+      <Link href={slug ? `/film/${slug}` : "/"} className="min-w-0 flex-1 truncate py-2 font-medium">{slug ?? "Studio"}</Link>
+      {now && <Button asChild variant="ghost" size="sm" className="shrink-0 text-live"><Link href={`/runs/${now.id}`} aria-label={`Running: ${now.label}`}><LoaderCircle className="animate-spin" />{now.progress ? `${now.progress.done} of ${now.progress.of}` : "Working"}</Link></Button>}
+    </header>
+    <SheetContent side="left" aria-describedby={undefined} className="w-72 max-w-[85vw] gap-0 bg-rail data-[state=closed]:duration-150 data-[state=open]:duration-200">
+      <SheetTitle className="sr-only">Menu</SheetTitle><nav aria-label="Main" className="flex min-h-0 flex-1 flex-col" onClick={(e) => { if ((e.target as HTMLElement).closest("a")) setOpen(false); }}><Links slug={slug} /></nav></SheetContent>
+  </Sheet>;
 }
 function ProjectItems({ slug, page }: { slug: string; page: string }) {
   const { data } = useApprovals(slug), { data: p } = useProject(slug);
-  return PAGES.map(([id, name, I]) => <Item key={id} to={`/film/${slug}${id ? `/${id}` : ""}`} on={page === id} icon={I} count={id === "downloads" && data ? waitingCount(data) : id === "corrections" ? p?.wrong.list.length : undefined}>{name}</Item>);
+  const count = (id: string) => (id === "downloads" && data ? waitingCount(data) : id === "corrections" ? p?.wrong.list.length : undefined);
+  return GROUPS.map(([group, pages]) => <div key={group ?? "film"} role={group ? "group" : undefined} aria-label={group ?? undefined} className={cn("space-y-0.5", group && "pt-3")}>
+    {group && <div aria-hidden className="px-2.5 pb-1 text-xs text-muted-foreground">{group}</div>}
+    {pages.map(([id, name, I]) => <Item key={id} to={`/film/${slug}${id ? `/${id}` : ""}`} on={page === id} icon={I} count={count(id)}>{name}</Item>)}</div>);
 }
 
 function ProjectPage() {
@@ -69,16 +94,16 @@ function ProjectPage() {
   if (!q.data) return <Loading />;
   const p: Project = q.data, props = { p, sel: sel ?? null };
   if (page === "preview") return <Preview {...props} />; // it draws the strip itself, with the playhead
-  const body = { "": <Overview {...props} />, agent: <ScriptAgent {...props} />, script: <Script {...props} />, storyboard: <Storyboard {...props} />, corrections: <Corrections {...props} />, downloads: <Downloads {...props} />, editor: <EditorPage {...props} />, publish: <Publish {...props} /> }[page];
+  const body = { "": <Overview {...props} />, agent: <ScriptAgent {...props} />, script: <Script {...props} />, storyboard: <Storyboard {...props} />, corrections: <Corrections {...props} />, downloads: <Downloads {...props} />, editor: <EditorPage {...props} />, shorts: <Shorts {...props} go={(id) => go(`/film/${slug}/shorts${id ? `/${id}` : ""}`)} />, publish: <Publish {...props} /> }[page];
   if (!body) return <Redirect to={`/film/${slug}${page === "approvals" ? "/downloads" : ""}`} />; // what Downloads was called before
-  return <><div className="min-h-0 flex-1 overflow-y-auto">{body}</div><Strip p={p} selected={page === "storyboard" ? sel : null} onPick={(id) => go(`/film/${slug}/storyboard/${id}`)} /></>;
+  return <><div className="min-h-0 flex-1 overflow-y-auto">{body}</div>{/* Its blocks are too thin to press in a narrow window. */}<div className="max-md:hidden"><Strip p={p} selected={page === "storyboard" ? sel : null} onPick={(id) => go(`/film/${slug}/storyboard/${id}`)} /></div></>;
 }
 
 export function App() {
   useLive(); const online = useOnline(), outdated = useOutdated(), [at] = useLocation(), slug = at.match(/^\/film\/([^/]+)/)?.[1];
   return (
-    <RunProvider><div className="flex h-full"><Rail slug={slug} />
-      <main className="flex min-w-0 flex-1 flex-col">
+    <RunProvider><div className="flex h-full max-md:flex-col"><Rail slug={slug} />
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
         {!online && <div role="alert" className="flex items-center gap-2 bg-warn px-4 py-1.5 text-[13px] font-medium text-background"><WifiOff className="size-4" />The Studio has stopped. Start it again with npm run studio. Running jobs carry on.</div>}
         {online && outdated && <div role="status" className="flex items-center gap-2 bg-warn px-4 py-1.5 text-[13px] font-medium text-background"><RefreshCw className="size-4" />The Studio was updated. Restart it to use the new version: press Ctrl-C in its terminal, then run npm run studio.</div>}
         <Switch>

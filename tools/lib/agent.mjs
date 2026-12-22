@@ -7,7 +7,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { loadRight } from "./onscreen.mjs";
 import { saySo } from "./story.mjs";
+import { givenFor, holds, loadChecks, verdictOf } from "./checked.mjs";
 import { KINDS } from "./mix.mjs";
+import { quotesOf } from "./pages.mjs";
 import { ideasOf, mixOf } from "./target.mjs";
 
 const BAD = new Set(["overstated", "unsupported", "wrong"]);
@@ -46,8 +48,8 @@ export function agentOf(project, { dealt = () => false } = {}) {
   const edits = has("edits.jsonl") ? fs.readFileSync(P("edits.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.kind === "line") : [];
 
   // ---------------------------------------------------------------- every line, from its first draft to the film
-  const lines = [], cut = [];
-  const home = (c) => { const p = part[c.id], map = (f) => by(p[f]?.lines, "id"), verdicts = (f) => by(p[f]?.lines, "line_id"); return { draft: map("draft"), check: verdicts("check"), revised: map("revised"), recheck: verdicts("recheck"), polished: map("polished"), polishCheck: verdicts("polish-check"), story: p.story && p["story-check"] ? map("story") : null, storyCheck: verdicts("story-check") }; };
+  const lines = [], cut = [], later = loadChecks(project).lines;
+  const home = (c) => { const p = part[c.id], map = (f, check) => { const m = by(p[f]?.lines, "id"); for (const v of p[check]?.lines ?? []) { const g = givenFor(v); if (g && m[v.line_id]) m[v.line_id] = { ...m[v.line_id], ...g, given: true }; } return m; }, verdicts = (f) => by((p[f]?.lines ?? []).map((v) => ({ ...verdictOf(v), line_id: v.line_id })).filter((v) => v.verdict), "line_id"); return { draft: map("draft"), check: verdicts("check"), revised: map("revised"), recheck: verdicts("recheck"), polished: map("polished", "polish-check"), polishCheck: verdicts("polish-check"), story: p.story && p["story-check"] ? map("story", "story-check") : null, storyCheck: verdicts("story-check") }; };
   for (const c of chapters) {
     const h = home(c), here = now.filter((l) => (l.chapter ?? l.id.split("-")[0]) === c.id), final = by(here, "id");
     const ids = [...new Set([...here.map((l) => l.id), ...["draft", "revised", "polished"].flatMap((k) => Object.keys(h[k])), ...Object.keys(h.story ?? {})])];
@@ -66,19 +68,20 @@ export function agentOf(project, { dealt = () => false } = {}) {
         if (r) judge("check", v); if (r && BAD.has(v?.verdict) && v.fix) say("check", "The checker's own words were used", v.fix);
       }
       if (Object.keys(h.polished).length) {
-        const raw = h.polished[id], v = h.polishCheck[id], before = text, o = raw && own(raw.text);
+        const raw = h.polished[id], v = h.polishCheck[id], before = text, o = raw && (raw.given ? raw.text : own(raw.text));
         if (!raw) drop("polish"); else if (o !== text) say("polish", text === null ? "Added in the polish" : "Polished", o);
-        // Saving a change by hand marks the line as checked: that says nothing about the agent's own words.
+        // Before Dec 2026 a change by hand was put down as "supported": that says nothing about the agent's own words.
         if (raw) judge("polish", v, o !== raw.text);
         if (raw && BAD.has(v?.verdict)) { if (v.fix) say("polish", "The checker's own words were used", v.fix); else if (before !== null) say("polish", "Back to the wording before", before); else drop("polish"); }
       }
       if (h.story) {
-        const raw = h.story[id], v = h.storyCheck[id], before = text, o = raw && own(raw.text);
+        const raw = h.story[id], v = h.storyCheck[id], before = text, o = raw && (raw.given ? raw.text : own(raw.text));
         if (!raw) drop("story"); else if (o !== text) { say("story", text === null ? "Added for the viewer" : "Changed for the viewer", o); judge("story", v, o !== raw.text); if (BAD.has(v?.verdict)) { if (v.fix) say("story", "The checker's own words were used", v.fix); else if (before !== null) say("story", "Back to the wording before", before); else drop("story"); } }
       }
       const l = final[id];
       if (!l) { if (events.length) cut.push({ id, chapter: c.id, text: events.findLast((e) => e.kind === "text")?.text ?? "", step: gone ?? "you" }); continue; }
       if (l.text !== text) say("you", text === null ? "Written by hand" : "Changed by hand", l.text, { at: mine.at(-1)?.t ?? null });
+      if (holds(later[id], l, facts.facts)) judge("again", { ...later[id], verified_at_source: later[id].source });
       lines.push({ id, chapter: c.id, text: l.text, fact_ids: l.fact_ids ?? [], caught: events.filter((e) => e.kind === "stopped").length, hand: events.some((e) => e.step === "you"), events });
     }
   }
@@ -87,7 +90,7 @@ export function agentOf(project, { dealt = () => false } = {}) {
 
   // ---------------------------------------------------------------- where each fact came from, and what uses it
   const claims = (sheet) => new Set((sheet?.facts ?? []).map((f) => f.claim)), first = base ? claims(base) : null, topped = new Set(chapters.flatMap((c) => [...claims(part[c.id].gaps)])), told = claims(J("story", "research.json"));
-  const sheet = facts.facts.map((f) => ({ ...f, from: !first || first.has(f.claim) ? "research" : topped.has(f.claim) ? "gaps" : told.has(f.claim) ? "story" : "you", used: now.filter((l) => l.fact_ids?.includes(f.id)).map((l) => l.id) }));
+  const proof = quotesOf(project, facts), sheet = facts.facts.map((f) => ({ ...f, quote: proof[f.id], from: !first || first.has(f.claim) ? "research" : topped.has(f.claim) ? "gaps" : told.has(f.claim) ? "story" : "you", used: now.filter((l) => l.fact_ids?.includes(f.id)).map((l) => l.id) }));
 
   // ---------------------------------------------------------------- what each step came to
   const all = (f) => chapters.map((c) => part[c.id][f]?.lines ?? []).flat(), made = (f) => chapters.filter((c) => part[c.id][f]).length, story = J("story.json"), cont = J("continuity.json"), board = J("board.json"), screen = J("onscreen.json"), pack = J("upload.json"), scenes = J("scenes.json")?.scenes ?? [], planned = J("scenes.plan.json")?.scenes ?? scenes, overrides = J("overrides.json");

@@ -1,50 +1,38 @@
-import { useEffect, useState, type ComponentProps } from "react";
-import { FolderOpen } from "lucide-react";
-import { toast } from "sonner";
+import type { ReactNode } from "react";
+import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { api, refresh, usePublish, type Project, type Publish as P } from "@/lib/api";
+import { usePublish, type ToDo, type Project } from "@/lib/api";
 import { ago, clock, many, size } from "@/lib/format";
-import { CopyButton, Empty, Loading, Notes, Oops, Page, State } from "@/parts/bits";
+import { Empty, Loading, Notes, Oops, Page, State } from "@/parts/bits";
 import { EditorCheck } from "@/parts/editor";
 import { NewsCheck } from "@/parts/news";
 import { RunButton } from "@/parts/run";
+import { UploadList } from "@/parts/upload";
+import { ShortsBrief } from "@/pages/shorts";
 
-const Reveal = ({ file, label = "Show in Finder" }: { file: string; label?: string }) => <Button variant="outline" size="sm" onClick={async () => { try { await api("/reveal", "POST", { file }); } catch (e) { toast.error((e as Error).message); } }}><FolderOpen />{label}</Button>;
-
-// Nothing to copy or to pick up while Publish is locked; the server refuses to hand the files out as well.
-const Copy = ({ on, ...rest }: { on: boolean } & ComponentProps<typeof CopyButton>) => (on ? <CopyButton {...rest} /> : null);
-
-function Titles({ p, words, on }: { p: Project; words: NonNullable<P["words"]>; on: boolean }) {
-  const now = words.titles.map((t) => t.text), [t, setT] = useState(now), key = now.join("\n"); useEffect(() => setT(key.split("\n")), [key]);
-  return <div>{t.map((x, i) => <div key={i} className="mb-3"><div className="flex items-center gap-2"><Input value={x} maxLength={100} aria-label={`Title ${i + 1}`} onChange={(e) => setT(t.map((y, k) => (k === i ? e.target.value : y)))} className="font-medium" /><Copy on={on} text={x} /></div><p className="mt-1 text-[13px] text-muted-foreground"><span className={x.length > 70 ? "text-warn" : ""}>{x.length} characters{x.length > 70 ? ", so the end is cut off on most screens" : ""}</span> · {words.titles[i].why}</p></div>)}
-    {t.join("\n") !== key && <Button size="sm" onClick={async () => { try { await api(`/projects/${p.slug}/titles`, "PUT", { titles: t }); await refresh(p.slug); toast.success("Titles saved"); } catch (e) { toast.error((e as Error).message); } }}>Save the titles</Button>}</div>;
-}
-
+// What has to be right before the upload, then the upload itself, step by step.
 export function Publish({ p }: { p: Project; sel: string | null }) {
   const q = usePublish(p.slug); if (q.isError) return <Oops error={q.error} retry={() => void q.refetch()} />; if (!q.data) return <Loading />;
-  const d = q.data, film = d.editor?.film, draft = d.editor?.draft, on = !!film?.open, media = `/media/out/package/${p.slug}`, changed = p.shots.filter((s) => !s.rendered).length, voice = Object.fromEntries(p.shorts.map((s) => [s.id, s]));
+  const d = q.data, film = d.editor?.film, draft = d.editor?.draft, news = d.news, changed = p.shots.filter((s) => !s.rendered).length, late = changed > 0 || !!p.video?.old, up = d.upload?.up, fresh = p.left.find((x) => x.id === "news")?.state !== "todo";
+  // The list the Overview shows too, with what to press for each.
+  const act: Record<ToDo["id"], ReactNode> = {
+    film: p.video && <RunButton project={p.slug} action="render" size="sm">{late ? "Render the changes" : "Render again"}</RunButton>, corrections: <Button asChild variant="outline" size="sm"><Link href={`/film/${p.slug}/corrections`}>See them</Link></Button>, news: null, // its card is below
+    editor: film?.state === "new" && !film.behind && <RunButton project={p.slug} action="check-edit" params={{ what: "film" }} size="sm" variant="outline">Have it checked</RunButton>, package: d.words && <RunButton project={p.slug} action="package" size="sm">{d.built ? "Build it again" : "Build it"}</RunButton> };
+  const row = (x: ToDo) => <li key={x.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5"><span><span className="block text-[13px] text-muted-foreground">{x.name}</span><State level={x.state === "ok" ? "ok" : x.state === "todo" ? "warn" : "idle"} className="whitespace-normal">{x.text}{x.id === "news" && x.state === "ok" && news && `, checked ${ago(news.at)}`}</State></span>{x.state === "todo" && act[x.id]}</li>;
+  const bad = (p.checks.render ?? []).filter((c) => c.level === "fail" || c.level === "warn");
+  const said = <>{film && film.state !== "none" && <EditorCheck slug={p.slug} e={film} draft={draft && !draft.behind ? draft : undefined} />}{film && !film.open && draft && !draft.behind && draft.at && <EditorCheck slug={p.slug} e={draft} />}</>, today = <NewsCheck slug={p.slug} news={news} when="before you upload" />;
   return (
-    <Page title="Publish" note="Everything to paste into YouTube, Instagram and TikTok. Uploading is yours to do: nothing leaves this Mac." actions={d.words && <RunButton project={p.slug} action="package" variant={d.built && !p.pack.stale ? "outline" : "default"}>{d.built ? "Build the package again" : "Build the package"}</RunButton>}>
-      <section className="mb-12 grid gap-7 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+    <Page title="Publish" note="The steps of YouTube’s own upload screens, in order, with what to paste at each. You do the uploading: nothing leaves this Mac." actions={d.words && d.built && !p.pack.stale && <RunButton project={p.slug} action="package" variant="outline">Build the package again</RunButton>}>
+      {up && d.upload && <div className="mb-12"><UploadList p={p} d={d} /></div>}
+      <section className="mb-6 grid gap-7 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
         {p.video ? <video src={`/media/${p.video.file}?${new Date(p.video.at).getTime()}`} controls preload="metadata" className="aspect-video w-full rounded-lg bg-well" /> : <Empty title="The film is not rendered yet" action={<RunButton project={p.slug} action="render">Render the film</RunButton>} />}
-        <div><h2>The film</h2>{p.video && <><p className="mt-1 break-all text-muted-foreground">{p.video.file.replace(/^out\//, "")}, {p.film && clock(p.film.seconds)}, {size(p.video.mb)}, rendered {ago(p.video.at)}</p><div className="mt-3">{changed > 0 || p.video.old ? <Notes list={[{ level: "warn", text: `${changed ? many(changed, "shot") : "The timeline"} changed since this render` }]} /> : <State level="ok">Matches the script and the storyboard</State>}</div><ul className="mt-4 space-y-1.5">{(p.checks.render ?? []).map((c, i) => <li key={i}><State level={c.level === "info" ? "idle" : c.level}>{c.name}</State></li>)}</ul><div className="mt-5 flex flex-wrap gap-2">{on && <Reveal file={p.video.file} />}{changed > 0 && <RunButton project={p.slug} action="render" size="sm">Render the changes</RunButton>}</div></>}</div>
+        <div><h2>{up ? "The film as it is now" : "Before you upload"}</h2>{p.video && <p className="mt-0.5 text-[13px] break-all text-muted-foreground">{p.video.file.replace(/^out\//, "")}, {p.film && clock(p.film.seconds)}, {size(p.video.mb)}, rendered {ago(p.video.at)}</p>}<ul className="mt-3 divide-y border-y">
+          {p.left.map(row)}
+        </ul>{bad.length > 0 && <div className="mt-4"><Notes list={bad.map((c) => ({ level: c.level, text: `${c.name}${c.detail ? `: ${c.detail}` : ""}` }))} /></div>}</div>
       </section>
-      {film && film.state !== "none" && <div className="mb-5"><EditorCheck slug={p.slug} e={film} draft={draft && !draft.behind ? draft : undefined} /></div>}
-      {film && !film.open && draft && !draft.behind && draft.at && <div className="mb-5"><EditorCheck slug={p.slug} e={draft} /></div>}
-      <div className="mb-12"><NewsCheck slug={p.slug} news={d.news} when="before you upload" /></div>
-      {d.words ? <>
-        {p.pack.stale && d.built && <div className="mb-6 rounded-lg bg-card px-4 py-3"><Notes list={[{ level: "warn", text: "The package is older than the film or its words, so chapters and subtitles may be off. Build it again." }]} /></div>}
-        <section className="mb-12"><h2 className="mb-3">Thumbnails</h2>{d.thumbnails.length ? <div className="grid gap-5 sm:grid-cols-3">{d.thumbnails.map((t) => <figure key={t}><img src={`${media}/thumbnail-${t}.jpg?${d.built}`} alt={`Thumbnail ${t}`} className="aspect-video w-full rounded-lg" /><figcaption className="mt-2 text-[13px] text-muted-foreground"><b className="font-medium text-foreground">{t}</b> {d.words!.thumbnails.find((x) => x.id === t)?.why}</figcaption></figure>)}</div> : <p className="text-muted-foreground">Made when you build the package.</p>}</section>
-        <section className="mb-12 grid gap-x-12 gap-y-10 lg:grid-cols-2"><div><h2 className="mb-3">Titles</h2><Titles p={p} words={d.words} on={on} />
-          <div className="mt-8 flex items-center justify-between"><h2>Tags</h2><Copy on={on} text={d.words.tags.join(", ")} /></div><p className="mt-1.5 text-muted-foreground">{d.words.tags.join(", ")}</p>{d.words.pinned_comment && <><div className="mt-8 flex items-center justify-between"><h2>Pinned comment</h2><Copy on={on} text={d.words.pinned_comment} /></div><p className="mt-1.5 text-muted-foreground">{d.words.pinned_comment}</p></>}</div>
-          <div><div className="mb-3 flex items-center justify-between"><h2>Description</h2>{d.description && <Copy on={on} text={d.description} />}</div>{d.description ? <><pre className="max-h-[30rem] overflow-auto rounded-lg bg-well p-4 font-sans text-[13px] leading-relaxed break-words whitespace-pre-wrap">{d.description}</pre><p className="mt-1.5 text-[13px] text-muted-foreground">{d.description.length.toLocaleString("en")} of 5,000 characters</p></> : <p className="text-muted-foreground">Made when you build the package.</p>}{d.built && on && <div className="mt-3"><Reveal file={`out/package/${p.slug}/subtitles.srt`} label="Subtitles and sources in Finder" /></div>}</div></section></>
-        : <div className="mb-12"><Empty title="No upload package yet">The script agent writes titles, thumbnail words and a description as its last step.</Empty></div>}
-      <section><div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div><h2>Shorts</h2><p className="text-muted-foreground">For YouTube Shorts, Reels and TikTok. Set “Related video” to the film on YouTube: links in a Short cannot be clicked.</p></div><div className="flex gap-2">{d.shorts.length > 0 && <RunButton project={p.slug} action="render-shorts" variant="outline" size="sm">Render them again</RunButton>}<RunButton project={p.slug} action="write-shorts" params={{ count: 3 }} variant={d.shorts.length ? "ghost" : "default"} size="sm">{d.shorts.length ? "Write new ones" : "Write three Shorts"}</RunButton></div></div>
-        {d.shorts.length ? <div className="divide-y border-y">{d.shorts.map((s) => { const v = voice[s.id]?.voice, e = d.editor?.[s.id], may = !!e?.open; return <article key={s.id} className="grid gap-7 py-7 sm:grid-cols-[13rem_1fr]">{s.at ? <video src={`${media}/shorts/${s.id}.mp4?${s.at}`} controls preload="metadata" className="aspect-[9/16] w-full rounded-lg bg-well" /> : <div className="grid aspect-[9/16] place-items-center rounded-lg bg-well text-[13px] text-muted-foreground">Not rendered yet</div>}
-          <div className="min-w-0"><div className="flex items-center gap-2"><h3 className="text-base font-semibold">{s.title}</h3><Copy on={may} text={s.title} label="Copy title" /></div><p className="text-muted-foreground">{s.id}{voice[s.id]?.seconds ? `, ${Math.round(voice[s.id].seconds!)} s` : ""}. {s.why}</p><div className="mt-3"><State level={v === "real" ? "ok" : "warn"}>{{ real: "Real voice", old: "The words changed since it was recorded", test: "Test voice: not for uploading", none: "Not recorded yet" }[v ?? "none"]}</State></div>
-            <div className="mt-4 max-w-[60ch] rounded-lg bg-card p-4"><div className="mb-1.5 flex items-center justify-between"><span className="font-medium">Caption</span><Copy on={may} text={s.post} /></div><p className="text-[13px] leading-relaxed whitespace-pre-wrap">{s.post}</p></div>
-            <div className="mt-4 flex flex-wrap gap-2">{s.at && may && <Reveal file={`out/package/${p.slug}/shorts/${s.id}.mp4`} label="File for YouTube" />}{s.elsewhere && may && <Reveal file={`out/package/${p.slug}/shorts/${s.id}.reels-tiktok.mp4`} label="File for Reels and TikTok" />}{v !== "real" && <RunButton project={p.slug} action="voice-shorts" params={{ shorts: s.id }} size="sm">Record and render</RunButton>}<RunButton project={p.slug} action="story-shorts" params={{ shorts: s.id }} variant="ghost" size="sm">Check its story</RunButton></div>{s.at && e && <EditorCheck slug={p.slug} e={e} small />}</div></article>; })}</div> : <Empty title="No Shorts yet">Each one tells a story of its own in about a minute, from the facts already checked for this film.</Empty>}</section>
+      <div className="mb-14 space-y-5">{film && !film.open && said}{!fresh && today}{(film?.open || fresh) && <details><summary className="cursor-pointer text-muted-foreground hover:text-foreground">{film?.open && fresh ? (news ? "What the editor and the news check said" : "What the editor said, and the news check") : film?.open ? "What the editor said" : "The news check"}</summary><div className="mt-4 space-y-5">{film?.open && said}{fresh && today}</div></details>}</div>
+      {!up && (d.upload && p.video ? <div className="mb-14"><UploadList p={p} d={d} /></div> : null)}
+      <section className="max-w-[52rem]"><div className="mb-3 flex items-center justify-between gap-3"><h2>Shorts</h2><Button asChild variant="outline" size="sm"><Link href={`/film/${p.slug}/shorts`}>Open Shorts</Link></Button></div><ShortsBrief slug={p.slug} /></section>
     </Page>
   );
 }

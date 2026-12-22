@@ -1,6 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
+import path from "node:path";
+import { keepPages, pagesIn } from "../lib/pages.mjs";
 import { currentRun } from "../lib/runlog.mjs";
 
 export const MODEL = "claude-opus-5-5";
@@ -118,7 +120,10 @@ async function converse({ stage, system, prompt, tools, effort = "high", schema,
   const seconds = ((Date.now() - t0) / 1000).toFixed(0);
   console.log(`  [${stage}] done in ${seconds}s, ${fmt(ledger.filter((l) => l.stage === stage))}`);
   currentRun()?.step(stage, { ms: Date.now() - t0, model: final.model, data: total(ledger.filter((l) => l.stage === stage)) });
-  return { text: texts.map((b) => b.text).join(""), content, citations, seen, parsed: final.parsed_output ?? null, model: final.model };
+  // The pages that were opened, kept with the film: a quotation can then be looked for by a program (lib/pages.mjs).
+  const pages = pagesIn(content, tools?.find((t) => t.name === "web_fetch")?.max_content_tokens), run = currentRun();
+  if (run && pages.length) try { keepPages(path.dirname(path.dirname(run.file)), pages); } catch (e) { console.log(`  (the pages could not be kept: ${e.message})`); }
+  return { text: texts.map((b) => b.text).join(""), content, citations, seen, pages, parsed: final.parsed_output ?? null, model: final.model };
 }
 
 function record(stage, u) {

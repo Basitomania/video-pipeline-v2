@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { api, refresh, type MyNote } from "@/lib/api";
 import { ago, clock, kind } from "@/lib/format";
+import { State } from "@/parts/bits";
 
 const WHY = { changed: "The shot has changed since you wrote this.", fixed: "Said to be fixed.", again: "You closed this, but the shot has changed since.", gone: "This shot is no longer in the film." };
 const tell = async (slug: string, id: string, body: object, done: string) => { try { await api(`/projects/${slug}/notes/${id}`, "POST", body); await refresh(slug); toast.success(done); return true; } catch (e) { toast.error((e as Error).message); return false; } };
@@ -31,13 +32,15 @@ export function NoteCard({ slug, n, small, see }: { slug: string; n: MyNote; sma
   return (
     <article aria-label={`Note ${n.id}`} className={cn("flex gap-4", (big || small) && "flex-col gap-2.5")}>{!small && pic}
       <div className="min-w-0 flex-1"><p className={cn("max-w-[68ch] break-words whitespace-pre-wrap", off && "text-muted-foreground")}>{n.text}</p>{more.map((l) => <p key={l.at} className="mt-1 max-w-[68ch] break-words whitespace-pre-wrap">{l.text}</p>)}
-        <p className="mt-1 text-[13px] text-muted-foreground">{[film ? n.shot : `Short ${n.what}, ${n.shot}`, n.visual && kind(n.visual), n.time != null && clock(n.time), off ? `closed ${ago(n.log.at(-1)?.at ?? n.at)}` : `noted ${ago(n.at)}`].filter(Boolean).join(" · ")}</p>
+        <p className="mt-1 text-[13px] text-muted-foreground">{[film ? n.shot : `Short ${n.what}, ${n.shot}`, n.visual && kind(n.visual), n.time != null && clock(n.time), off ? `closed ${ago(n.log.at(-1)?.at ?? n.at)}` : `noted ${ago(n.at)}`, off && n.video === "in" && "in the video"].filter(Boolean).join(" · ")}</p>
         {n.why && <p className="mt-1.5 text-[13px] text-live">{said ? `Fixed: ${said.replace(/[^.!?]$/, "$&.")}` : WHY[n.why]}{n.why !== "gone" && " Is it right now?"}</p>}
+        {n.video === "waiting" ? <p className="mt-1.5 flex flex-wrap items-center gap-x-2 text-[13px] text-muted-foreground"><State level="idle" className="text-foreground">Not in the video yet</State>{off ? `Render ${film ? "the film" : n.what} to put it there.` : `“See it” plays the plan. Render ${film ? "the film" : n.what} once it is right.`}</p> : n.video === "in" && !off && n.why !== "gone" && <p className="mt-1.5"><State level="ok">In the video</State></p>}
         {form === "still" ? <div className="mt-2.5 max-w-[60ch]"><Say need={false} label="What is still wrong? (you can leave this empty)" button="Keep it open" close={() => setForm(null)} save={(text) => tell(slug, n.id, { do: "still", text }, `${n.shot}: still open`)} /></div>
           : form === "edit" ? <div className="mt-2.5 max-w-[60ch]"><Say label="Your note" start={n.text} button="Save" close={() => setForm(null)} save={(text) => tell(slug, n.id, { do: "edit", text }, "Note changed")} /></div>
           : <div className="mt-2.5 flex flex-wrap items-center gap-2">{off ? <><Button size="xs" variant="outline" onClick={() => void tell(slug, n.id, { do: "reopen" }, `${n.shot}: open again`)}><RotateCcw />Open it again</Button>{at}</>
             : <>{n.now === "look" && at}<Button size="xs" variant={n.now === "look" ? "default" : "outline"} onClick={() => void tell(slug, n.id, { do: "close" }, `${n.shot}: closed`)}><Check />It’s right now</Button>{n.now === "look" ? <Button size="xs" variant="outline" onClick={() => setForm("still")}><CircleAlert />Still wrong</Button> : at}
               {film && !small && n.line && n.why !== "gone" && <><Button asChild size="xs" variant="ghost"><Link href={`/film/${slug}/storyboard/${n.shot}`}>Change the shot</Link></Button><Button asChild size="xs" variant="ghost"><Link href={`/film/${slug}/script/${n.line}`}>Change the words</Link></Button></>}
+              {!film && !small && n.why !== "gone" && <Button asChild size="xs" variant="ghost"><Link href={`/film/${slug}/shorts/${n.what}`}>Change its words</Link></Button>}
               <Button size="icon-xs" variant="ghost" aria-label="Change this note" title="Change this note" onClick={() => setForm("edit")}><Pencil /></Button></>}
             <Button size="icon-xs" variant="ghost" aria-label="Delete this note" title="Delete this note" onClick={() => { if (confirm("Delete this note?")) void tell(slug, n.id, { do: "remove" }, "Note deleted"); }}><Trash2 /></Button></div>}</div></article>
   );

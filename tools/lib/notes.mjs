@@ -40,7 +40,7 @@ export function look(film, shot) {
   const files = [...filesIn(c, film.pub)].sort().map((f) => [f, hashOf(path.join(film.pub, f))]);
   return { sum: sha(JSON.stringify([walk(rest, ""), said, files])), times: times.map((t) => +t.toFixed(3)) };
 }
-const alike = (a, b) => !!a && !!b && a.sum === b.sum && a.times.length === b.times.length && a.times.every((t, i) => Math.abs(t - b.times[i]) < 0.1);
+export const alike = (a, b) => !!a && !!b && a.sum === b.sum && a.times.length === b.times.length && a.times.every((t, i) => Math.abs(t - b.times[i]) < 0.1);
 
 // ---------------------------------------------------------------- writing them
 const words = (t, need = "Say in a few words what is wrong") => { const s = String(t ?? "").replace(/[ \t]+/g, " ").trim(); if (need && s.length < 3) throw new NoteError(need); if (s.length > 1000) throw new NoteError("Keep a note under 1,000 characters"); return s; };
@@ -90,13 +90,14 @@ export function settle(project, text, back = false) {
 
 // ---------------------------------------------------------------- everything that is not right yet, in one list
 // From your notes, the status tool's list, the lines' own notes and the news check. `steps` of the work itself (record, render,
-// download) are left out: the Overview leads through those. `done`: you can tick it off, because only you can say it is dealt with.
+// download) are left out: the Overview leads through those. So is what a line says itself, and a line's note that many share. `done`: you can tick it off, because only you can say it is dealt with.
 export function corrections({ notes = [], todo = [], lines = [], news = null, filmed = false, history = [], done = [] }) {
   const out = [], ticked = new Map(done.map((x) => [x.key, x])), settled = [], add = (x) => { const t = x.done && ticked.get(keyOf(x.text)); if (t) settled.push({ ...x, at: t.at }); else out.push(x); };
   for (const n of notes) if (n.now !== "closed") out.push({ kind: "note", id: n.id, level: "fail", text: n.text, note: n });
-  for (const t of todo) if (!t.step) add({ kind: t.path ? "screen" : "check", id: t.path ? `${t.scene}:${t.path}` : keyOf(t.text), level: t.level, text: t.says ?? t.text, ...(t.scene ? { scene: t.scene } : {}), ...(t.path ? { path: t.path } : {}), ...(t.act ? { act: t.act } : {}), ...(t.read ? { read: history } : {}), done: !!t.done });
-  for (const l of lines) l.notes.forEach((n, i) => out.push({ kind: "line", id: `${l.id}:${n.path ?? i}`, level: n.level, text: n.text, line: l.id, ...(n.path ? { path: n.path } : {}) }));
+  for (const t of todo) if (!t.step && !t.line) add({ kind: t.path ? "screen" : "check", id: t.path ? `${t.scene}:${t.path}` : keyOf(t.text), level: t.level, text: t.says ?? t.text, ...(t.scene ? { scene: t.scene } : {}), ...(t.path ? { path: t.path } : {}), ...(t.act ? { act: t.act } : {}), ...(t.read ? { read: history } : {}), done: !!t.done });
+  for (const l of lines) l.notes.forEach((n, i) => n.group || out.push({ kind: "line", id: `${l.id}:${n.path ?? i}`, level: n.level, text: n.text, line: l.id, ...(n.path ? { path: n.path } : {}), ...(n.news ? { news: true } : {}) }));
   if (filmed && !news?.fresh) add({ kind: "check", id: "news", level: "warn", act: "check-news", done: true, text: news ? `The news was last checked on ${news.at.slice(0, 10)}, over a week ago` : "What the film says about today has not been checked against the news" });
+  else if (filmed && news.edited?.length) add({ kind: "check", id: "news", level: "warn", act: "check-news", done: true, text: `${news.edited.length} ${news.edited.length === 1 ? "line or title" : "lines and titles"} changed since the news check` });
   return { list: out, settled, closed: notes.filter((n) => n.now === "closed") };
 }
 

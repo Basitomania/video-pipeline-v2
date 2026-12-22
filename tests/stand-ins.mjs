@@ -38,7 +38,11 @@ function claude(body) {
   if (stage === "research") { const half = Math.floor(text.length / 2), resumed = b.messages.length > 1; text = resumed ? text.slice(half) : text.slice(0, half); if (!resumed) stop = "pause_turn"; }
   const pictures = Array.isArray(b.messages[0].content) ? b.messages[0].content.filter((x) => x.type === "image").length : 0;
   note({ service: "claude", stage, ...(pictures ? { pictures, shots: [...prompt.matchAll(/^\{"shot":"([^"]+)"/gm)].map((m) => m[1]) } : {}), blog: prompt.includes(BLOG), pages: prompt.match(/<pages>\s*([\s\S]*?)\s*<\/pages>/)?.[1].split("\n") });
-  return stream(b.model, [], text, stop);
+  // A fact-check opens the page of every source it was given, as the real one is told to; "shut" in an address cannot be read.
+  // It comes as a PDF, which no program here can search; with $SELFTEST_PAGES as text that holds the quotations of the prompt.
+  const proof = [...prompt.matchAll(/"evidence":\s*("(?:[^"\\]|\\.)*")/g)].map((m) => JSON.parse(m[1])).join("\n\n");
+  const urls = system.includes("You are the fact-checker") && (b.tools ?? []).some((t) => t.name === "web_fetch") ? [...new Set([...prompt.matchAll(/"url":\s*"([^"]+)"/g)].map((m) => m[1]))] : [];
+  return stream(b.model, urls.flatMap((url, i) => [{ type: "server_tool_use", id: `srvtoolu_open${i}`, name: "web_fetch", input: { url } }, { type: "web_fetch_tool_result", tool_use_id: `srvtoolu_open${i}`, content: url.includes("shut") ? { type: "web_fetch_tool_result_error", error_code: "url_not_accessible" } : { type: "web_fetch_result", url, content: { type: "document", source: process.env.SELFTEST_PAGES ? { type: "text", media_type: "text/plain", data: `The page.\n\n${proof}` } : { type: "base64", media_type: "application/pdf", data: "JVBERi0=" }, title: "Page" }, retrieved_at: null } }]), text, stop);
 }
 function stream(model, first, text, stop = "end_turn") {
   const index = first.length, events = [

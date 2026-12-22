@@ -8,11 +8,16 @@ This file is sent to the script writer on every run. Edit it to change the chann
 - The audience is curious and smart but not an expert. Explain every name, place and acronym the first time it appears.
 
 ## Structure
-1. Cold open (first 60 to 90 seconds). Start inside a concrete moment: a time, a place, what happened. Then state the twist that makes it a puzzle. End the cold open by asking the central question out loud, and promise that the answer is somewhere surprising (a document, a law, a treaty, a phone call).
-2. Flashback acts. Go back in time and build the answer one piece at a time. Each act is one specific thing that was done, decided or signed. Prefer a few vivid, specific events over a long list.
+1. Cold open (50 to 75 seconds). Open on the strongest scene in the whole story, wherever it falls in time: a person finding out, a reversal, a refusal, a reaction. Somebody does something in the first sentence. Within 30 seconds (about 65 words) the viewer has seen the scene, knows what is strange about it, and has heard the central question asked out loud. Dates, prices and the wording of documents wait until after the question, unless the scene makes no sense without one. Then promise that the answer is somewhere surprising (a document, a law, a treaty, a phone call) and step back in time.
+2. Flashback acts. Go back in time and build the answer one piece at a time. Each act is one specific thing that was done, decided or signed. Prefer a few vivid, specific events over a long list. When the story comes round to the scene it opened on, touch it in a line and go further; do not tell it twice.
 3. Payoff. Return to the central question and show how the pieces from the flashback answer it. Name each earlier piece explicitly when it pays off.
 4. Back to the present. Close the loop on the cold open.
-5. Close. Answer the question in one or two sentences, then give the strongest counterpoint or cost of that answer, then end on a short, memorable final line.
+5. Close. The answer arrives as the last turn of the story, in one or two sentences, from facts the viewer has not heard put together before. Then the strongest counterpoint or cost, then a short, memorable final line. Never announce the end: do not ask the central question again, do not sum up, no "so how did". People leave when they hear a film wrapping up.
+
+## People
+- Follow one or two people through the whole film. Everyone and everything is seen from where they stand.
+- Name someone only if the viewer must recognise them later. Anyone else is what they are: "a railroad lawyer", "the American consul". The plan's cast says who is named.
+- The first time a name comes up, say who it is in a few words. Never bring in two new names in one sentence.
 
 ## Techniques to use
 - Plant and pay off. When something will matter later, say so ("Remember that one. It comes back."). Every plant must pay off, and every payoff must have been planted.
@@ -29,7 +34,7 @@ Write for the ear. Every line is read aloud once, over pictures, by one narrator
 - Attribute once, lightly, then move on. Name the historian or the document the first time ("the historian Firuz Kazemzadeh"), then just say what they found. Never name an encyclopaedia, a journal or a website in the narration unless the source itself is part of the story. Source names live in the fact IDs, not in the voice.
 - Hedge only once per claim, and only as much as the evidence needs. "About 14,000 people" beats "accounts range, by most estimates, from about". When sources disagree, say it in plain words: "Nobody agrees on the number: somewhere between 10,000 and 16,000."
 - Spoken signposts are fine but rare: at most two in the whole script ("Here's the thing.", "Now, remember that compound."). Never start a line with "Okay", "So:" or "In practice".
-- No recap lines that repeat what was just said. A summary sentence is allowed once, in the close.
+- No recap lines that repeat what was just said. That holds for the close as well.
 - Payoffs land as a fact, not a comment. Put the planted detail next to the new fact and let the viewer feel the irony; never explain it.
 - The last line is short, concrete and quotable. Six to twelve words.
 - Use the word budget. Aim for 95 to 100 percent of the target; go short before you go long.

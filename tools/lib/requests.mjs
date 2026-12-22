@@ -17,7 +17,7 @@ export const NOW = "_now"; // the folder of requests that were rebuilt, not sent
 const home = (project) => path.join(project, "runs", "requests");
 
 // Which step of the script agent (tools/lib/agent.mjs), or which other tool, a stage belongs to.
-const STEP = [[/^research/, "research"], [/^facts/, "facts"], [/^outline/, "outline"], [/^gaps/, "gaps"], [/^write/, "draft"], [/^(check|recheck|revise)/, "check"], [/^polish/, "polish"], [/^story/, "story"], [/^film/, "film"], [/^scenes/, "scenes"],
+const STEP = [[/^research/, "research"], [/^facts/, "facts"], [/^outline/, "outline"], [/^gaps/, "gaps"], [/^write/, "draft"], [/^(check|recheck|revise|lines)/, "check"], [/^polish/, "polish"], [/^story/, "story"], [/^film/, "film"], [/^scenes/, "scenes"],
   [/^continuity/, "continuity"], [/^board/, "board"], [/^target/, "target"], [/^onscreen/, "onscreen"], [/^package/, "package"], [/^editor/, "editor"], [/^news/, "news"], [/^shorts/, "shorts"], [/^ideas/, "ideas"], [/^eval/, "eval"]];
 export const stepOf = (stage) => STEP.find(([re]) => re.test(stage))?.[1] ?? "other";
 

@@ -1,13 +1,14 @@
 // Changes to a project by hand: a line's words, a scene's picture. Each one is checked, saved everywhere the words are
 // kept, and noted in projects/<p>/edits.jsonl with what was there before, so it can be undone. Used by the Studio app.
-import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { numbersIn, quotesIn } from "./shorts.mjs";
+import { doubts } from "./claims.mjs";
+import { lineMark, sayAlso, sayStanding, standing } from "./checked.mjs";
+import { LENGTH, checkShorts, fullScene, reanchor } from "./shorts.mjs";
 import { SETS } from "../render3d/clips.mjs";
-import { checkScreen, isRight, loadRight, loadScreen, markOf, saveRight } from "./onscreen.mjs";
+import { cardsOf, checkScreen, isRight, loadRight, loadScreen, markFor, saveRight } from "./onscreen.mjs";
 import { capture, ensurePlan } from "./overrides.mjs";
 
 const J = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
@@ -18,57 +19,54 @@ const bare = (s) => flat(s).replace(/'/g, "");
 export class EditError extends Error {}
 
 // ---------------------------------------------------------------- what a line may not do
-// A number or quotation its facts do not hold, a fact that is not there, a picture waiting for words that are gone.
-// The first two can be mistaken (a number worked out from two dates): those have a path, and you can say they are right.
-export function checkLine(line, facts, scenes) {
-  const out = [], byId = Object.fromEntries(facts.map((f) => [f.id, f])), cited = (line.fact_ids ?? []).map((id) => byId[id]).filter(Boolean);
+// A number, date, name or quotation its facts do not hold (claims.mjs), a fact that is not there, words nobody has fact-checked
+// (checked.mjs), a picture waiting for words that are gone. What can be mistaken has a path, and you can say it is right.
+// `now`: what standing() knows of the line.
+export function checkLine(line, facts, scenes, { now = null, sources = [] } = {}) {
+  const out = [], byId = Object.fromEntries(facts.map((f) => [f.id, f])), state = sayStanding(now, line), also = sayAlso(now); if (state) out.push(state); if (also) out.push(also);
   const missing = (line.fact_ids ?? []).filter((id) => !byId[id]);
   if (missing.length) out.push({ level: "fail", text: `Cites ${missing.join(", ")}, which is not in the fact sheet` });
-  if (cited.length) {
-    const ground = cited.map((f) => `${f.claim} ${f.evidence} ${f.when} ${f.note}`).join(" "), known = numbersIn(ground);
-    const odd = [...numbersIn(line.text)].filter((n) => n > 2 && !known.has(n));
-    if (odd.length) out.push({ level: "warn", path: "numbers", item: odd.join(", "), text: `${odd.join(", ")} ${odd.length > 1 ? "are" : "is"} in none of its facts. Worked out, or wrong?` });
-    for (const q of quotesIn(line.text)) if (!bare(ground).includes(bare(q))) out.push({ level: "warn", path: `quote:${q}`, item: `‘${q}’`, text: `‘${q}’ is not word for word in its facts` });
-  }
+  // A question or a turn of the story needs no fact: the fact-checker says so. Words it has not read yet are named above.
+  if (!line.fact_ids?.length && !(now && (now.state !== "ok" || now.verdict === "no_claim"))) out.push({ level: "warn", path: "nofact", item: "no fact", text: "Cites no fact. If it states one, add the fact it rests on" });
+  for (const d of doubts(line, facts, { sources })) out.push({ level: "warn", ...d });
   // The planner tries the whole phrase, then its first long word (plan.mjs startOf); a warning only when both are gone.
   const gone = (say) => !bare(line.text).includes(bare(say)) && !bare(line.text).split(" ").includes(bare(say).split(" ").find((w) => w.length > 4));
   for (const s of scenes.filter((s) => s.line_id === line.id && s.starts_at)) if (gone(s.starts_at)) out.push({ level: "warn", scene: s.id, text: `${s.id} waits for “${s.starts_at}”, which the line no longer says. It will start with the line.` });
   return out;
 }
-// Changes when the line, the facts it cites or what those facts say change: then what you said no longer holds.
-const lineMark = (line, facts) => crypto.createHash("sha256").update(JSON.stringify([line.text, (line.fact_ids ?? []).map((id) => { const f = facts.find((f) => f.id === id); return [id, f?.claim, f?.evidence, f?.when, f?.note]; })])).digest("hex").slice(0, 16);
 // The same, without what you said is right; that is listed apart: { notes, right: [{ path, item, why, at }] }.
-export function readLine(line, facts, scenes, right = []) {
-  const mark = lineMark(line, facts), said = (n) => n.path && right.find((r) => r.line === line.id && r.path === n.path && r.mark === mark), all = checkLine(line, facts, scenes);
+export function readLine(line, facts, scenes, right = [], known) {
+  const mark = lineMark(line, facts), said = (n) => n.path && right.find((r) => r.line === line.id && r.path === n.path && r.mark === mark), all = checkLine(line, facts, scenes, known);
   return { notes: all.filter((n) => !said(n)), right: all.flatMap((n) => { const r = said(n); return r ? [{ path: n.path, item: n.item, why: r.why, at: r.at }] : []; }) };
 }
 function lineOf(project, id) {
   const P = (f) => path.join(project, f), line = J(P("lines.json")).find((l) => l.id === id); if (!line) throw new EditError(`There is no line ${id}`);
-  return { line, facts: J(P("facts.json")).facts, right: loadRight(project, "script") };
+  const { facts, sources } = J(P("facts.json")); return { line, facts, right: loadRight(project, "script"), known: { now: standing(project)[id], sources } };
 }
 export function sayLineRight(project, id, { path: at, why }) {
   const reason = text(why ?? "", 300, "Why it is right"); if (reason.length < 3) throw new EditError("Say in a few words how you know it is right");
-  const { line, facts, right } = lineOf(project, id), n = readLine(line, facts, [], right).notes.find((x) => x.path && x.path === at);
+  const { line, facts, right, known } = lineOf(project, id), n = readLine(line, facts, [], right, known).notes.find((x) => x.path && x.path === at);
   if (!n) throw new EditError("That note is gone: the line or its facts have changed");
   saveRight(project, [...right.filter((r) => r.line !== id || r.path !== at), { line: id, path: at, text: n.item, mark: lineMark(line, facts), why: reason, at: new Date().toISOString() }], "script");
 }
 export function takeBackLineRight(project, id, at) {
-  const { line, facts, right } = lineOf(project, id); if (!readLine(line, facts, [], right).right.some((r) => r.path === at)) throw new EditError("That was already taken back");
+  const { line, facts, right, known } = lineOf(project, id); if (!readLine(line, facts, [], right, known).right.some((r) => r.path === at)) throw new EditError("That was already taken back");
   saveRight(project, right.filter((r) => r.line !== id || r.path !== at), "script");
 }
 
 // ---------------------------------------------------------------- one line
 // The words live in lines.json (what is recorded), narration.txt, and the script agent's own files, so that
-// rebuilding from those ("--from report") keeps the edit.
+// rebuilding from those ("--from report") keeps the edit. The verdict there was given for other words, so it is put aside
+// ("by_hand"): your words were never fact-checked, and checked.mjs says so until they are.
 function writeLine(project, id, next) {
   const P = (...a) => path.join(project, ...a), lines = J(P("lines.json")), line = lines.find((l) => l.id === id);
   const was = line.text; Object.assign(line, next); save(P("lines.json"), lines);
   save(P("narration.txt"), lines.map((l) => l.text).join("\n\n") + "\n");
   const dir = line.chapter ? P("chapters", line.chapter) : null;
   for (const [words, verdicts] of [["polished.json", "polish-check.json"], ["story.json", "story-check.json"]]) if (dir) {
-    const f = path.join(dir, words), check = path.join(dir, verdicts);
-    if (fs.existsSync(f)) { const d = J(f), l = d.lines?.find((l) => l.id === id); if (l) { Object.assign(l, next); save(f, d); } }
-    if (fs.existsSync(check)) { const d = J(check), l = d.lines?.find((l) => l.line_id === id); if (l) { Object.assign(l, { verdict: "supported", issue: "", fix: "" }); save(check, d); } }
+    const f = path.join(dir, words), check = path.join(dir, verdicts); let given = {}; // the words the verdict was for
+    if (fs.existsSync(f)) { const d = J(f), l = d.lines?.find((l) => l.id === id); if (l) { given = { text: l.text, fact_ids: l.fact_ids ?? [] }; Object.assign(l, next); save(f, d); } }
+    if (fs.existsSync(check)) { const d = J(check), l = d.lines?.find((l) => l.line_id === id); if (l) { const { was, ...own } = l; Object.assign(l, { verdict: "by_hand", issue: "", fix: "", verified_at_source: false, was: was ?? { ...own, ...given } }); save(check, d); } }
   }
   if (fs.existsSync(P("script.json"))) { const d = J(P("script.json")); for (const c of d.chapters ?? []) for (const l of c.lines ?? []) if (l.id === id) Object.assign(l, next); save(P("script.json"), d); }
   if (fs.existsSync(P("script.md")) && next.text) { const s = fs.readFileSync(P("script.md"), "utf8"), a = `**${id}** ${was}`; if (s.includes(a)) save(P("script.md"), s.replace(a, () => `**${id}** ${next.text}`)); }
@@ -104,7 +102,13 @@ function clean3d(x) {
   if (x.set === "study") { if (x.people != null) out.people = !!x.people; if (x.shot) out.shot = x.shot === "page" ? "page" : "wide"; if (x.paper) out.paper = text(x.paper, 20, "page"); }
   if (["warship", "harbour"].includes(x.set) && x.ships != null) out.ships = Math.min(3, Math.max(1, Math.round(Number(x.ships) || 1)));
   if (x.variant != null) out.variant = Number(x.variant) || 0;
-  if (x.set === "town") for (const k of ["lon", "lat", "radius", "year", "glow"]) if (x[k] != null) out[k] = k === "glow" ? !!x[k] : Number(x[k]);   // where the town is
+  if (set.where) {   // where the town is: without it there is nothing to build
+    const n = (k, lo, hi, what) => { const v = Number(x[k]); if (x[k] == null || x[k] === "" || !Number.isFinite(v) || v < lo || v > hi) throw new EditError(what); return v; }, point = "Say where the town is: its latitude and longitude, as a map gives them";
+    out.lon = n("lon", -180, 180, point); out.lat = n("lat", -85, 85, point);
+    if (x.radius != null) out.radius = n("radius", 300, 3000, "How far round the point: 300 to 3000 metres");
+    if (x.year) out.year = n("year", 1, 2100, "The year shown: a number like 1903, or nothing for today");
+    if (x.glow != null) out.glow = !!x.glow;
+  }
   if (x.look === "clean") out.look = "clean";
   return out;
 }
@@ -263,23 +267,26 @@ export async function cutFilm(project, id, { start }) {
 
 // A note about what is on screen that is mistaken: you say the words are right, and why. Nothing on screen changes, so there is
 // nothing to render again; once the words, their line or their facts change, the check speaks up again.
+const onFilm = (project) => {
+  const P = (f) => path.join(project, f), scenes = J(P("scenes.json")).scenes, lines = J(P("lines.json")), chapters = fs.existsSync(P("chapters.json")) ? J(P("chapters.json")) : [], right = loadRight(project);
+  return { right, mark: (id) => { const s = [...cardsOf(chapters), ...scenes].find((x) => x.id === id); return s ? markFor(s, lines.find((l) => l.id === s.line_id)) : null; }, look: () => checkScreen(scenes, lines, J(P("facts.json")).facts, loadScreen(project), right, chapters) };
+};
 export function sayRight(project, id, { path: at, why }) {
-  const P = (f) => path.join(project, f), scenes = J(P("scenes.json")).scenes, lines = J(P("lines.json")), s = scenes.find((x) => x.id === id), right = loadRight(project);
-  if (!s) throw new EditError(`There is no scene ${id}`);
+  const { right, mark, look } = onFilm(project); if (mark(id) === null) throw new EditError(`There is no scene ${id}`);
   const reason = text(why ?? "", 300, "Why it is right"); if (reason.length < 3) throw new EditError("Say in a few words how you know it is right");
-  const n = checkScreen(scenes, lines, J(P("facts.json")).facts, loadScreen(project), right).notes.find((x) => x.id === id && x.path === at);
+  const n = look().notes.find((x) => x.id === id && x.path === at);
   if (!n) throw new EditError("That note is gone: the shot or its check has changed");
-  saveRight(project, [...right, { scene: id, path: at, text: n.item, mark: markOf(s, lines.find((l) => l.id === s.line_id)), why: reason, at: new Date().toISOString() }]);
+  saveRight(project, [...right, { scene: id, path: at, text: n.item, mark: mark(id), why: reason, at: new Date().toISOString() }]);
 }
 export function takeBackRight(project, id, at) {
-  const s = J(path.join(project, "scenes.json")).scenes.find((x) => x.id === id), right = loadRight(project), yes = s && isRight(right, at, markOf(s, J(path.join(project, "lines.json")).find((l) => l.id === s.line_id)));
+  const { right, mark } = onFilm(project), m = mark(id), yes = m !== null && isRight(right, at, m);
   if (!yes) throw new EditError("That was already taken back");
   saveRight(project, right.filter((r) => r !== yes));
 }
 // What you said is right and still stands, by shot: { id: [{ path, item, why, at }] }.
 export function rightNow(project) {
-  const P = (f) => path.join(project, f), right = loadRight(project); if (!right.length || !fs.existsSync(P("facts.json"))) return {};
-  return Object.groupBy(checkScreen(J(P("scenes.json")).scenes, J(P("lines.json")), J(P("facts.json")).facts, loadScreen(project), right).settled, (x) => x.id);
+  if (!loadRight(project).length || !fs.existsSync(path.join(project, "facts.json"))) return {};
+  return Object.groupBy(onFilm(project).look().settled, (x) => x.id);
 }
 
 // Your own picture for a scene, with where it is from and what allows its use.
@@ -308,11 +315,38 @@ const logFile = (project) => path.join(project, "edits.jsonl");
 // Every change is also compared with the plan, so that it goes back on after a new one (overrides.mjs).
 const note = (project, e) => { fs.appendFileSync(logFile(project), JSON.stringify({ n: history(project).length + 1, t: new Date().toISOString(), ...e }) + "\n"); capture(project); };
 export const history = (project) => (fs.existsSync(logFile(project)) ? fs.readFileSync(logFile(project), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
+// ---------------------------------------------------------------- the words of a Short
+// { title, caption, hashtags, lines: [{ id, text }], words: [{ n, list }] }, each only when it changes; `n` counts the Short's shots from 0.
+// A shot that starts on words that are gone starts at the same place in the new wording. What the Shorts tool would refuse is refused here.
+export function editShort(project, id, { title, caption, hashtags, lines = [], words = [] }) {
+  const P = (...a) => path.join(project, ...a), doc = J(P("shorts.json")), i = doc.shorts.findIndex((s) => s.id === id); if (i < 0) throw new EditError(`There is no Short ${id}`);
+  const before = doc.shorts[i], s = structuredClone(before), film = { facts: J(P("facts.json")).facts, scenes: J(P("scenes.json")).scenes, lines: J(P("lines.json")), assets: fs.existsSync(P("assets", "assets.json")) ? J(P("assets", "assets.json")) : {} };
+  if (title !== undefined) { s.title = text(title, LENGTH.title, "Title"); if (!s.title || /[<>]/.test(s.title)) throw new EditError("A title is 1 to 100 characters, without < or >"); }
+  if (caption !== undefined) s.caption = text(caption, LENGTH.caption, "Caption");
+  if (hashtags !== undefined) { if (!Array.isArray(hashtags) || hashtags.length > LENGTH.hashtags || hashtags.some((h) => !/^#[\p{L}\p{N}_]{1,60}$/u.test(h))) throw new EditError(`Up to ${LENGTH.hashtags} hashtags, each one word that starts with #`); s.hashtags = hashtags; }
+  for (const x of lines) {
+    const l = s.lines.find((l) => l.id === x.id), now = String(x.text ?? "").replace(/\s+/g, " ").trim(); if (!l) throw new EditError(`There is no line ${x.id}`);
+    if (!now || now.length > 600) throw new EditError(`${x.id}: 1 to 600 characters`);
+    for (const c of s.scenes) if (c.line_id === l.id) c.starts_at = reanchor(l.text, now, c.starts_at);
+    l.text = now;
+  }
+  for (const w of words) {
+    const c = s.scenes[w.n]; if (!c || !Array.isArray(w.list) || w.list.length > 5) throw new EditError("Up to 5 lines of words on a shot");
+    const list = w.list.map((t) => text(t, 140, "On-screen text")).filter(Boolean); if (JSON.stringify(list) !== JSON.stringify(fullScene(before, before.scenes[w.n], w.n, film).on_screen_text ?? [])) c.on_screen_text = list;
+  }
+  if (JSON.stringify(s) === JSON.stringify(before)) return false;
+  const fails = (list) => checkShorts(list, film).filter((p) => p.id === id && p.level === "fail").map((p) => `${p.name}: ${p.detail}`), had = new Set(fails(doc.shorts)); doc.shorts[i] = s;
+  const worse = fails(doc.shorts).filter((x) => !had.has(x)); if (worse.length) throw new EditError(worse.join(". "));
+  save(P("shorts.json"), JSON.stringify(doc, null, 1)); note(project, { kind: "short", id, before, after: s }); return true;
+}
 // Puts back what an edit replaced, unless something has changed it since. The undo is an edit too, so it can be undone.
 export function undo(project, n) {
   const e = history(project).find((e) => e.n === n); if (!e) throw new EditError("That edit is not in the history");
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b), later = () => new EditError(`${e.id} has been changed again since. Undo the later edit first.`);
-  if (e.kind === "line") {
+  if (e.kind === "short") {
+    const f = path.join(project, "shorts.json"), doc = J(f), i = doc.shorts.findIndex((s) => s.id === e.id); if (i < 0 || !same(doc.shorts[i], e.after)) throw later();
+    doc.shorts[i] = e.before; save(f, JSON.stringify(doc, null, 1));
+  } else if (e.kind === "line") {
     const l = J(path.join(project, "lines.json")).find((l) => l.id === e.id);
     if (!l || !same({ text: l.text, fact_ids: l.fact_ids ?? [] }, e.after)) throw later();
     writeLine(project, e.id, e.before);

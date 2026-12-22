@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { findOsm } from "../maps/city.mjs";
+import { planFor } from "../maps/city.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // 24 samples match 64 on every set (SSIM 0.998 or better, measured 2026-12-18) in about half the time.
@@ -28,7 +28,9 @@ export const SETS = {
     views: { wide: "the desk and its pool of light", lamp: "close on the lamp and the papers", over: "over one sitter's shoulder at the other", desk: "low along the desk, at the hands", high: "from straight above", far: "small and alone in a dark room" },
     needs: { over: (x) => !!x.people },
     options: { room: ["study", "hotel"] } },
-  warship: { what: "one to three gunboats of about 1900 on a calm sea (warships sent, a blockade, a fleet off a port)", years: [1875, 1925],
+  // A flag says whose ships these are, so it is a claim like any other: none unless the words name the navy.
+  warship: { what: "one to three gunboats of about 1900 at anchor off a tropical coast with a small port (warships sent, a blockade, a fleet off a port). flag is the ensign they fly: only the navy the narration names, and \"none\" when it names nobody or a navy that is not in the list", years: [1875, 1925],
+    options: { flag: ["none", "american", "british", "french", "russian", "dutch"] },
     views: { wide: "the ships from the air", bow: "low on the water, the bow coming at us", broadside: "gliding along her side", high: "looking down on the fleet", horizon: "dark shapes far out" } },
   chamber: { what: "a legislature of seated figures around a rostrum (a vote, a ratification, a debate)",
     views: { wide: "over the tiers to the rostrum", rostrum: "from a seat, at the speaker", speaker: "from behind the speaker, at the house", members: "along the rows of faces", high: "from the gallery" } },
@@ -49,8 +51,8 @@ export const SETS = {
   march: { what: "a column of soldiers marching along a railway line through the jungle, telegraph poles beside it, forest closing in and hills in the haze (troops on the move, an army moving up the line, soldiers sent across a country)",
     years: [1850, 1945], varies: true,
     views: { wide: "ahead of the column, looking down the line", low: "on the ballast, the boots coming at us", high: "from the trees, the whole column", side: "gliding past the ranks" } },
-  town: { what: "a real city from the air, built from its OpenStreetMap street plan: painted houses under tile roofs, squares with trees, the sea (where something happened in a city; lon, lat and radius say where, year caps the storeys, glow lights the square at the focus red)",
-    page: false, views: { wide: "drifting round and in from high up", low: "lower over the roofs", high: "almost straight down" } },
+  town: { what: "a real city from the air, built from its street plan on today's OpenStreetMap: painted houses under tile roofs, squares with trees, the sea if it has one, sun and haze (where something happened in a city). It needs lon, lat and radius; year caps the storeys of a past one, glow lights the square at the focus red. Only for a warm, low-built town whose streets survive roughly as they were: never open country, or a city rebuilt since",
+    where: true, views: { wide: "drifting round and in from high up", low: "lower over the roofs", high: "almost straight down" } },
   hotel: { what: "the front of a grand city hotel of about 1900 at night (brick and stone, a dozen storeys, corner towers, gas lamps and cabs on the avenue below); the camera rises from the street to one lit window high up, where a meeting is (a meeting in a named hotel, a guest arriving)",
     years: [1870, 1935], views: { rise: "from the avenue up to the lit window", street: "across the avenue at the entrance", window: "close on the lit window" } },
   station: { what: "a city railway station of about 1900 at night, inside its iron train shed: a steam train just in at the platform with lit coaches and steam rising, gas lamps, porters and luggage, and near the camera one man meeting two who have just stepped off (an arrival by train, someone met at the station, a departure)",
@@ -59,7 +61,11 @@ export const SETS = {
     views: { push: "slowly in over the table", slide: "along the bars", top: "from above" } },
 };
 export const pageShot = (x) => x.set === "study" && x.shot === "page" && !!x.paper;
-export const yearsFor = (set, spec = {}) => (set === "harbour" ? (spec.ship === "sail" ? [1600, 1875] : [1870, 1935]) : set === "dig" && spec.state === "abandoned" ? [1865, 1935] : SETS[set]?.years ?? null);
+export const yearsFor = (set, spec = {}) => (set === "harbour" ? (spec.ship === "sail" ? [1600, 1875] : [1870, 1935]) : set === "dig" && spec.state === "abandoned" ? [1865, 1935] : set === "warship" && spec.flag === "russian" ? [1875, 1917] : SETS[set]?.years ?? null);
+
+// Where a planned town is, or null when nobody said: 0, 0 is what an empty field gives, and is open sea.
+export const whereSpec = (x) => (Number.isFinite(x.lon) && Number.isFinite(x.lat) && Math.abs(x.lon) <= 180 && Math.abs(x.lat) <= 85 && (x.lon || x.lat)
+  ? { lon: x.lon, lat: x.lat, radius: Math.min(2500, Math.max(400, Math.round(x.radius || 900))), ...(x.year > 0 ? { year: Math.round(x.year) } : {}), glow: !!x.glow } : null);
 
 export const scriptFor = (set) => path.join(here, `${set}.py`);
 export function specFor(project, scene3d, assets) {
@@ -67,7 +73,7 @@ export function specFor(project, scene3d, assets) {
   const { date, place, figure, lines, say, ...drawn } = scene3d;
   // A Short (tools/shorts.mjs leaves a short.json in its folder) is drawn upright.
   // A town is built from the street plan kept for its area (tools/maps/osm/); render.mjs turns it into the set's city file.
-  const osm = drawn.set === "town" ? findOsm({ ...drawn, radius: Math.max(drawn.radius ?? 1200, 1200) }) ?? findOsm(drawn) : undefined;
+  const osm = planFor(scene3d);
   return { ...drawn, ...(fs.existsSync(path.join(project, "short.json")) ? { tall: true } : {}), paper: page ? path.join(project, "assets", page) : undefined, ...(osm ? { osm } : {}) };
 }
 export function fingerprint(spec, quality, samples = QUALITY[quality].samples) {

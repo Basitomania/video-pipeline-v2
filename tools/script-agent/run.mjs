@@ -36,6 +36,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { call, ledger, total, fmt, WEB_SEARCH, WEB_FETCH } from "./lib.mjs";
 import { checkLines, evidenceOf, packet } from "./fact-check.mjs";
+import { quoteNotes, quotesOf } from "../lib/pages.mjs";
 import { startRun } from "../lib/runlog.mjs";
 import { parseLimit, setLimit, usual } from "../lib/budget.mjs";
 import { applyEdits, assemble, capture, describe, editedLine, ensurePlan, savePlan } from "../lib/overrides.mjs";
@@ -51,7 +52,8 @@ import { mended, roomFor, saySo } from "../lib/story.mjs";
 import { checkScript } from "../lib/checks.mjs";
 import { confirmPosts, postScene } from "../lib/posts.mjs";
 import { checkWords } from "../lib/package.mjs";
-import { SETS, yearsFor } from "../render3d/clips.mjs";
+import { HOOK_SECONDS, LAST_SENTENCE, OPENING, castMost, castNotes, endingNotes, hookWords, openingNotes, tellNotes } from "../lib/retention.mjs";
+import { SETS, whereSpec, yearsFor } from "../render3d/clips.mjs";
 import { assignViews, fitMix, coverLine } from "../lib/coverage.mjs";
 import { KINDS, parseMix, saveMix, loadMix, fromScenes, sceneSeconds, mixTable } from "../lib/mix.mjs";
 import { FactSheet, Outline, ChapterScript, ChapterScenes, Continuity, BoardPlan, UploadPackage } from "./schemas.mjs";
@@ -202,6 +204,7 @@ How to research:
 - Prefer primary sources: treaty, law and constitution texts, declassified documents, official statistics, transcripts, contemporaneous reporting. Then scholarship. Then quality journalism. Encyclopedias last, and never as the only source for a key fact.
 - Cover the present-day event that makes this topical (if there is one), the historical chain that explains it, the key people, dates and numbers, short quotable lines from primary documents, and the main disputes.
 - Where sources disagree, record each side's figure and who gives it.
+- Copy evidence from the page itself: a program searches the page you opened for those very words. Cite the address where you read them. If a page will not open, look for the same document at another address (an official copy, an archive, a newspaper of record) and cite the one that opened. What you saw only in a search result is at best medium confidence, and the note says so.
 - Source quality: never use opinion columns, blogs, Substack, forums, partisan outlets or AI-written sites as a source for a fact. Wikipedia and similar are for finding leads only; cite what they cite. Label such sources "other" if you list them at all.
 - Notes are your commentary. Never put a claim about what a source says in a note unless you read it in that source.
 
@@ -300,13 +303,16 @@ if (runStage("outline", "outline.json")) {
 
 Topic: ${args.topic}
 ${args.angle ? `Angle: ${args.angle}\n` : ""}
-- Follow the style guide's structure across the whole video. C1 is the cold open (60 to 90 seconds, so 150 to 210 words). The last chapter is the close.
+- Start with why someone would click: write the title options and thumbnail texts first, then plan the film that keeps that promise. If no title makes a stranger curious, the central question is not sharp enough yet: sharpen it.
+- opening: look through every fact for the strongest scene in the whole story, not the first one in time and not the signing or the vote if somebody's reaction to it is stronger. The film opens on it.
+- cast: one or two leads the film follows, and at most ${castMost(minutes)} named people in all. Everyone else is called by what they are.
+- Follow the style guide's structure across the whole video. ${budget.chapters > 1 ? `C1 is the cold open (${OPENING.min} to ${OPENING.max} words): the opening scene, the central question within the first ${hookWords} words, then the step back in time. The last chapter is the close.` : "There is one chapter, so it holds the cold open and the close as well."}
 - Each chapter answers one part of the central question and ends with a tease into the next.
 - Give each chapter a word budget; the budgets add up to ${budget.words}.
 - List the facts each chapter will use. A fact may appear in more than one chapter only if a later chapter pays it off.
 - Plants must be planted in an earlier chapter than their payoff.
 - Under gaps, name specific missing facts a chapter needs (a date, a figure, a quote, who said what). Leave it empty if the fact sheet covers the chapter.
-- Give 5 title options (specific and curious, never a promise the video does not keep) and 3 thumbnail texts of at most 4 words.
+- Give 5 title options (specific and curious, never a promise the video does not keep) and 3 thumbnail texts of at most 3 words (4 if one is a number). A thumbnail text is plain and concrete, read in half a second: "15 DAYS OLD", never a legal or foreign term such as "IN PERPETUITY". It adds to the title and shares no word with it.
 
 <fact_sheet>
 ${JSON.stringify(sheet)}
@@ -324,6 +330,7 @@ ${section("plant")}
     const checked = await checkOutline({ topic: args.topic, outline: plan, facts: sheet }); plan = checked.outline;
     for (const n of checked.notes) (/ is still crowded: /.test(n) ? console.warn : console.log)(`  ${n}`);
   }
+  for (const n of castNotes(plan.cast, minutes)) console.warn(`  ${n.text}`);
   save("outline.base.json", plan);
   save("outline.json", plan);
 }
@@ -342,7 +349,7 @@ async function findFacts(stage, where, gaps) {
 Gaps:
 ${gaps.map((g) => `- ${g}`).join("\n")}
 
-Same source rules as the main research: primary sources first, then scholarship, then quality journalism; no opinion, blogs, Substack, partisan or AI-written sites. Open sources with web_fetch before quoting them. If a gap cannot be confirmed, say so under Open questions instead of guessing.
+Same source rules as the main research: primary sources first, then scholarship, then quality journalism; no opinion, blogs, Substack, partisan or AI-written sites. Open sources with web_fetch before quoting them, and copy the words from the page: a program searches it for them. If a page will not open, look for the same document at another address and cite the one that opened. If a gap cannot be confirmed, say so under Open questions instead of guessing.
 
 Write the same dossier format: ## Sources (numbered S1...), ## Facts (numbered F1..., each with Claim, Evidence in quotes, Source, When, Confidence, Dispute), ## Open questions.`,
   });
@@ -396,7 +403,12 @@ function addFacts(sheet) {
   facts.open_questions = [...new Set([...facts.open_questions, ...sheet.open_questions])];
   save("facts.json", facts);
 }
-const evidenceFor = (ids) => evidenceOf(ids, factById, srcById);
+const evidenceFor = (ids) => evidenceOf(ids, factById, srcById, quotesOf(out, facts));
+// Were the quotations really on the pages? Free: the pages that were opened are kept (tools/lib/pages.mjs).
+if (from <= STAGES.indexOf("check")) {
+  const q = Object.values(quotesOf(out, facts)), n = (s) => q.filter((x) => x.state === s).length;
+  if (n("there") + n("not") + n("shut")) { console.log(`  Quotations: ${n("there")} of ${q.length} found on their page by a program, ${n("not")} not there as written, ${n("shut")} on pages that would not open, ${n("unread")} not known`); for (const x of quoteNotes(out, facts, new Set(facts.facts.map((f) => f.id)))) console.log(`  ${x.text}`); }
+}
 const flagged = new Set(["overstated", "unsupported", "wrong"]);
 const textOf = (lines) => lines.map((l) => l.text).join(" ");
 // Chapter-scoped ids even if the model forgets the prefix.
@@ -404,8 +416,28 @@ const scoped = (c, lines) => lines.map((l, i) => ({ ...l, id: l.id.startsWith(`$
 
 // The checker itself is in fact-check.mjs, so that its eval (tools/evals/fact-check.mjs) runs the very same one.
 const packetOf = (lines) => packet(lines, evidenceFor);
+// The chapter around the lines, so that what it has just said is not asked for again; and the facts from the same sources.
+const around = (lines) => ({ script: lines, sheet: writerFacts });
+// A fact the checker says a line rests on as well is written down with it, before anything is built on the line.
+function cite(name, checked) {
+  const also = Object.fromEntries(checked.lines.filter((v) => !flagged.has(v.verdict)).map((v) => [v.line_id, (v.also_rests_on ?? []).filter((id) => factById[id])])), d = load(name), more = (l) => (also[l.id] ?? []).filter((id) => !l.fact_ids.includes(id));
+  if (d.lines.some((l) => more(l).length)) save(name, { ...d, lines: d.lines.map((l) => ({ ...l, fact_ids: [...l.fact_ids, ...more(l)] })) });
+}
 const outlineBrief = (c) => JSON.stringify({ id: c.id, title: c.title, purpose: c.purpose, beats: c.beats, words: c.words, ends_with: c.ends_with, fact_ids: c.fact_ids });
 const questionsOf = (c) => (outline.questions ?? []).filter((q) => q.chapter === c.id).map((q) => q.question);
+// What keeps people watching (tools/lib/retention.mjs): said to the writer, then measured in what was written. Free.
+const isFirst = (c) => c === chapters[0], isLast = (c) => c === chapters.at(-1);
+const keepRules = (c) => [
+  ...(isFirst(c) ? [`This is the cold open.${outline.opening ? ` Open on this scene, inside the action: ${JSON.stringify(outline.opening)}` : " Open inside the strongest scene, on somebody doing something."} Ask the central question out loud within the first ${hookWords} words (${HOOK_SECONDS} seconds), and use at most ${OPENING.figures} dates and figures before it. Other dates, prices and the wording of documents come after the question.`] : []),
+  ...(outline.cast?.length ? [`Named people: ${outline.cast.map((p) => `${p.name} (${p.who}${p.lead ? "; the film follows them" : ""})`).join("; ")}. Call anyone else by what they are, except where a quotation or a disputed claim has to be attributed by name.`] : []),
+  ...(isLast(c) ? [`This is the close. The answer comes as the last turn of the story, in one or two sentences; then the strongest counterpoint; then a final sentence of at most ${LAST_SENTENCE} words. Do not ask the central question again and do not sum up.`] : []),
+].map((x) => `${x}\n`).join("");
+// Said with line ids, to whoever rewrites the chapter next.
+const keepNotes = (c, lines) => {
+  const others = chapters.flatMap((x) => (x === c ? lines : has(cdir(x, "draft.json")) ? load(cdir(x, "draft.json")).lines : [])), mine = new Set(lines.map((l) => l.id));
+  const notes = [...(isFirst(c) ? openingNotes(lines) : []), ...(isLast(c) ? endingNotes(others).filter((n) => mine.has(n.line)) : [])];
+  return notes.length ? `\nMeasured in this chapter, and to be put right in your version without losing a fact the story needs:\n${tellNotes(notes)}\n` : "";
+};
 const plantsFor = (c) => outline.plants.filter((p) => p.plant_chapter === c.id || p.payoff_chapter === c.id);
 
 // ---------------------------------------------------------------- 5. write (in order)
@@ -426,7 +458,7 @@ for (const [i, c] of chapters.entries()) {
 
 Whole video: ${args.topic}. Central question: ${outline.central_question}
 Chapter plan: ${outlineBrief(c)}
-${plantsFor(c).length ? `Plants and payoffs touching this chapter: ${JSON.stringify(plantsFor(c))}\n` : ""}${questionsOf(c).length ? `After this chapter a viewer who knows nothing else must be able to answer: ${JSON.stringify(questionsOf(c))} Where the facts do not say, leave it open and say so; never guess.\n` : ""}${i === 0 ? "This is the cold open: start inside a concrete moment, state the twist, ask the central question out loud.\n" : ""}${i === chapters.length - 1 ? "This is the close: answer the question in one or two sentences, give the strongest counterpoint, end on a short memorable line.\n" : ""}
+${plantsFor(c).length ? `Plants and payoffs touching this chapter: ${JSON.stringify(plantsFor(c))}\n` : ""}${questionsOf(c).length ? `After this chapter a viewer who knows nothing else must be able to answer: ${JSON.stringify(questionsOf(c))} Where the facts do not say, leave it open and say so; never guess.\n` : ""}${keepRules(c)}
 Requirements:
 - Number lines ${c.id}-L1, ${c.id}-L2, ... Each line is one to three sentences.
 - Every line with factual content lists every fact ID it relies on. Use only facts from the fact sheet.
@@ -445,7 +477,7 @@ ${JSON.stringify(writerFacts)}
 
 // ---------------------------------------------------------------- 6-8. per-chapter stages (parallel)
 await pool(chapters, JOBS, async (c, i) => {
-  const draft = load(cdir(c, "draft.json")).lines;
+  let draft = load(cdir(c, "draft.json")).lines;
   const neighbours = () => ({
     previous_chapter_end: i > 0 ? textOf(lastLines(chapters[i - 1], 3)) : "",
     next_chapter_start: i < chapters.length - 1 && has(cdir(chapters[i + 1], "draft.json")) ? textOf(load(cdir(chapters[i + 1], "draft.json")).lines.slice(0, 2)) : "",
@@ -455,8 +487,9 @@ await pool(chapters, JOBS, async (c, i) => {
   if (runStage("check", cdir(c, "check.json"))) {
     console.log(`Check ${c.id}`);
     const { parsed, report } = await checkLines(`check-${c.id}`,
-      "draft", c.id, packetOf(draft));
+      "draft", c.id, packetOf(draft), undefined, around(draft));
     save(cdir(c, "check-report.md"), report);
+    cite(cdir(c, "draft.json"), parsed); draft = load(cdir(c, "draft.json")).lines;
     save(cdir(c, "check.json"), parsed);
   }
   const check = load(cdir(c, "check.json"));
@@ -479,7 +512,7 @@ await pool(chapters, JOBS, async (c, i) => {
 - Keep the same line id for a line that survives; give new lines new ids after the highest existing one.
 - Keep the joins to the neighbouring chapters smooth: ${JSON.stringify(neighbours())}
 - Stay within 10% of ${c.words} words.
-
+${keepRules(c)}
 <chapter>
 ${JSON.stringify(draft)}
 </chapter>
@@ -494,10 +527,11 @@ ${JSON.stringify(writerFacts)}
     })).parsed.lines) });
     const revised = load(cdir(c, "revised.json")).lines;
     const was = Object.fromEntries(draft.map((l) => [l.id, l.text]));
-    const changed = revised.filter((l) => was[l.id] !== l.text).map((l) => ({ ...l, was: was[l.id] }));
+    const changed = revised.filter((l) => was[l.id] !== l.text).map((l) => ({ ...l, was: was[l.id], source_opened: !!verdicts[l.id]?.verified_at_source && l.fact_ids.every((f) => draft.find((d) => d.id === l.id).fact_ids.includes(f)) }));
     const rc = changed.length
-      ? (await checkLines(`recheck-${c.id}`, "rewritten", c.id, packetOf(changed))).parsed
+      ? (await checkLines(`recheck-${c.id}`, "rewritten", c.id, packetOf(changed), undefined, around(revised))).parsed
       : { lines: [], summary: "No lines changed." };
+    cite(cdir(c, "revised.json"), rc);
     save(cdir(c, "recheck.json"), rc);
   }
 
@@ -525,6 +559,7 @@ You must not: add any fact, number, date, name or quote not already in the chapt
 
 Keep each line's fact_ids accurate. Keep ids for surviving lines; new lines get new ids after the highest. Land between ${Math.round(c.words * 0.92)} and ${c.words} words. Keep the joins to the neighbouring chapters smooth: ${JSON.stringify(neighbours())}
 
+${keepRules(c)}${keepNotes(c, corrected)}
 <chapter>
 ${JSON.stringify(corrected.map(({ replaced, ...l }) => l))}
 </chapter>
@@ -537,8 +572,9 @@ ${JSON.stringify(writerFacts)}
     const was = Object.fromEntries(corrected.map((l) => [l.id, l.text]));
     const changed = polished.filter((l) => was[l.id] !== l.text).map((l) => ({ ...l, was: was[l.id] }));
     const pc = changed.length
-      ? (await checkLines(`polish-check-${c.id}`, "polished", c.id, packetOf(changed))).parsed
+      ? (await checkLines(`polish-check-${c.id}`, "polished", c.id, packetOf(changed), undefined, around(polished))).parsed
       : { lines: [], summary: "No lines changed." };
+    cite(cdir(c, "polished.json"), pc);
     save(cdir(c, "polish-check.json"), pc);
   }
 });
@@ -574,7 +610,7 @@ if (asks && !args["no-story"] && (STAGES.indexOf("story") >= from || (!has("stor
 - Use only facts from the fact sheet, with their exact scope, and list every fact ID a line relies on. Low-confidence facts need hedged wording, and disputed ones must say so. A fact with one interested witness is told as that person's account.
 - If the facts do not answer a question, leave it open: say nothing rather than guess.
 - A line that stays keeps its id and its exact words. New lines get new ids after the highest, and stand where they are spoken. For a problem of order, move the lines.
-- The chapter may grow by about ${room[c.id]} words. Cut an aside or a repeated point if that makes room; never a setup's payoff, a dispute, or a qualifier.
+${isFirst(c) ? `- This is the cold open: the central question stays within its first ${hookWords} words, so what you add comes after it.\n` : ""}${isLast(c) ? "- This is the close: the last line stays last, and nothing you add sums up or asks the central question again.\n" : ""}- The chapter may grow by about ${room[c.id]} words. Cut an aside or a repeated point if that makes room; never a setup's payoff, a dispute, or a qualifier.
 
 <questions>
 ${JSON.stringify(mine.map(({ line, what, why, fact_ids, fix, state }) => ({ after: line, question: what, why, fix, fact_ids: state === "no_fact" ? found : fact_ids })))}
@@ -594,9 +630,11 @@ ${JSON.stringify(writerFacts)}
     })).parsed.lines) });
     if (has(cdir(c, "story-check.json"))) return;
     const was = Object.fromEntries(before.map((l) => [l.id, l.text])), changed = load(cdir(c, "story.json")).lines.filter((l) => was[l.id] !== l.text).map((l) => ({ ...l, was: was[l.id] }));
-    save(cdir(c, "story-check.json"), changed.length
-      ? (await checkLines(`story-check-${c.id}`, "story", c.id, packetOf(changed))).parsed
-      : { lines: [], summary: "No lines changed." });
+    const sc = changed.length
+      ? (await checkLines(`story-check-${c.id}`, "story", c.id, packetOf(changed), undefined, around(load(cdir(c, "story.json")).lines))).parsed
+      : { lines: [], summary: "No lines changed." };
+    cite(cdir(c, "story.json"), sc);
+    save(cdir(c, "story-check.json"), sc);
   });
   // Read once more only if something was put in.
   const mendedAny = chapters.some((c) => has(cdir(c, "story-check.json"))), last = mendedAny ? await checkStory(film(), { name: "-again", once: once("story/view-again.json") }) : first;
@@ -643,6 +681,7 @@ The rule that matters most: whatever is on screen must show what the narrator is
 - Each scene starts at a phrase: give its line_id and starts_at, the first 3 to 6 words of the sentence or clause where the picture should change, copied exactly from the line.
 - The first scene starts at the first words of ${lines[0]?.id}. Scenes follow the narration in order.
 - A scene should last about 4 to 12 seconds of speech (10 to 30 words). Split longer stretches.
+- Never more than three document pages in a row: put a face, a map, a card or a scene between them. Words on screen need time: about three words a second, and a shot of 4 seconds carries at most 10.
 - archive_photo: a real photo of the named person, place or event from the time; give asset_needed and asset_query (2 to 6 words that would find it in Wikimedia Commons or the Library of Congress).
 ${filmsFor[c.id]?.length ? `- archive_footage: real film, found in the archives for this chapter and listed in <film>. It is the strongest proof the channel has, so use each one where the narration talks about what it shows, once, or as often as "shots" allows; keep the scene within 4 to 12 seconds. Give film (its id), and asset_needed and asset_query for a photo of the same subject, which is shown if the film cannot be used. A film of kind "event" may play over that event. One of kind "period" was not filmed there and then: use it only over words about the place, the work or the time in general, never over words that say "this is what happened", and never write in on_screen_text that it shows the event; its year is put on screen by itself. Leave out a film that fits none of the words.
 ` : ""}- document: a real page; give asset_needed with the document's exact title in quotes and its year (e.g. 'Russia and Persia', American Journal of International Law, 1912), asset_query (title words and year), and quote (the exact words to highlight, copied from a fact's evidence: at least 6 consecutive words, distinctive enough to find the right page in a long volume).
@@ -655,7 +694,7 @@ ${posts.length ? `- post: the real social media post itself, shown as a page wit
 ` : ""}- quote_card for a spoken quotation when no page scan is likely; timeline for a run of dates; data_card for one striking number; title_card only for the chapter's opening question.
 - on_screen_text: at most 3 short items that repeat or label what is said; never new facts.
 - fact_ids: for every scene that shows a number, a date, a name, a label or a border, the facts all of it rests on (not only those of the spoken line). Show nothing that no fact supports. Empty only when nothing of the kind is on screen.
-${mixBrief()}
+${isFirst(c) ? `- This is the opening, and most people decide here. The first picture must be clear on a phone in half a second: a face, a real photo or film, or a 3D scene seen close, never a dark wide view, a page of text or a card. Until the central question has been asked, show people, places and what happens; at most one page or card.\n` : ""}${mixBrief()}
 <lines>
 ${JSON.stringify(lines.map(({ id, text, fact_ids }) => ({ id, text, fact_ids })))}
 </lines>
@@ -846,7 +885,7 @@ if (asks && runStage("board", "board.json")) {
       system: "You are the visual director for a narrated history documentary. Its recurring device is an evidence board: one dark board that grows across the video, with polaroids, index cards, sticky notes and red tape labels joined by red string.",
       prompt: `${most < 1 ? "Make no board shots for this video: return an empty list of shots." : `Turn between ${Math.min(2, most)} and ${most} of the text-card scenes below into board shots.${aim(most, most === 1 ? "board shot" : "board shots")}`} Each shot pins 2 to 5 new items to the board; the board keeps everything pinned before, so it builds up the story's people, terms and turning points.
 
-Good moments: the video's central question when it is first asked, a turning point or a refusal, and the closing recap (view "all", the camera pulling back over the whole board). Use the board where connecting threads is the point; leave a scene as it is when a single number or a quotation is the point.
+Good moments: the video's central question when it is first asked, a turning point or a refusal, and the answer near the end (view "all", the camera pulling back over the whole board). Use the board where connecting threads is the point; leave a scene as it is when a single number or a quotation is the point.
 
 Items:
 - tag: a red tape label naming a place and date, e.g. "Washington, Nov 18, 1903". It opens a new cluster; start each shot with one when the story moves to a new place or time.
@@ -861,7 +900,7 @@ ${footageCap < 1 ? "Archive film: none for this video; return an empty list." : 
 
 ${reconCap < 1 ? "3D reconstructions: none for this video; return an empty list." : `3D reconstructions: stage up to ${reconCap} archive_photo or text-card scenes as illustrative 3D sets, in a simple model style with faceless figures, labelled as reconstructions.${aim(reconCap, "staged scenes")} Only where one of these sets truly shows the moment the narration describes, at a time it fits:
 ${Object.entries(SETS).map(([k, v]) => `- ${k}${v.years ? ` (about ${v.years.join(" to ")})` : ""}: ${v.what}. Views: ${Object.entries(v.views).map(([n, d]) => `${n} (${d})`).join(", ")}.`).join("\n")}
-Give each scene the view that tells its moment best, and never the same view of a set twice: a long video must keep showing new pictures. Two scenes in a row may share a set as two angles on one moment, not three. When a scene is about a crowd or troops, take a view that shows them (not the street's tower, or the harbour's water, across or gangway for troops). Use the same "place" only for a real return to it; another place gets its own street or harbour. Who is in the picture must match the words: no crowd, troops or ships the narration does not mention.
+Give each scene the view that tells its moment best, and never the same view of a set twice: a long video must keep showing new pictures. Two scenes in a row may share a set as two angles on one moment, not three. When a scene is about a crowd or troops, take a view that shows them (not the street's tower, or the harbour's water, across or gangway for troops). Use the same "place" only for a real return to it; another place gets its own street or harbour. Who is in the picture must match the words: no crowd, troops or ships the narration does not mention, and no flag on a ship whose navy it does not name. Two towns are two pictures, so each may have any view; do not show as a town a place that already has a city scene.
 Prefer moments that are about an action (signing, sending ships, voting, marching in, leaving by sea) over moments that are about a person (keep their portrait). Never stage a scene you put on the board or chose for archive film, or one that plays film. The stamp's date and place, and any figure and lines, must repeat what the narration says in or before that scene; use a figure only when a number is the point. fact_ids: the facts the stamp, figure and lines rest on.`}
 
 Backdrops: every text card you do not put on the board is shown over a darkened photo or page from another scene. For each, pick the archive_photo or document scene below whose picture shows what the card is about: the person it quotes or counts, the treaty whose terms it lists, the place or event it dates. It may come from anywhere in the video. Leave a card out when no picture fits: a wrong picture is worse than none.
@@ -955,7 +994,7 @@ function validateReconstructions(list, scenes, shots, footage, cap, any = false)
     const sc = byId[x.scene_id];
     const why = !sc || !(any || sc.visual === "archive_photo" || CARDS.has(sc.visual)) ? "not a photo or card scene"
       : taken.has(x.scene_id) ? "already a board shot or footage pick" : out.some((o) => o.scene_id === x.scene_id) ? "repeated"
-      : !SETS[x.set] ? "unknown set" : wrongTime(x) ? wrongTime(x) : out.length >= cap ? `over the cap of ${cap}` : "";
+      : !SETS[x.set] ? "unknown set" : SETS[x.set].where && !whereSpec(x) ? `a ${x.set} needs its longitude and latitude` : wrongTime(x) ? wrongTime(x) : out.length >= cap ? `over the cap of ${cap}` : "";
     if (why) { console.warn(`  3D: ${x.scene_id} dropped (${why})`); continue; }
     const short = (v, n) => String(v ?? "").trim().slice(0, n);
     const spec = { set: x.set, ...(short(x.date, 40) ? { date: short(x.date, 40) } : {}), ...(short(x.place, 70) ? { place: short(x.place, 70) } : {}) };
@@ -969,6 +1008,8 @@ function validateReconstructions(list, scenes, shots, footage, cap, any = false)
     spec.view = SETS[x.set].views[x.view] ? x.view : "wide";
     for (const [k, allowed] of Object.entries(SETS[x.set].options ?? {})) spec[k] = allowed.includes(x[k]) ? x[k] : allowed[0];
     if (x.set === "harbour") spec.ships = Math.min(3, Math.max(1, Math.round(x.ships || 1)));
+    // Its street plan is fetched like a city shot's, after a yes (tools/maps/city.mjs).
+    if (SETS[x.set].where) Object.assign(spec, whereSpec(x));
     if (x.set === "warship") spec.ships = Math.min(3, Math.max(1, Math.round(x.ships || 2)));
     const said = (x.lines ?? []).map((l) => short(l, 40)).filter(Boolean).slice(0, 3);
     if (short(x.figure, 24)) spec.figure = short(x.figure, 24);
@@ -1056,13 +1097,19 @@ if (asks) {
   const check = () => checkOnScreen({ project: out, scenes: result.scenes, lines: all, facts, chapters: chapters.map(({ id, title }) => ({ id, title })), jobs: JOBS });
   const found = await check();
   // A correction goes into the plan, never over words of yours; what it changed is checked once more.
+  const titles = found.filter((f) => f.now && chapters.some((c) => `${c.id}-CARD` === f.at && c.title.trim() === f.was));
+  for (const f of titles) { // a chapter's title is in the outline, not in the plan; and in the one a redone "gaps" starts from
+    console.log(`  ${f.at}: "${f.was}" corrected to "${f.now}" (${f.issue})`);
+    chapters.find((c) => `${c.id}-CARD` === f.at).title = f.now; save("outline.json", outline);
+    if (has("outline.base.json")) { const base = load("outline.base.json"), c = base.chapters.find((c) => `${c.id}-CARD` === f.at); if (c) { c.title = f.now; save("outline.base.json", base); } }
+  }
   const fixes = found.filter((f) => { const s = plan.find((s) => s.id === f.at); return f.now && s && JSON.stringify(applyFixes([s], [f])[0]) !== JSON.stringify(s); });
   if (fixes.length) {
     for (const f of fixes) console.log(`  ${f.at}: "${f.was}" corrected to "${f.now}" (${f.issue})`);
     save("onscreen.json", { ...screen(), fixes: [...screen().fixes, ...fixes] });
     plan = applyFixes(assembled, screen().fixes); result = applyEdits(plan, all, edits);
-    await check();
   }
+  if (titles.length || fixes.length) await check();
 }
 const scenes = result.scenes;
 if (result.placed.length) console.log(`Your changes are back on the new plan: ${result.placed.length}`);
@@ -1106,7 +1153,8 @@ if (asks && runStage("package", "upload.json")) {
     system: "You write the packaging for a serious history and geopolitics channel: titles, thumbnails and descriptions that make people curious and then keep the promise. Never clickbait: everything must be true as the script tells it, nothing may be claimed that the script hedges or disputes, and no one is accused of more than the facts show.",
     prompt: `Package this video for YouTube. Its titles and thumbnails will be tested against each other, so make the three pairs genuinely different.
 
-A thumbnail is seen about 200 pixels wide for under a second: one clear picture, at most 4 words, and the words add to the title. If the title names the oddity, the picture shows who or where. Prefer a face, a country in colour, or a real page. Use only the pictures listed, by id.
+A thumbnail is seen about 200 pixels wide for under a second: one clear picture, at most 3 words (4 if one is a number), and the words add to the title without repeating any of it. Plain, concrete words: "15 DAYS OLD" works, a legal or foreign term such as "IN PERPETUITY" does not. If the title names the oddity, the picture shows who or where.
+A goes with the strongest title and is the one you would bet on. If any photo shows the person the film follows clearly, A is that face (layout person). A country in colour comes next; a page of text is the weakest at this size, so use it at most once and never for A. Use only the pictures listed, by id.
 
 Central question: ${outline.central_question}
 Answer: ${outline.one_line_answer}

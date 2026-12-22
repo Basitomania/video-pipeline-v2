@@ -117,6 +117,17 @@ async function parts() {
   is("the same cutting can be shown at work, then left", [digs[0].view, digs[1].view, digs[1].variant ?? 0, lookOf(digs[0]) === lookOf(digs[1])], ["wide", "wide", 0, false]);
   is("but not twice in one state, and another place is another cutting", [digs[2].view !== "wide", digs[3].variant], [true, 1]);
   is("a ruin may be later than the work", [yearsFor("dig", { state: "working" })[1] < 1920, yearsFor("dig", { state: "abandoned" })[1] > 1920], [true, true]);
+  // A flag says whose ships they are; a town says where it is.
+  const { whereSpec } = await import(path.join(root, "tools/render3d/clips.mjs")), { onStreets, streetShots } = await import(path.join(root, "tools/maps/city.mjs"));
+  const flags = JSON.parse(execFileSync("python3", ["-B", "-c", "import sys, json; sys.path.insert(0, sys.argv[1]); from flags import RATIO, colour, painted\nprint(json.dumps({f: [painted(f, 26)[:2]] + [colour(f, u, v) for u, v in ((0.05, 0.02), (0.95, 0.02), (0.5, 0.5), (0.05, 0.98), (0.95, 0.98))] for f in RATIO}))", path.join(root, "tools/render3d")], { encoding: "utf8" })), [r, w, b] = ["#a8282e", "#e7e2d6", "#2a3558"];
+  is("a ship flies no flag unless told, and every flag on the list can be painted", [SETS.warship.options.flag[0], SETS.warship.options.flag.slice(1).sort()], ["none", Object.keys(flags).sort()]);
+  is("each flag has its colours where they belong", Object.fromEntries(Object.entries(flags).map(([k, v]) => [k, v.slice(1)])), { american: [b, r, r, r, r], british: [w, w, r, w, w], french: [b, r, w, b, r], russian: [b, b, b, b, b], dutch: [r, r, w, b, b] });
+  is("the Russian navy's flag is not flown after 1917", [yearsFor("warship", { flag: "russian" }), yearsFor("warship", { flag: "none" })], [[1875, 1917], [1875, 1925]]);
+  is("a town is staged only where somebody said it is", [whereSpec({ lon: 10.5, lat: 45.5, radius: 90000, year: 1850, glow: true }), whereSpec({ lon: 0, lat: 0 }), whereSpec({ lon: 10, lat: 99 }), whereSpec({})], [{ lon: 10.5, lat: 45.5, radius: 2500, year: 1850, glow: true }, null, null, null]);
+  const town = (id, x = {}) => ({ id, visual: "scene3d", scene3d: { set: "town", ...x } });
+  is("the streets of a town are asked for like a city shot's", streetShots([town("A", { lon: -150.5, lat: -45.5, radius: 600, place: "Nowhere" }), town("B"), { id: "C", visual: "city", city: { lon: -150.5, lat: -45.5, radius: 600 } }, { ...town("D", { lon: 1, lat: 1 }), visual: "map" }]).map((s) => [s.id, s.city.radius, s.city.label ?? "", s.osm]), [["A", 1200, "Nowhere", null], ["C", 600, "", null]]);
+  is("whoever drew the streets is credited for both", [town("A"), { city: {} }, { scene3d: { set: "street" } }, {}].map(onStreets), [true, true, false, false]);
+  is("two towns are two pictures, the same town is not", assignViews([[0, 10, 45], [60, 20, 45], [120, 10, 45]].map(([at, lon, lat], i) => ({ scene_id: `${i}`, at, scene3d: { set: "town", view: "wide", lon, lat } }))).map((x) => x.scene3d.view), ["wide", "wide", "low"]);
   is("every set has its script, and each view of the list its camera", Object.entries(SETS).flatMap(([k, v]) => { const py = fs.readFileSync(path.join(root, "tools/render3d", `${k}.py`), "utf8"); return Object.keys(v.views).filter((x) => !new RegExp(`"${x}"\\s*:|"${x}"`).test(py)).map((x) => `${k} ${x}`); }), []);
   is("post addresses are recognised", ["https://x.com/a/status/12", "https://bsky.app/profile/a.b/post/3k", "https://example.org/a"].map((u) => platformOf(u)?.name ?? null), ["X", "Bluesky", null]);
   is("a post's words must be its own", [says("El Canal es, y seguirá siendo, de Panamá", "es y seguira siendo"), says("El Canal es de Panamá", "es y seguirá")], [true, false]);
@@ -183,6 +194,17 @@ async function parts() {
   is("beats go and come in their places, and the new ones count", [set.beats, set.fact_ids, set.gaps], [["1", "who", "3", "why", "4"], ["F1"], ["why"]]);
   const thousand = [{ id: "L1", chapter: "C1", text: "w ".repeat(500) }, { id: "L2", chapter: "C2", text: "w ".repeat(500) }]; is("a script grows only where something is missing, within bounds", [roomFor([{ line: "L2" }], thousand), roomFor([1, 2, 3, 4, 5].map(() => ({ line: "L1" })), thousand)], [{ C2: 50 }, { C1: 200 }]);
   is("a title over YouTube's limit fails", checkWords({ titles: [{ text: "x".repeat(101) }] }).some((p) => p.level === "fail"));
+  {
+  // What keeps people watching, measured in the words.
+  const keep = await import(path.join(root, "tools/lib/retention.mjs")), say = (id, text, chapter = "C1") => ({ id, chapter, text }), pad = (n) => `${"word ".repeat(n - 1)}word.`, kinds = (list) => list.map((n) => n.line);
+  is("an opening that asks early passes; a late question, none, and a pile of figures do not", [
+    keep.openingNotes([say("a", "On the night of March 4, 1890, two men reached Bex by boat. A stranger met them."), say("b", "So how did a stranger get to sign for Arland?")]), kinds(keep.openingNotes([say("a", pad(90)), say("b", "Who had given him the power to sign?")])),
+    kinds(keep.openingNotes([say("a", "Two men sign. The price? Ten million.")])), kinds(keep.openingNotes([say("a", "March 4, 1890, 5:20 p.m. The price is $30,000,000, then $700,000 a year."), say("b", "Who had given him the power to sign?")]))], [[], ["b"], ["a"], ["a"]]);
+  is("an ending that asks again or runs long is noticed, the question in the opening is not", [kinds(keep.endingNotes([say("a", "So how did he get to sign it?"), say("b", pad(60)), say("c", "So how did a stranger sell the island? He asked."), say("d", pad(20))])), keep.endingNotes([say("a", "So how did he get to sign it?"), say("b", pad(10)), say("c", "Forever lasted seventy-six years.")])], [["c", "d"], []]);
+  is("a plan with too many names is noticed, one without a cast is not", [keep.castNotes(Array(9).fill({}), 10).length, keep.castNotes(Array(7).fill({}), 10).length, keep.castNotes(undefined, 10).length], [1, 0, 0]);
+  const pack = (lines, tags = []) => checkWords({ titles: ["The Treaty No Arlander Signed", "b", "c"].map((text) => ({ text })), tags, thumbnails: ["A", "B", "C"].map((id, i) => ({ id, layout: "scene", lines: i ? ["Yes"] : lines })) }).map((p) => p.name);
+  is("thumbnail words that repeat their title or read slowly are noticed; a long name is not", [pack(["15 days old"]), pack(["No treaty"]), pack(["'In perpetuity'"]), pack(["Afghanistan"], ["Afghanistan"])], [[], ["Thumbnail A"], ["Thumbnail A"], []]);
+  }
 }
 
 function gitClean() {
@@ -251,9 +273,97 @@ async function script() {
   const edited = J(P("scenes.json")); edited.scenes[0].description = "changed by hand"; W(P("scenes.json"), edited);
   await tool("script-agent/run.mjs", "--topic", TOPIC, "--minutes", "2", "--out", project, "--from", "report");
   is("a rebuild asks the model nothing", requests("claude").length, asked.length);
+  is("a wrong chapter title is corrected everywhere, and stays so", [J(P("outline.json")).chapters[1].title, J(P("chapters.json"))[1].title, J(P("lines.json")).at(-1).chapter_title, J(P("onscreen.json")).checked["C2-CARD"].mark], Array(4).fill("Ten Miles Wide"));
   is("a rebuild keeps a scene changed by hand, and nothing else differs", J(P("scenes.json")).scenes, edited.scenes);
   W(P("scenes.json"), { scenes }); await tool("overrides.mjs"); is("a change taken back is forgotten", fs.existsSync(P("overrides.json")), false);
   return `${asked.length} requests answered by the stand-in`;
+}
+
+// What is known about each line as it reads now: a verdict is for the words it was given for, and a source counts only if it was opened.
+async function linesChecked() {
+  const { openLines, standing, toCheck } = await import(path.join(root, "tools/lib/checked.mjs")), { editLine, undo, history } = await import(path.join(root, "tools/lib/edit.mjs")), { checkScript } = await import(path.join(root, "tools/lib/checks.mjs"));
+  const open = () => Object.fromEntries(Object.entries(openLines(project)).map(([k, l]) => [k, l.map((x) => x.id)])), one = (id) => { const s = standing(project)[id]; return [s.state, s.why, s.source]; }, lines = (...a) => tool("script-agent/lines.mjs", "--project", project, ...a), asked = () => requests("claude").filter((r) => r.stage === "lines").length;
+  is("the checker's own rewrite counts as unchecked, and a page it could not read is not taken for read", open(), { bad: [], unchecked: ["C1-L2"], source: ["C1-L1", "C1-L3", "C2-L3"] });
+  const warns = () => checkScript(project).filter((c) => /^Every line (was|passed)/.test(c.name) && c.level !== "ok").map((c) => [c.level, c.name]); is("the checks say so", warns(), [["warn", "Every line was fact-checked as it reads now"], ["warn", "Every line was held against its source"]]);
+  is("nothing is recorded before that", await refused(() => tool("voice/run.mjs", "--voice", "test"), /Not recorded yet\. 1 line nobody .*: C1-L2\. 3 lines passed without/), true);
+  is("the price is said first, and costs nothing", [/^4 lines to hold against 1 sources \(C1-L1, C1-L2, C1-L3, C2-L3\): about \$/.test(await lines("--estimate")), asked()], [true, 0]);
+
+  // Your own words: unchecked, kept by a rebuild, and never put down as supported.
+  const was = J(P("lines.json")), verdict = () => J(P("chapters", "C2", "polish-check.json")).lines.find((v) => v.line_id === "C2-L4"), before = verdict();
+  editLine(project, "C2-L4", { text: "Critics said that he acted without formal consent." });
+  is("words you changed are not called supported", [verdict().verdict, verdict().was, one("C2-L4"), toCheck(project).map((x) => x.id)], ["by_hand", { ...before, text: "The envoy acted without formal consent.", fact_ids: ["F5"] }, ["unchecked", "hand", false], ["C1-L2", "C2-L4", "C1-L1", "C1-L3", "C2-L3"]]);
+  await tool("script-agent/run.mjs", "--topic", TOPIC, "--minutes", "2", "--out", project, "--from", "report"); is("a rebuild keeps them", [J(P("lines.json")).find((l) => l.id === "C2-L4").text, one("C2-L4")[1]], ["Critics said that he acted without formal consent.", "hand"]);
+  undo(project, history(project).at(-1).n); is("undone, the line has its own verdict again", [J(P("lines.json")).find((l) => l.id === "C2-L4").text, one("C2-L4")], [was.find((l) => l.id === "C2-L4").text, ["ok", "", true]]);
+
+  // Checking them. C2-L6 passed, and is asked about by name: the stand-in finds something this time.
+  await lines(); is("they are checked in one request a chapter, and are settled", [asked(), open()], [2, { bad: [], unchecked: [], source: [] }]);
+  is("then nothing is asked again", [/Every line was fact-checked/.test(await lines("--estimate")), warns()], [true, []]);
+  await lines("--only", "C2-L6"); const c = standing(project)["C2-L6"]; is("a line can be asked about by name, and its words are not changed", [c.state, c.verdict, c.fix, J(P("lines.json")).find((l) => l.id === "C2-L6").text], ["bad", "overstated", "At the end of 1999, the canal itself passed to Panama.", was.find((l) => l.id === "C2-L6").text]);
+  is("a wrong line is not recorded", await refused(() => tool("voice/run.mjs", "--voice", "test"), /1 line the fact-checker calls wrong: C2-L6/), true);
+  is("a line you answer for needs a reason, and has to be waiting for one", [await refused(() => lines("--right", "C2-L6"), /how you know/), await refused(() => lines("--right", "C2-L5", "--why", "Because"), /not waiting/)], [true, true]);
+  await lines("--right", "C2-L6", "--why", "The handover record says so"); is("then it may be", open().bad, []);
+  editLine(project, "C2-L6", { text: "At the end of 1999, the whole canal passed to Panama." }); is("your answer was for those words only", open().unchecked, ["C2-L6"]);
+  undo(project, history(project).at(-1).n); is("and stands again with them", open(), { bad: [], unchecked: [], source: [] });
+
+  const { heldToPages, openedIn } = await import(path.join(root, "tools/script-agent/fact-check.mjs")), use = (id, url) => ({ type: "server_tool_use", id, name: "web_fetch", input: { url } }), cite = (line_id, url) => ({ line_id, cited: [{ sources: [{ url }] }] }), says = (line_id) => ({ line_id, verdict: "supported", issue: "", fix: "", verified_at_source: true });
+  const got = openedIn([use("a", "https://www.a.org/x/"), use("b", "https://b.org/y"), { type: "web_fetch_tool_result", tool_use_id: "b", content: { type: "web_fetch_tool_result_error", error_code: "unavailable" } }]); is("a page that did not open does not count as opened", got, ["https://www.a.org/x/"]);
+  is("nor does the checker's word for it", heldToPages({ lines: ["1", "2", "3"].map(says) }, [cite("1", "http://a.org/x"), cite("2", "https://b.org/y"), cite("3", "https://c.org/")], got).lines.map((v) => v.verified_at_source), [true, false, false]);
+
+  const { keepPages, onPages, pageAt, pagesIn, quoteNotes, quotesOf } = await import(path.join(root, "tools/lib/pages.mjs"));
+  // The checker loses a page it opened. As a PDF nothing can be said about it; as text, a program finds the quotation itself.
+  await lines("--only", "C2-L5"); is("a page nobody could read leaves the line on the list", [one("C2-L5"), open().source], [["ok", "", false], ["C2-L5"]]);
+  env.SELFTEST_PAGES = "1"; try { await lines("--only", "C2-L5"); } finally { delete env.SELFTEST_PAGES; } is("a page that came back settles it, whatever the checker lost", [one("C2-L5"), open().source], [["ok", "", true], []]);
+  is("the film keeps the page, and says its quotation is on it", [fs.readdirSync(P("runs", "pages")).length, (() => { const q = quotesOf(project, J(P("facts.json"))), mine = J(P("lines.json")).find((l) => l.id === "C2-L5").fact_ids; return mine.map((id) => q[id].state); })()], [1, ["there"]]);
+  is("facts whose words are not on that page are named in one note", checkScript(project).filter((c) => c.name === "Every quotation is on its page").map((c) => [c.level, /not on the page/.test(c.detail)]), [["warn", true]]); fs.rmSync(P("runs", "pages"), { recursive: true });
+  is("a film without pages says nothing about them", checkScript(project).filter((c) => c.name === "Every quotation is on its page"), []);
+
+  // The pages that were opened are kept, and a program looks for the quotations on them.
+  const back = (id, content) => ({ type: "web_fetch_tool_result", tool_use_id: id, content }), doc = (data) => ({ type: "web_fetch_result", url: "", content: { type: "document", title: "T", source: { type: "text", media_type: "text/plain", data } } });
+  const page = "ARTICLE 1.\nThe two Govern-\nments agree that Arland shall pay 1,200 crowns [each year](https://x.org/a) for ever.\n\nDone at Bex, the fifth day of May, 1890. Señora Ruiz signed.";
+  is("a quotation is found on its page, whatever its marks, breaks and links", ["The two Governments agree that Arland shall pay 1,200 crowns each year", "“shall pay 1,200 crowns … Done at Bex, the fifth day of May”", 'Article 1 says "Arland shall pay 1,200 crowns [a year] each year for ever" (S1). "Senora Ruiz signed" (S1).'].map((x) => onPages(x, [page]).found), [true, true, true]);
+  is("one changed word, number or date is not", ["Arland shall pay 1,300 crowns each year", "Arland may pay 1,200 crowns each year", "the sixth day of May, 1890"].map((x) => onPages(x, [page]).found), [false, false, false]);
+  is("a list of phrases is found one by one, and each has to be there", ["Done at Bex, the fifth day of May; Señora Ruiz; for ever", "Done at Bex, the fifth day of May; Señor Ruiz", "Señora Ruiz; for ever; at Bex"].map((x) => onPages(x, [page]).found), [true, false, false]);
+  is("what is missing is named, and two words prove nothing", [onPages('"Done at Bex, the fifth day of May" and "in the presence of the king"', [page]).missing, onPages("Ruiz signed", [page]).found], [["in the presence of the king"], null]);
+  const got2 = pagesIn([use("a", "https://a.org/1"), back("a", doc(page)), use("b", "https://b.org/shut"), back("b", { type: "web_fetch_tool_result_error", error_code: "url_not_allowed" }), use("c", "https://c.org/long"), back("c", doc("word ".repeat(100))), use("d", "https://d.org/pdf"), back("d", { type: "web_fetch_result", content: { type: "document", source: { type: "base64", media_type: "application/pdf", data: "JVBE" } } })], 100), kept = path.join(tmp, "pages");
+  is("a page that did not open, was cut or is a PDF is known for it", got2.map((p) => [!!p.text, p.cut, p.error]), [[true, false, ""], [false, false, "url_not_allowed"], [true, true, ""], [false, false, ""]].map((x, i) => (i ? x : [true, page.length >= 250, ""])));
+  keepPages(kept, got2.map((p) => ({ ...p, cut: p.url.includes("long") }))); keepPages(kept, [{ url: "http://www.a.org/1/", title: "", text: "", cut: false, error: "unavailable" }]); is("a page once read is not lost when it does not open again", [pageAt(kept, "https://a.org/1").text === page, pageAt(kept, "https://b.org/shut").error, pageAt(kept, "https://d.org/pdf")], [true, "url_not_allowed", null]);
+  const paper = { sources: [["S1", "https://a.org/1"], ["S2", "https://b.org/shut"], ["S3", "https://c.org/long"], ["S4", "https://d.org/pdf"]].map(([id, url]) => ({ id, url, title: id, kind: "government" })), facts: [["F1", "Arland shall pay 1,200 crowns", ["S1"]], ["F2", "Arland shall pay 9 crowns", ["S1"]], ["F3", "The king was seen that night", ["S2"]], ["F4", "The king was seen that night", ["S3"]], ["F5", "The king was seen that night", ["S1", "S4"]], ["F6", "agree that Arland shall pay 1,200 crowns each year for ever", ["S2"]]].map(([id, evidence, source_ids]) => ({ id, claim: "", evidence, source_ids })) };
+  const state = quotesOf(kept, paper); is("each fact says what is known of its quotation", Object.values(state).map((x) => x.state), ["there", "not", "shut", "unread", "unread", "there"]); is("the same words in another source of the sheet will do, and it is named", state.F6.at, "S1");
+  is("what is wrong is told for the facts in use, and nothing for a film without pages", [quoteNotes(kept, paper, new Set(["F1", "F2", "F3"])).map((n) => n.fact), quoteNotes(path.join(tmp, "nowhere"), paper, new Set(["F2"]))], [["F2", "F3"], []]);
+
+  // A line whose page came back is held against it, also when the checker lost the text on the way.
+  const fact = (id, evidence, url, more = {}) => ({ id, evidence, sources: [{ id: "S1", url }], ...more }), line_ = (line_id, ...cited) => ({ line_id, cited }), v = (line_id, more = {}) => ({ line_id, verdict: "supported", issue: "I could not read it", fix: "", verified_at_source: false, read_at: "", also_rests_on: [], ...more }), held = (l, p, pages = [got2[0]]) => { const x = heldToPages({ lines: [p] }, [l], ["https://a.org/1", "https://e.org/copy"], pages).lines[0]; return [x.verified_at_source, x.found_by ?? "", x.read_at]; };
+  is("its quotation is on the page: that settles it", held(line_("1", fact("F1", "Arland shall pay 1,200 crowns", "https://a.org/1")), v("1")), [true, "program", ""]);
+  is("not when one of its facts is not there, or it needs one more", [held(line_("1", fact("F1", "Arland shall pay 1,200 crowns", "https://a.org/1"), fact("F2", "Arland shall pay 9 crowns", "https://a.org/1")), v("1")), held(line_("1", fact("F1", "Arland shall pay 1,200 crowns", "https://a.org/1")), v("1", { also_rests_on: ["F7"] })), held(line_("1", fact("F1", "Arland shall pay 1,200 crowns", "https://a.org/1")), v("1", { verdict: "wrong" }))].map((x) => x[0]), [false, false, false]);
+  is("a line proved at another address says where, if that was opened", [held(line_("1", fact("F3", "x", "https://b.org/shut")), v("1", { verified_at_source: true, read_at: "https://e.org/copy" })), held(line_("1", fact("F3", "x", "https://b.org/shut")), v("1", { verified_at_source: true, read_at: "https://never.org/" }))], [[true, "", "https://e.org/copy"], [false, "", ""]]);
+
+  // What the checker is told beside the lines.
+  const { aroundOf, evidenceOf, pageRule: rule } = await import(path.join(root, "tools/script-agent/fact-check.mjs")), script = ["L1", "L2", "L3"].map((id) => ({ id, text: `Words of ${id}` })), near = aroundOf([line_("L2", fact("F1", "x", "https://a.org/1"))], { script, sheet: { facts: [{ id: "F1", claim: "Mine", source_ids: ["S1"] }, { id: "F2", claim: "Next to it", source_ids: ["S1"] }, { id: "F3", claim: "Elsewhere", source_ids: ["S9"] }] } });
+  is("it hears the film up to its lines, and sees the other facts of their sources", [/L1: Words/.test(near), /L3/.test(near), /F2: Next to it/.test(near), /F1:|F3:/.test(near), aroundOf([line_("L2")])], [true, false, true, false, ""]);
+  is("it knows which quotations a program found", evidenceOf(["F1", "F2", "F3"], Object.fromEntries(paper.facts.map((f) => [f.id, f])), {}, state).map((f) => f.quote_on_page), [true, false, undefined]);
+  is("a page whose text was lost may be opened again", /second time only if its text was lost/.test(rule("hand", 5, [])));
+
+  // A fact the checker names is added without losing the check.
+  const { holds, lineMark, sayAlso } = await import(path.join(root, "tools/lib/checked.mjs")), sheet3 = [{ id: "F1", claim: "a" }, { id: "F2", claim: "b" }, { id: "F3", claim: "c" }], l1 = { text: "It is so.", fact_ids: ["F1"] }, chk = { mark: lineMark(l1, sheet3), also: ["F2"] };
+  is("adding the fact it named keeps the check, another fact does not", [holds(chk, l1, sheet3), holds(chk, { ...l1, fact_ids: ["F1", "F2"] }, sheet3), holds(chk, { ...l1, fact_ids: ["F1", "F3"] }, sheet3), holds(undefined, l1, sheet3)], [true, true, false, false]);
+  is("and until then the line says so", [/also rests on F2/.test(sayAlso({ also: ["F2"] }).text), sayAlso({ also: [] }), sayAlso(null)], [true, null, null]);
+
+  // Runs of pages, seen in the plan.
+  const { pagesInARow } = await import(path.join(root, "tools/lib/checks.mjs")), shots = (s) => [...s].map((c, i) => ({ id: `${i}`, visual: c === "d" ? "document" : "map" })); is("four pages in a row are pointed out, three are not", ["dddmd", "mdddd", "ddddmdddd"].map((s) => pagesInARow(shots(s)).map((r) => r.length)), [[], [4], [4, 4]]);
+
+  // What can be seen without understanding it.
+  const { doubts } = await import(path.join(root, "tools/lib/claims.mjs")), F = [{ id: "F1", claim: "Ana Ruiz signed for Arland on 5 May 1890", evidence: "signed this fifth day of May by Ana Ruiz", when: "1890-05-05", note: "Another copy says 12 pages", confidence: "high" }, { id: "F2", claim: "Arland paid", evidence: "it is said that Arland paid", when: "1890", note: "", confidence: "low", disputed: true }];
+  const finds = (text, ...fact_ids) => doubts({ text, fact_ids }, F).map((d) => d.path);
+  is("a wrong month, day, name, quotation or number is pointed out", [["It was signed on 5 June 1890.", "F1"], ["It was signed on 6 May 1890.", "F1"], ["It was signed by Otto Berg.", "F1"], ['Ana Ruiz called it "a great day".', "F1"], ["It had 12 pages.", "F1"], ["It had 13 pages.", "F1"]].map((x) => finds(...x)), [["dates"], ["numbers", "dates"], ["names"], ["quote:a great day"], ["note"], ["numbers"]]);
+  is("and a disputed fact told as settled", [finds("Arland paid.", "F2"), finds("One paper said Arland paid.", "F2")], [["hedge"], []]);
+  is("a right line is left alone", [finds("On 5 May 1890, Ana Ruiz signed for the people of Arland.", "F1"), finds('On May 5, Ruiz "signed" it.', "F1"), finds("In May, the Arlanders signed.", "F1")], [[], [], []]);
+
+  // Everything the checker read on screen is said when it is wrong: a chapter's title and words that carry no number too.
+  const { checkScreen, markFor, cardsOf } = await import(path.join(root, "tools/lib/onscreen.mjs")), chapters = [{ id: "C1", title: "The King Signs" }], sc = { id: "C1-S1", line_id: "C1-L1", visual: "title_card", on_screen_text: ["The King Signs"], fact_ids: [] }, ln = { id: "C1-L1", text: "Ana Ruiz signed.", fact_ids: ["F1"] };
+  const { shown } = await import(path.join(root, "tools/lib/onscreen.mjs")), bad = (x, line) => ({ mark: markFor(x, line), items: shown(x).map((i) => ({ path: i.path, text: i.text, verdict: "wrong", issue: "No king signed", fix: "Ruiz Signs" })) }), card = cardsOf(chapters)[0], saved = { checked: { "C1-CARD": bad(card), "C1-S1": bad(sc, ln) } };
+  const told = (ch, right = []) => checkScreen([sc], [ln], F, saved, right, ch).notes.map((n) => n.id); is("a wrong title is shown, on a chapter card and on a shot", told(chapters), ["C1-CARD", "C1-S1"]);
+  is("a title that has changed since is not", told([{ id: "C1", title: "Ruiz Signs" }]), ["C1-S1"]);
+  return `${asked()} requests answered by the stand-in`;
 }
 
 // A second copy of the film: the spending limit, going on after it, and your own changes under a new plan.
@@ -316,7 +426,7 @@ async function evals() {
 }
 
 async function limits() {
-  const dir = `${tmp}-2`, D = (...a) => path.join(dir, ...a), count = (list) => Object.entries(Object.groupBy(list, (r) => r.stage)).map(([k, v]) => `${k} ${v.length}`).filter((x) => !x.startsWith("onscreen")).sort();
+  const dir = `${tmp}-2`, D = (...a) => path.join(dir, ...a), count = (list) => Object.entries(Object.groupBy(list, (r) => r.stage)).map(([k, v]) => `${k} ${v.length}`).filter((x) => !/^(onscreen|lines)/.test(x)).sort();
   fs.mkdirSync(dir);
   // Each request costs about $0.30 here, so a small limit is reached half-way.
   const agent = (extra, more = {}) => sh("node", [path.join(root, "tools/script-agent/run.mjs"), "--topic", TOPIC, "--minutes", "2", "--out", dir, "--mix", MIX, ...extra], { env: { ...env, SELFTEST_DIR: dir, SELFTEST_TOKENS: "15000", ...more } });
@@ -342,6 +452,25 @@ async function limits() {
     const kept = fs.readdirSync(dir).filter((f) => f.startsWith("shorts.before-")).length, alone = await sh("node", [path.join(root, "tools/script-agent/shorts.mjs"), "--project", dir, "--story", "--only", "S1", "--max-usd", "5"], { env: { ...env, SELFTEST_DIR: dir, SELFTEST_TOKENS: "15000" } });
     is("the story alone can be checked again, on the Shorts there are, and the earlier ones are kept", [asked("shorts"), asked("shorts-view"), asked("shorts-check"), /0 lines rewritten for the story/.test(alone), fs.readdirSync(dir).filter((f) => f.startsWith("shorts.before-")).length], [1, 2, 2, true, kept + 1]);
     is("only a Short that is there", await refused(() => sh("node", [path.join(root, "tools/script-agent/shorts.mjs"), "--project", dir, "--story", "--only", "S9", "--estimate"]), /No such Short/)); }
+    // Its words by hand, as the Studio's Shorts page changes them, and where it stands.
+    { const { editShort, undo, history } = await import(path.join(root, "tools/lib/edit.mjs")), { shortsNow } = await import(path.join(root, "tools/lib/shorts-now.mjs")), now = () => J(D("shorts.json")).shorts[0], old = now(), one = old.lines[0], tries = (x) => { try { return editShort(dir, "S1", x); } catch (e) { return e.name === "Error" ? e.message : String(e); } };
+      is("a Short nobody has recorded is heard with the test voice first", shortsNow(dir).map((x) => [x.id, x.voice, x.next, x.steps.length]), [["S1", "none", "try", 5]]);
+      is("a quotation from nowhere is refused, and nothing is saved", [/neither its facts nor the film says/.test(tries({ lines: [{ id: one.id, text: "He said 'zebras never signed it'." }] })), JSON.stringify(now()) === JSON.stringify(old)], [true, true]);
+      is("new words are saved, and saving them again changes nothing", [tries({ lines: [{ id: one.id, text: `${one.text} So it was.` }], hashtags: ["#Test"] }), now().lines[0].text, now().hashtags, tries({ hashtags: ["#Test"] })], [true, `${one.text} So it was.`, ["#Test"], false]);
+      undo(dir, history(dir).at(-1).n); is("and undone, it is as it was", JSON.stringify(now()) === JSON.stringify(old), true); }
+    // The upload is done by hand; what was ticked, and where the video is, is written down.
+    { const lib = await import(path.join(root, "tools/lib/published.mjs")), up = path.join(tmp, "upload-list"), F = (f) => path.join(up, f), no = (fn) => { try { fn(); return ""; } catch (e) { return e instanceof lib.PublishError ? e.message : String(e.stack); } }, state = (id) => lib.uploadOf(up).steps.find((x) => x.id === id)?.state, words = (d) => W(F("upload.json"), { titles: [{ text: "One" }, { text: "Two" }], tags: ["a"], pinned_comment: "Why?", ...d }), link = "https://youtu.be/abcdefghijk";
+      fs.mkdirSync(up); words(); W(F("shorts.json"), { shorts: [{ id: "S1", title: "A Short" }] });
+      is("a video is known by any of its addresses, and by no other site's", ["youtu.be/abcdefghijk?si=x", "https://www.youtube.com/watch?v=abcdefghijk&t=3", "https://youtube.com/shorts/abcdefghijk", "https://studio.youtube.com/video/abcdefghijk/edit", "https://youtube.com.evil.example/watch?v=abcdefghijk", "javascript:alert(1)", "https://youtu.be/short", ""].map(lib.videoId), [...Array(4).fill("abcdefghijk"), null, null, null, null]);
+      is("only what the film has is on the list", [lib.uploadOf(up).up, state("title"), state("comment"), state("file"), state("description")], [null, "open", "open", undefined, undefined]);
+      lib.tick(up, "tags", true); lib.tick(up, "audience", true); is("a tick is kept, and one for nothing refused", [state("tags"), state("title"), no(() => lib.tick(up, "nothing", true)) !== ""], ["done", "open", true]);
+      words({ tags: ["a", "b"] }); is("changed after its tick, it says so, and nothing else does", [state("tags"), state("audience")], ["changed", "done"]); lib.tick(up, "tags", true); is("until it is ticked again", state("tags"), "done"); lib.tick(up, "tags", false); is("a tick can be taken back", state("tags"), "open");
+      is("a link to nothing, a day to come and a title YouTube refuses are refused", [{ url: "https://example.org" }, { url: link, day: "2999-01-01" }, { url: link, day: "x" }, { url: link, title: "a < b" }].map((x) => no(() => lib.markUploaded(up, "film", x)) !== ""), [true, true, true, true]); is("and nothing was written", lib.onYouTube(up), {});
+      const wrote = fs.statSync(F("upload.json")).mtimeMs; lib.markUploaded(up, "film", { url: `${link}?t=1`, title: "Two", day: "2026-01-02" }); const film = lib.uploadOf(up).up; is("the film is up, by the title it has there", [film.url, film.day, film.title, film.newer, J(F("upload.json")).title_used], [link, "2026-01-02", "Two", false, "Two"]);
+      is("picking a title does not put the package out of date", Math.abs(fs.statSync(F("upload.json")).mtimeMs - wrote) < 2); is("what was not ticked is only open", [state("tags"), state("comment")], ["open", "open"]); words({ title_used: "Two", pinned_comment: "Why not?" }); is("what changes after the upload is named", [state("comment"), state("title")], ["changed", "open"]);
+      is("one link is one video, and only for a Short that is there", [no(() => lib.markUploaded(up, "S1", { url: link })), no(() => lib.markUploaded(up, "S9", { url: link }))].map((x) => /already|no such/.test(x)), [true, true]);
+      lib.markUploaded(up, "S1", { url: "https://youtube.com/shorts/ABCDEFGHIJK" }); is("a Short is marked too", [Object.keys(lib.onYouTube(up)), lib.onYouTube(up).S1.title], [["film", "S1"], "A Short"]);
+      lib.takeDown(up, "film"); is("it can be taken back, and the ticks stay", [lib.uploadOf(up).up, state("audience"), no(() => lib.takeDown(up, "film")) !== ""], [null, "done", true]); }
 
   // Changes by hand: words on a card, another backdrop, a heading, a picture added and one taken out, a line reworded.
   const s = J(D("scenes.json")), at = (id) => s.scenes.find((x) => x.id === id), lines = J(D("lines.json"));
@@ -537,6 +666,8 @@ async function voice() {
   is("padding is cut, so each line starts on its first word", cap.lines.map((l) => cap.words.find((w) => w.start >= l.start - 0.01).start - l.start).filter((d) => d > 0.12), []);
   { const l = cap.lines.find((x) => x.id === "C1-L4"); is("a scrap of sound after a long silence is not taken for speech", l.end - l.start < l.text.length / 14 + 0.25); is("and no word is timed past its line", cap.lines.filter((x, i) => cap.words.some((w) => w.start >= x.start && w.start < x.end && w.end > x.end + 0.02)).map((x) => x.id), []); }
   const changed = lines.map((l) => (l.id === "C2-L7" ? { ...l, text: "One word did it." } : l)); W(P("lines.json"), changed);
+  is("new words are not recorded before somebody has checked them", [await refused(() => tool("voice/run.mjs", ...args), /1 line nobody has fact-checked as they now read: C2-L7/), requests("elevenlabs").length], [true, lines.length]);
+  await tool("script-agent/lines.mjs", "--project", project, "--right", "C2-L7", "--why", "It is the word in the treaty");
   is("an edit cancels that yes", [await refused(() => tool("voice/run.mjs", ...args), /script changed since you approved it/), requests("elevenlabs").length], [true, lines.length]);
   await approve("script"); await tool("voice/run.mjs", ...args);
   is("an edited line is the only one paid for again", requests("elevenlabs").slice(lines.length).map((r) => r.chars), ["One word did it.".length]);
@@ -606,6 +737,27 @@ function thumb(film, c, jpg) {
   execFileSync("ffmpeg", ["-v", "error", "-y", "-ss", at, "-i", film, "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "3", jpg]);
   return execFileSync("ffmpeg", ["-v", "error", "-i", jpg, "-vf", `scale=${GW}:${GH}:flags=area,format=gray`, "-f", "rawvideo", "pipe:1"]);
 }
+// Blender, played by a stand-in that can fail in every way the real one has: nothing half done is taken for a clip.
+async function blender() {
+  const dir = `${tmp}-blender`, slug = path.basename(dir), D = (...a) => path.join(dir, ...a), pub = path.join(root, "remotion", "public", slug); fs.cpSync(project, dir, { recursive: true, filter: (f) => !/\/(runs|cache|render3d)$/.test(f) }); fs.mkdirSync(pub, { recursive: true });
+  try {
+    fs.copyFileSync(path.join(root, "remotion", "public", path.basename(project), "timeline.json"), path.join(pub, "timeline.json"));
+    const fake = D("blender.sh"), dot = D("dot.png"); execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=64x36", "-frames:v", "1", dot]);
+    fs.writeFileSync(D("fake.mjs"), `import fs from "node:fs"; const a = process.argv.slice(2), of = (k) => a[a.indexOf(k) + 1], n = Math.round(of("--seconds") * of("--fps")), how = process.env.FAKE, draw = (k) => { for (let i = 1; i <= k; i++) fs.copyFileSync(${JSON.stringify(dot)}, of("--out") + "/frame_" + String(i).padStart(4, "0") + ".png"); };
+draw(how === "ok" ? n : Math.floor(n / 2)); if (how === "crash") { console.error("Traceback (most recent call last):\\n  File x\\nKeyError: 'lamp'\\n\\nBlender quit"); process.exit(a.includes("--python-exit-code") ? 1 : 0); } if (how === "killed") process.kill(process.pid, "SIGKILL");`);
+    fs.writeFileSync(fake, `#!/bin/sh\nexec "${process.execPath}" "${D("fake.mjs")}" "$@"\n`); fs.chmodSync(fake, 0o755);
+    const go = (FAKE, only = "C1-S1") => sh("node", [path.join(root, "tools/render3d/render.mjs"), "--project", dir, "--only", only, "--draft"], { env: { ...env, SELFTEST_DIR: dir, BLENDER: fake, FAKE, NODE_OPTIONS: "" } }), clip = D("assets", "render3d", "draft", "C1-S1.mp4"), rec = () => (fs.existsSync(D("assets", "render3d", "draft", "render3d.json")) ? Object.keys(J(D("assets", "render3d", "draft", "render3d.json"))) : []);
+    is("a script that stops halfway is a failure, with its reason", [await refused(() => go("crash"), /C1-S1: Blender stopped \(code 1\): KeyError: 'lamp'[^]*1 3D scene was not rendered/), fs.existsSync(clip), rec()], [true, false, []]);
+    is("so is one that was killed, or drew only half and said all was well", [await refused(() => go("killed"), /Blender stopped \(SIGKILL\)/), await refused(() => go("half"), /Blender drew \d+ of \d+ pictures/), rec()], [true, true, []]);
+    await go("ok"); const good = fs.readFileSync(clip); is("a whole one is kept", [good.length > 0, rec()], [true, ["C1-S1"]]);
+    const all = J(D("scenes.json")), s1 = all.scenes.find((s) => s.id === "C1-S1"), other = all.scenes.find((s) => s.visual === "title_card" || s.visual === "data_card"), was = s1.scene3d; s1.scene3d = { ...was, view: "high" }; W(D("scenes.json"), all);
+    is("a failure later leaves the clip and its record as they were", [await refused(() => go("crash"), /was not rendered/), fs.readFileSync(clip).equals(good), rec()], [true, true, ["C1-S1"]]);
+    Object.assign(other, { visual: "scene3d", scene3d: { set: "town" } }); W(D("scenes.json"), all);
+    is("one that fails does not stop the next", [await refused(() => go("ok", `C1-S1,${other.id}`), /does not say where it is[^]*1 3D scene was not rendered/), fs.readdirSync(D("assets", "render3d", "draft")).filter((f) => /frames|tmp/.test(f))], [true, []]);
+    other.scene3d = { set: "town", lon: -150.5, lat: -45.5 }; W(D("scenes.json"), all); is("a town whose streets are not here says how to get them", await refused(() => go("ok", other.id), /no street plan for this area yet/), true);
+    is("and the log has each failure", fs.readFileSync(D("runs", "events.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((x) => x.type === "step" && x.status === "failed").length, 6);
+  } finally { fs.rmSync(pub, { recursive: true, force: true }); fs.rmSync(dir, { recursive: true, force: true }); }
+}
 // What you noted while watching: where it is kept, when it asks you to look again, and that only you close it.
 // The Studio's tools for one shot, on a copy of the film: marks on a page, a shot more or less, another part of a film.
 async function shots() {
@@ -619,6 +771,11 @@ async function shots() {
   is("the same marks again change nothing", mark([[95, 98, 305, 132], [98, 138, 202, 172]], said), false);
   is("a mark off the page, or for words that are not said, is refused", [no(() => mark([[0, 0, 5000, 10]], said), /not on the page/), no(() => mark([[1, 1, 50, 50]], "zebra crossing"), /not said/)], [true, true]);
   e.undo(dir, last()); is("undone, the old marks are back", [one(doc.id).quote, JSON.stringify(J(D("assets", "assets.json"))) === startAssets], [J(P("scenes.json")).scenes.find((s) => s.id === doc.id).quote, true]);
+  const lone = scenes().find((s) => s.visual === "title_card" || s.visual === "data_card").id, stage = (scene3d) => e.editScene(dir, lone, { visual: "scene3d", scene3d });
+  is("a town has to say where it is", [no(() => stage({ set: "town" }), /Say where the town is/), no(() => stage({ set: "town", lat: 45, lon: 200 }), /Say where/), no(() => stage({ set: "town", lat: 45, lon: 10, radius: 9 }), /300 to 3000/)], [true, true, true]);
+  is("and keeps it", [stage({ set: "town", lat: 45.5, lon: 10.5, radius: 900, year: 1903, glow: true }), one(lone).scene3d], [true, { set: "town", lon: 10.5, lat: 45.5, radius: 900, year: 1903, glow: true }]); const placed1 = last();
+  is("a place that is wiped out is not kept in silence, a year that is wiped out goes", [no(() => stage({ set: "town", lat: null, lon: null }), /Say where/), stage({ set: "town", year: null }), "year" in one(lone).scene3d], [true, true, false]); e.undo(dir, last()); e.undo(dir, placed1);
+  is("a ship's flag is one of the list", [no(() => stage({ set: "warship", flag: "pirate" }), /flag: one of none/), stage({ set: "warship", flag: "british" }), one(lone).scene3d.flag], [true, true, "british"]); e.undo(dir, last());
   // ---- a shot more
   const L = J(D("lines.json")).map((l) => ({ ...l, mine: scenes().filter((s) => s.line_id === l.id).length })).filter((l) => l.mine === 1).sort((a, b) => b.text.length - a.text.length)[0], words = L.text.split(" "), from = words.slice(Math.floor(words.length / 2)).slice(0, 3).join(" "), card = (x) => e.addScene(dir, { line_id: L.id, starts_at: from, visual: "title_card", on_screen_text: ["Halfway"], ...x });
   const id = card(), order = scenes().map((s) => s.id), host = scenes().find((s) => s.line_id === L.id && s.id !== id).id;
@@ -664,6 +821,15 @@ async function notes() {
   lib.settle(project, "A remark"); is("what you dealt with leaves it", [all().list.length, all().settled.map((x) => x.text), no(() => lib.settle(project, "A remark"))], [4, ["A remark"], true]);
   is("other words come back", lib.corrections({ todo: [{ level: "info", text: "Another remark", done: true }], done: lib.loadNotes(project).done }).list.length, 1); lib.settle(project, "A remark", true); is("and it can be taken back", all().list.length, 5);
   is("the fact-checker's remarks know their line", lib.remarks("**C1-L1** Text\n> Rewritten: why\n> Later note: x\n\n**C1-L2** More\n> Other"), [{ line: "C1-L1", text: "Rewritten: why" }, { line: "C1-L2", text: "Other" }]);
+  // What is left before the upload: one list, for the Overview and Publish.
+  { const { leftOf } = await import(path.join(root, "tools/lib/left.mjs")), good = { shots: [{ rendered: true }], checks: { render: [{ name: "Loudness", level: "ok" }] }, video: { old: false }, pack: { written: true, built: true, stale: false } }, seen = { fresh: true, changed: 0, unclear: 0, edited: [], at: "2026-01-01" };
+    const list = ({ s, list = [], settled = [], ...x } = {}) => leftOf({ s: { ...good, ...s }, wrong: { list, settled }, lock: { open: true, why: "" }, news: seen, ...x }), left = (x) => list(x).filter((r) => r.state !== "ok").map((r) => `${r.id} ${r.state}`), text = (x, id) => list(x).find((r) => r.id === id).text;
+    is("nothing is left of a finished film, and what may change it comes first", [left(), list().map((r) => r.id)], [[], ["film", "corrections", "news", "editor", "package"]]);
+    is("each thing left is named", [left({ s: { video: null } }), left({ s: { shots: [{ rendered: false }] } }), left({ s: { checks: { render: [{ name: "Loudness", level: "fail" }] } } }), left({ lock: { open: false, why: "1 fault to fix" } }), left({ s: { pack: { written: true, built: true, stale: true } } })], [["film todo"], ["film todo"], ["film todo"], ["editor todo"], ["package todo"]]);
+    is("a note on the film holds it up, one on a Short does not", [left({ list: [{ kind: "note", id: "N1", note: { what: "film" } }] }), left({ list: [{ kind: "note", id: "N1", note: { what: "S1" } }] })], [["corrections todo"], []]);
+    is("the news is asked for once, not as a correction as well", left({ news: null, list: [{ kind: "check", id: "news" }] }), ["news todo"]); const off = { news: null, settled: [{ id: "news" }] };
+    is("ticked off is neither done nor left, and says so", [left(off), text(off, "news")], [["news off"], "Not checked, and you ticked that off"]); is("but what the check did find is left", left({ ...off, news: { ...seen, changed: 1 } }), ["news todo"]);
+    const cut = lib.corrections({ filmed: true, news: { ...seen, edited: ["C1-L1"] } }).list; is("words changed since the news check are on Corrections too", [cut.map((x) => [x.id, x.done]), left({ list: cut, news: { ...seen, edited: ["C1-L1"] } })], [[["news", true]], ["news todo"]]); }
   answer("remove"); is("a note can be deleted, and its number is not used again", [lib.readNotes(project).length, lib.addNote(project, { frame: c.from + 20, text: "Again" }).id], [0, "N2"]); fs.rmSync(P("notes.json"));
 }
 
@@ -751,6 +917,17 @@ async function editor() {
     for (const x of r.findings.filter((x) => x.level === "should")) lib.answer(project, "film", x.id, { do: "stays", why: "It is meant that way" }); is("answered, it opens, and a suggestion holds nothing up", [now().state, now().open, pageLock()], ["clear", true, true]);
     lib.answer(project, "film", eye.id, { do: "back" }); is("an answer taken back locks it again", [now().open, pageLock()], [false, false]);
     const made1 = lib.answer(project, "film", eye.id, { do: "correct" }); is("a finding becomes a note on its shot, once", [made1.shot, now().findings.find((x) => x.id === eye.id).note, no(() => lib.answer(project, "film", eye.id, { do: "correct" })) !== false, now().open], ["C1-S2", made1.note, true, false]);
+    // Fixed in the plan is not in the video: the point says so, until a render has the shot as it is planned.
+    { const { answerNote, readNotes } = await import(path.join(root, "tools/lib/notes.mjs")), tf = path.join(made[0], "timeline.json"), was = fs.readFileSync(tf, "utf8"), at = fs.statSync(tf), old = fs.statSync(film), fate = () => { const r = now(); return [r.findings.find((x) => x.id === eye.id).fate, r.waiting]; }, video = () => lib.withVideo(project, readNotes(project)).find((n) => n.id === made1.note).video, stamp = (f, s) => { const d = new Date(Date.now() + s * 1000); fs.utimesSync(f, d, d); };
+      is("a point on Corrections is not fixed yet", [...fate(), video()], ["open", 0, null]);
+      answerNote(project, made1.note, { do: "close" }); is("closed without a change, it says so", [...fate(), video(), now().open], ["closed", 0, "in", false]);
+      const plan = (id) => { const t = JSON.parse(was); t.clips.find((c) => c.id === id).credit = "Another credit"; W(tf, t); stamp(tf, 3); };
+      plan("C2-S3"); is("another shot's change is not its fix, but the film is behind", [now().findings.find((x) => x.shot === "C2-S3").fate, now().behind], ["changed", true]);
+      plan("C1-S2"); is("changed in the plan, it waits for a render", [...fate(), video(), now().why, now().open], ["changed", 1, "waiting", "1 changed and waiting for a render", false]);
+      answerNote(project, made1.note, { do: "fixed", text: "The credit" }); answerNote(project, made1.note, { do: "close" }); is("closing the note does not put it in the video", [...fate(), video()], ["waiting", 1, "waiting"]);
+      const t = JSON.parse(was); for (const q of t.words ?? []) q.start += 0.3; W(tf, t); stamp(tf, 3); if (t.words) is("a new take of a line counts as a change", video(), "waiting");
+      plan("C1-S2"); fs.appendFileSync(film, "again"); stamp(film, 6); is("rendered, it is in the video, and the editor has yet to look", [video(), now().state, now().earlier.map((x) => [x.shot, x.fate, x.note])], ["in", "new", [["C1-S2", "in", made1.note]]]);
+      fs.writeFileSync(tf, was); fs.utimesSync(tf, at.atime, at.mtime); fs.copyFileSync(P("film-out.mp4"), film); fs.utimesSync(film, old.atime, old.mtime); is("and as it was, it is as it was", [now().state, now().waiting], ["open", 0]); }
     lib.answer(project, "film", eye.id, { do: "stays", why: "It is meant that way" });
     { const sf = P("runs", "editor", "film.json"), was = fs.readFileSync(sf, "utf8"); W(sf, { ...JSON.parse(was), rules: 0 }); is("a file measured by older rules is measured again before it opens", [now().state, now().open], ["new", false]); fs.writeFileSync(sf, was); is("and is open as before", now().open); }
     // Another file, with a flash in one shot: locked again, and only that shot is paid for.
@@ -835,10 +1012,11 @@ try {
   if (await step("Script agent", script)) {
     await step("What was asked", asked);
     await step("Eval of the fact-checker", evals);
+    await step("Lines nobody has checked", linesChecked);
     const both = await Promise.all([step("Archive pictures", assets), step("Voice", voice), step("Limit, going on, own changes", limits), step("Story", story), step("Archive film", realFilm)]);
     if (both.every(Boolean) && await step("Plan", plan)) {
       await step("Notes and corrections", notes);
-      await step("Changes to a shot", shots);
+      await step("Changes to a shot", shots); await step("Blender, when it fails", blender);
       await apart; // the render gets the machine to itself
       if (!quick) { const drawn = await step("Render every kind of shot", render); if (drawn) { await step("Fix one shot", correction); await step("Upload package", pack); await step("The editor and the lock", editor); } }
       await step("Status page", status);

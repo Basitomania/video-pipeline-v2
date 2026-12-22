@@ -1,11 +1,12 @@
 """The warship set in Blender: one to three gunboats of about 1900 at anchor off a tropical coast (the bay at Colón, in
-1903): white hulls and buff upperworks, raked masts and their rigging, guns, boats in davits, smoke from the funnels and an
-ensign at the stern; behind them a beach with palms, a small port town of wooden houses with a pier, and jungle hills going
+1903): white hulls and buff upperworks, raked masts and their rigging, guns, boats in davits, smoke from the funnels and their
+own navy's ensign at the stern; behind them a beach with palms, a small port town of wooden houses with a pier, and jungle hills going
 back into the haze. Built at the level of the canal set (dig.py), whose jungle it shares (flora.py).
 
     blender -b --factory-startup --python tools/render3d/warship.py -- --spec spec.json --out dir --seconds 6 [--still 0.8]
 spec.json (all optional):
   "ships": 1 to 3 (default 2)
+  "flag":  "none" (the default: nobody said whose ships) | "american" | "british" | "french" | "russian" | "dutch" (flags.py)
   "view":  "wide" | "bow" | "broadside" | "high" | "horizon" (see VIEWS below)
 
 Blender's own axes: x across, y away from the camera, z up, in metres. The ships lie with the bow towards +x."""
@@ -16,6 +17,7 @@ from mathutils import Vector, Matrix
 from common import args, reset, srgb, mat, wood, finish, camera_move, render, cinematic
 from kit import Build, copy, hide, plaster, sky, sun, person, harbour_water
 from flora import Flora, axis, earth
+from flags import RATIO, painted
 
 a, spec = args()
 scene = reset()
@@ -226,16 +228,24 @@ def ship(L, B, funnels, name):
     return h, dz, hw
 
 
-def ensign(at, parent):
-    """The Stars and Stripes on the flagstaff, waving."""
-    w, h, nx = 4.6, 2.4, 24
-    bm = bmesh.new(); grid = [[bm.verts.new((i * w / nx, -j * h / 13, 0)) for i in range(nx + 1)] for j in range(14)]   # flat in x-y: the wave lifts it along its own z
-    red, wht, blue = mat("red", srgb("#a8282e"), 0.8), mat("white_f", srgb("#e7e2d6"), 0.8), mat("blue", srgb("#2a3558"), 0.8)
-    for j in range(13):
+def ensign(at, parent, flag):
+    """The flag on the flagstaff, waving: the ensign of the ship's own navy (flags.py), or nothing when nobody said whose she is."""
+    if flag not in RATIO: return None
+    h, nx, ny = 2.4, 24, 13; w = h * RATIO[flag]
+    bm = bmesh.new(); grid = [[bm.verts.new((i * w / nx, -j * h / ny, 0)) for i in range(nx + 1)] for j in range(ny + 1)]   # flat in x-y: the wave lifts it along its own z
+    uv = bm.loops.layers.uv.new("flag")
+    for j in range(ny):
         for i in range(nx):
-            f = bm.faces.new((grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i])); f.material_index = 2 if (i < nx * 0.4 and j < 7) else (0 if j % 2 == 0 else 1)
+            f = bm.faces.new((grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i])); f.smooth = True
+            for l, (a_, b_) in zip(f.loops, ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1))): l[uv].uv = (a_ / nx, 1 - b_ / ny)
     me = bpy.data.meshes.new("ensign"); bm.to_mesh(me); bm.free()
-    for m_ in (red, wht, blue): me.materials.append(m_)
+    m = bpy.data.materials.get("bunting")
+    if not m:                                                                                                 # one cloth for the whole fleet
+        wide, high, rows = painted(flag); img = bpy.data.images.new("flag", wide, high)
+        img.pixels = [c for r in reversed(rows) for px in r for c in (px[0] / 255, px[1] / 255, px[2] / 255, 1.0)]; img.pack()
+        m = mat("bunting", (1, 1, 1), 0.8); tx = m.node_tree.nodes.new("ShaderNodeTexImage"); tx.image = img
+        m.node_tree.links.new(tx.outputs["Color"], m.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
+    me.materials.append(m)
     o = bpy.data.objects.new("ensign", me); bpy.context.collection.objects.link(o); o.location = at; o.parent = parent; o.rotation_euler = (math.pi / 2, 0, math.pi)                        # stood up, flying aft
     wv = o.modifiers.new("wave", "WAVE"); wv.use_normal = False; wv.use_x = True; wv.use_y = False; wv.height = 0.18; wv.width = 1.1; wv.narrowness = 0.6; wv.speed = 0.12; wv.start_position_x = 0.0
     wv.falloff_radius = 0; return o
@@ -259,7 +269,7 @@ n = max(1, min(3, int(spec.get("ships") or 2)))
 FLEET = [((0.0, 0.0), 0.36, 72.0, 10.8, 1), ((-165.0, 190.0), 0.22, 96.0, 13.5, 2), ((-360.0, 380.0), 0.3, 80.0, 12.0, 1)][:n]
 for k, ((x, y), heading, L, B, funnels) in enumerate(FLEET):
     h, dz, hw = ship(L, B, funnels, f"ship{k}")
-    ensign((-0.5 * L - 2.15, 0, dz(0) + 6.8), h)
+    ensign((-0.5 * L - 2.15, 0, dz(0) + 6.8), h, spec.get("flag"))
     sailors(h, dz, hw, L, 14)
     ph = rnd.random() * 6
     for fr in range(1, total + 2, 3):                                                                         # riding at anchor: a slow heave, roll and pitch

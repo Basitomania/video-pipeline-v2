@@ -16,17 +16,29 @@ npm run studio                  # builds it when its code changed, then opens ht
 
 Runs the same tools as the commands below, on the same project files, so both can be used on one film.
 
-- **Overview**: the next thing to do, every stage, chapters, checks, screen time. **Script agent**: what it did at
-  each step and why, and every line's journey from draft to film, with what the checks stopped (`tools/lib/agent.mjs`; it only reads). Under each step: what Claude was asked and what it answered (see "What was asked"). **Script**: each line beside its facts,
-  its recording, and what to check. **Storyboard**: every shot; change its picture, words, 3D set or starting word, mark
-  words on a page, choose the part of an archive film, add a shot or take one out, and draft only that shot. **Preview**: the film or a Short played live from its timeline, before any rendering. **Downloads**:
-  pictures, film, posts and map data waiting for your yes, with licence, source and size. **Corrections**: everything that is
-  not right yet (see "When something is wrong"); **Check now** there shows when each check last ran and what it costs. **Editor**: what the editor measured, what it saw in every shot, how it ruled, and what it was asked. **Publish**: the editor's check, thumbnails, titles, description, Shorts; locked until the editor has seen the film (see "5. The editor's check").
-  **Runs**: live logs, stop, run again, and everything run from a terminal too. **Ideas**: what to make next (see "0. Ideas"). **Evals**: how good the fact-checker is, run by run, and where you add an error it missed (see "Is Claude's work any good?").
-- **The strip** along the bottom is the film: a filled block is a shot rendered as it stands, a hollow one has changed since.
-- **When something is wrong**, pause the Preview and press **Something's wrong** (or N): the note keeps the shot, the moment
+The menu lists a film's pages in the order the work goes: Make, Review, Release. In a narrow window (beside YouTube Studio, say) it sits behind the button at the top left, and the strip is on the Preview only. The Studio answers on this Mac alone, so a phone cannot open it.
+
+- **Overview**: the next thing to do, every stage, chapters, checks, screen time.
+- Make
+  - **Script agent**: what it did at each step and why, and every line's journey from draft to film, with what the checks stopped (`tools/lib/agent.mjs`; it only reads). Under each step: what Claude was asked and what it answered (see "What was asked").
+  - **Script**: each line beside its facts, its recording, and what to check.
+  - **Downloads**: pictures, film, posts and map data waiting for your yes, with licence, source and size.
+  - **Storyboard**: every shot; change its picture, words, 3D set or starting word, mark words on a page, choose the part of an archive film, add a shot or take one out, and draft only that shot.
+- Review
+  - **Preview**: the film or a Short played live from its timeline, before any rendering.
+  - **Editor**: what the editor measured, what it saw in every shot, how it ruled, and what it was asked.
+  - **Corrections**: everything that is not right yet (see "When something is wrong"); fixes that no video has yet are listed on top, with the render they wait for; **Check now** there shows when each check last ran and what it costs.
+- Release
+  - **Publish**: what has to be right before the upload, then YouTube's own upload screens step by step with what to paste at each, and "Mark as uploaded"; locked until the editor has seen the film (see "5. The editor's check").
+  - **Shorts**: one row for each, where it stands (words, your yes, voice, video, editor) and the one next step; hear it with the free test voice, change its words, approve, record, and pick up its file and caption.
+- For every film
+  - **Ideas**: what to make next (see "0. Ideas").
+  - **Runs**: live logs, stop, run again, and everything run from a terminal too.
+  - **Evals**: how good the fact-checker is, run by run, and where you add an error it missed (see "Is Claude's work any good?").
+- **The strip** along the bottom is the film: a filled block is a shot rendered as it stands, a hollow one has changed since. Tab stops at it once; the arrow keys, Home and End move from shot to shot.
+- **When something is wrong**, press **Something's wrong** in the Preview (or N, also while it plays; `<` and `>` change the speed): the note keeps the shot, the moment
   and a picture of it, for the film and for Shorts. Corrections lists your notes together with what the checks found, and the
-  Overview does not say "Ready to upload" while any of it is open. Fix it on the Storyboard or Script page, or have Claude Code
+  Overview does not say "Ready to upload" while any of it is open for the film. What is left before the upload is one list (the film, Corrections, the news, the editor, the package), which the Overview and Publish both show (`tools/lib/left.mjs`); a check you ticked off is called that, never passed. Fix it on the Storyboard or Script page, or have Claude Code
   do it: `node tools/notes.mjs --project projects/<slug>` lists the open notes, and `--fixed N3 --say "what was changed"`
   asks you to look. A note also asks you to look when its shot changes, even after it was closed. Only you close one. Notes
   are in `projects/<slug>/notes.json`, their pictures in `notes/` (`tools/lib/notes.mjs`).
@@ -40,10 +52,11 @@ Runs the same tools as the commands below, on the same project files, so both ca
 - **Record again** (Script page) records a line in the same words, for another reading. It is paid for like any line. The
   recording it had is kept in `audio/.cache/takes/`, and going back to it is free.
 - **Money and downloads** need your yes on a quote. The server checks it, not only the page: a quote is good for one
-  start, for 15 minutes, and only while what it describes has not changed (`studio/actions.mjs`). Your yes is the same
+  start, for 15 minutes, and only while what it describes has not changed (`studio/actions.mjs`). Rendering a film or Short that is up to date asks too: it is free, but Publish may lock until the editor has looked at the new file. Your yes is the same
   approval the commands below ask for (see "Your approval").
 - **Jobs** run one at a time (`studio/jobs.mjs`). Closing the Studio does not stop the one that is running; waiting ones are
   dropped. Logs are in `projects/<slug>/runs/jobs/`.
+- **Leaving a shot or line you have changed** without saving it asks first, whichever way you leave (`studio/web/src/lib/leave.ts`).
 - **Edits** (`tools/lib/edit.mjs`) are saved to every file that holds the words, so `--from report` keeps a changed line, and
   noted in `projects/<slug>/edits.jsonl`, so each can be undone.
 - It answers only to this Mac, and never shows or sends a key. `npm run test:studio -- --project _some-copy` checks
@@ -109,6 +122,41 @@ Read `script.md` before recording: it lists every line the fact-checker rewrote 
 continuity problems with a suggested one-line fix (these are not applied automatically).
 To correct a line, change it in the Studio or in `lines.json`. `--from report` rebuilds the other files without any model call.
 
+### Was this line really checked?
+
+A verdict belongs to the words it was given for. When a line changes, by your hand or by the checker's own rewrite, nobody has checked
+the new words, and the Script page and Corrections say so (`tools/lib/checked.mjs`). A line that passed on the quotation in the fact
+sheet, without its source being opened, is listed too. The checker's own word that it read a source counts only if a page of that
+source (or of the same site) was opened in that request, or the page it names as the place where it read the same words instead.
+
+**Every page Claude opens is kept** in `projects/<slug>/runs/pages/` (on this Mac only), and a program looks for each fact's quotation on
+it (`tools/lib/pages.mjs`, free). It ignores capitals, punctuation and line breaks, and one changed word, number or date is enough to
+fail. So:
+
+- a line whose quotations are all found counts as held against its source, also when the checker lost the page on the way
+- a quotation that is not on its page as written, or a page that would not open, is listed on Corrections, and fact by fact on the Agent page
+- the fact-checker is told which quotations were found, and opens the others first
+
+A PDF, or a page longer than what reached us, can only be read by Claude: then nothing is claimed. Finding the words does not show that they
+mean what the line says. That is still the fact-checker's work.
+
+The checker also hears the script up to the lines it judges, so it does not ask for something the film has just said, and it can name a fact the
+line rests on but does not cite. While the script is written that fact is added by itself; later it is a note, and adding it keeps the check.
+
+```bash
+node tools/script-agent/lines.mjs --project projects/<slug> --estimate    # which lines need it, and the cost
+node tools/script-agent/lines.mjs --project projects/<slug>               # open their sources and compare (paid); changes no line
+node tools/script-agent/lines.mjs --project projects/<slug> --right C1-L4 --why "Page 3 of the treaty says it"   # you checked it yourself
+```
+
+In the Studio: **Check now** on Corrections, or **Fact-check this line** on the Script page. The answers are in `line-checks.json`. **The
+real voice records a line only once its words have passed**, or you have said how you know they are right. The free test voice, another
+reading of the same words (`--again`) and films made before the agent kept its checks are not held up.
+
+Free, on every line (`tools/lib/claims.mjs`): numbers, dates, quotations and names its facts do not hold, a line with no fact, and a
+disputed or weakly sourced fact told as settled. These rules compare words and do not understand them: a wrong person who is also in
+the facts, a reversed meaning or an invented motive passes them, so they do not replace the check above.
+
 ### Does it answer its own question?
 
 Every line can be true and the film still leave out how or why. Two checks look for that (`tools/script-agent/story.mjs`,
@@ -129,6 +177,20 @@ again after it). To only see what is missing:
 node tools/script-agent/story.mjs --project projects/<slug> --estimate    # the cost, and stop
 node tools/script-agent/story.mjs --project projects/<slug>               # check (paid, about $0.15 for a 7-minute film); changes nothing
 ```
+
+### Will people stay?
+
+The film can be true and whole and still lose people in the first half minute. The outline now settles that first (`tools/lib/retention.mjs`, and the
+channel's `style-guide.md`):
+
+- **The opening** is the strongest scene in the whole story, wherever it falls in time. The question of the film is asked within 30 seconds, with at most
+  four dates and figures before it, and the first picture has to be clear on a phone.
+- **The cast**: one or two people to follow, and about one name for every two minutes. Anyone else is called by what they are.
+- **The ending** gives the answer as the last turn of the story. It does not ask the question again or sum up, and its last sentence is 14 words or fewer.
+- **Title and thumbnail** are written before the plan, as the promise the film has to keep.
+
+What can be measured is measured for free, and given to the editor who polishes the chapter. What is left is on Corrections and in the script's checks
+("Keeps people watching"). It is advice: you can tick it off, and nothing is held up by it. It also shows on films made before; their scripts are not changed.
 
 ### Your own changes
 
@@ -160,15 +222,15 @@ node tools/script-agent/onscreen.mjs --project projects/<slug>               # r
 node tools/script-agent/onscreen.mjs --project projects/<slug> --again       # read every shot again, not only what changed
 ```
 
-The status page also checks, for free, that the numbers on screen are in the facts behind them.
+The status page also checks, for free, that the numbers on screen are in the facts behind them. Whatever the checker calls wrong is
+listed, chapter titles, map titles and words without a number included.
 
 The checker knows the fact sheet, the titles of its sources and the page or post on screen, so it can flag something true that
 none of them says. In the Studio, press **This is right** beside the note (on the Overview or the shot itself) and say how you
 know. The note goes, your reason is kept in `onscreen-right.json`, and nothing is rendered or paid for again. It holds for
 those words only: change them, their line or their facts and the check speaks up again. Undo it on the shot.
 
-The Script page has the same button for a number or quotation in a spoken line that its facts do not hold, such as a number
-worked out from two dates. Those answers are kept in `script-right.json`.
+The Script page has the same button for what the checks say about a spoken line, such as a number worked out from two dates. Those answers are kept in `script-right.json`.
 
 ## Your approval
 
@@ -510,7 +572,7 @@ the mix and the checks read that list.
 | Set | Shows | Options in `scene3d` |
 |---|---|---|
 | `study` | a lamp-lit desk at night | `people` seats two figures (a signing, a meeting); `shot: "page"` goes close, `paper` lays a scene's real page on it; `room` study/hotel |
-| `warship` | white gunboats off a jungle coast, 1875-1925 | `ships` 1-3 |
+| `warship` | white gunboats off a jungle coast, 1875-1925 | `ships` 1-3, `flag` none/american/british/french/russian/dutch |
 | `chamber` | a legislature | |
 | `street` | a town street, 1840-1930 | `style` european/colonial, `crowd`, `time` |
 | `harbour` | a quay with a ship alongside, 1600-1935 | `ship` steam/sail, `ships` 1-3, `crowd`, `time`, `land` temperate/jungle |
@@ -524,10 +586,13 @@ the mix and the checks read that list.
 `crowd` is `none`, `few`, `crowd` (a gathering) or `troops`; `time` is `day` or `night`. For example
 `{ "set": "street", "style": "colonial", "crowd": "troops", "date": "3 November 1903", "place": "Colón" }`.
 
-**A town** takes the same spec as a city shot (above), but inside `scene3d`, and stands on the same street plan. `city.mjs` fetches plans only
-for scenes that are city shots, so fetch it first and then make the scene a `scene3d`. Without the plan, `render.mjs` says so and leaves the
-shot out. `year` before 1950 caps the storeys; `glow` lights the square at the focus red. Put towns in by hand: the script agent has no
-field for where a town is.
+**A town** takes the same spec as a city shot (above), but inside `scene3d`, and stands on the same street plan, which `city.mjs` fetches for it too
+(after your yes). The script agent can stage one, and in the Studio you paste its place on the map in Storyboard. A town that does not say
+where it is, or whose plan is not here, is not rendered. `year` before 1950 caps the storeys; `glow` lights the square at the focus red. The
+shot says "today's street plan" and credits OpenStreetMap, and so does the description.
+
+**A warship flies a flag only when you say whose she is.** `flag` is a navy's ensign, drawn in `flags.py`; without it there is none. Navies whose
+ensign carries arms or an eagle (Germany, Italy, Spain) are not in the list, rather than drawn wrong.
 
 **Views.** Every set has three to six cameras, chosen with `view`: study `wide lamp over desk high far`, warship `wide bow
 broadside high horizon`, chamber `wide rostrum speaker members high`, street `wide high low side back tower`, harbour
@@ -598,6 +663,9 @@ The last look before a film goes out. It changes nothing in the film; it says wh
   drops what the first got wrong or what is only taste.
 - **Your answers**: a *measured fault* goes away only with a new render. A *point to answer* is either turned into a correction or stays as it is, with
   your reason; the editor is told and does not raise it again. A *suggestion* waits for nobody.
+- **Fixed is not yet in the video**: a fix changes the plan, and the video only with the next render. Every point, and every note on Corrections, says which: "Not in the
+  video yet" or "In the video". It is worked out shot by shot, from what each render showed (`runs/rendered/`), and not from whether a note is closed. After a new
+  render, Publish lists what the editor found in the last one until it has looked again.
 - **The lock**: until the file that is there now has been looked at and nothing is left to fix or answer, the Studio shows no copy
   buttons on Publish and hands out no files, and the review pages in `out/package/` say why. A new render locks it again; then only the shots that
   look or sound different are paid for. It cannot stop you from uploading the file in `out/` by hand.
@@ -631,12 +699,17 @@ sources and credits that fits YouTube's 5,000 characters, tags, and subtitles on
 the page to review it on: the thumbnails as small as people see them, copy buttons, checks and the upload steps.
 Nothing is uploaded.
 
+- **In the Studio**, Publish is a checklist in the order YouTube Studio asks. A tick is for what was there when you ticked it: if the description, a thumbnail or
+  the subtitles change later, that step says so. Give it the video's link at the end ("Mark as uploaded"; Shorts have the same): the film's page then links to it, the
+  captions use its title, and after the upload it lists what changed since. A new render cannot replace the file of a video on YouTube, and it says that too.
+  Kept in `projects/<slug>/published.json` (`tools/lib/published.mjs`). Nothing talks to YouTube.
 - **The words** are in `projects/<slug>/upload.json`, written by the script agent's `package` stage (a few cents; for
   an existing project: `run.mjs ... --from package`). Every title and thumbnail names the facts it rests on. Edit it by
   hand and run the command again.
 - **Thumbnails** (`remotion/src/thumbnail.tsx`) use the film's own pictures in three layouts: `person` (someone lifted
   off their photo by macOS, on this machine: `tools/assets/cutout.swift`), `scene` (a filled map, a 3D scene or a photo)
-  and `document` (the real page with its marked words).
+  and `document` (the real page with its marked words). A is the one to bet on, and shows a face if the film has one. The checks point out more than
+  four words, a word its own title already says, and a long word that is slow to read.
 - **Chapters**: YouTube shows them only from three stamps up, at least 10 seconds apart. A film with fewer chapters gets
   more stops from `extra_chapters`.
 - **Sources and credits**: shortened step by step to fit. Public-domain pictures become one line; posts and licences that
@@ -648,18 +721,22 @@ Nothing is uploaded.
 ```bash
 node tools/script-agent/shorts.mjs --project projects/<slug> --estimate   # what writing them costs; without --estimate it writes them (paid)
 node tools/shorts.mjs --project projects/<slug> --list                    # check the words, lengths and the voice cost (free)
-node tools/shorts.mjs --project projects/<slug> --mock --draft            # watch them with a free test voice
+node tools/shorts.mjs --project projects/<slug> --mock --plan             # hear them in the Studio's Preview with a free test voice, seconds
+node tools/shorts.mjs --project projects/<slug> --mock --draft            # the same as video files, half size
 node tools/approve.mjs shorts --project projects/<slug>                   # your yes to their words and pictures
 node tools/shorts.mjs --project projects/<slug> --voice --open            # real voice (paid), finished videos, review page
 ```
 
-A Short is not cut out of the film. Each tells one story of its own in 60 to 90 seconds, using only the film's
-`facts.json`, in a layout made for a phone. Three to five a film is plenty.
+A Short is not cut out of the film. Each tells one small story of its own in 30 to 45 seconds, using only the film's
+`facts.json`, in a layout made for a phone. It settles what its first line opens, and leaves the film's own question to the film. Three to five a film is plenty.
 
 - **The words and pictures** are in `projects/<slug>/shorts.json`, from the script agent (one call writes, a second checks
   every line against the facts) or by hand. A scene with `"from": "C1-S3"` takes that film scene whole: its photo, page,
   map, film or 3D set; whatever the Short's scene says itself wins, so change the Short and not the film. `"picture"` shows a picture the film never does:
   its name in the film's `assets/assets.json`, with a `"visual"`. `"credit"` puts a shorter credit on a page or photo. `--list` flags a number or quotation that the cited facts do not hold.
+- **In the Studio** the Shorts page does all of this. Say there what the film is called on YouTube: every caption sends people to it by that name
+  (`title_used` in `upload.json`). An edit is refused when the tool would refuse it, noted in `edits.jsonl`, and can be undone. Only a line that changed is paid for again.
+  Where a Short stands is worked out in `tools/lib/shorts-now.mjs`.
 - **Each Short is a small project**, `projects/<slug>/shorts/<slug>-S1/`, rebuilt from `shorts.json` every time, so do not
   edit it. Voice, plan, kept shots, 3D and checks work as for a film. A line said as in the film reuses its recording.
 - **The tall layout** (`remotion/src/size.ts`, `shots/Tall.tsx`): photos fill the screen, pages open on their marked lines,
@@ -685,7 +762,7 @@ scene it names), every approved download with its licence, and the checks it ran
 | Script | outputs written, known visual types, every scene tied to a line, lines cite facts, what is on screen rests on facts and was read, your own changes that did not fit |
 | Assets | every photo scene has a picture, listed files exist, credits recorded |
 | Voice | every line has audio, audio matches the current script, no empty lines, lengths agree |
-| Plan | no black gaps, last shot runs to the end, no dropped scenes, fallbacks and placeholders, 3D rendered in Blender, mix length |
+| Plan | no black gaps, last shot runs to the end, words on screen can be read in time, no more than three pages of text in a row, no dropped scenes, fallbacks and placeholders, 3D rendered in Blender, mix length |
 | Render | length matches the timeline, -14 LUFS, peaks under -1 dBFS, no black frames, chapter list |
 
 The status page shows the five stages (done, stale, failed, not run) with time and spend, what needs you (failed

@@ -23,7 +23,8 @@
 //
 // The API key comes from ELEVENLABS_API_KEY or video-pipeline/.env. It is never printed.
 // A project's voice is paid for only once its script is approved: node tools/approve.mjs script --project projects/<slug>
-// (--mock, --dry-run and --audition do not ask). Each line's audio is cached by its text and voice settings, so a re-run only pays for changed lines.
+// (--mock, --dry-run and --audition do not ask), and only for lines that were fact-checked as they read now (tools/lib/checked.mjs).
+// Each line's audio is cached by its text and voice settings, so a re-run only pays for changed lines.
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -31,6 +32,7 @@ import { fileURLToPath } from "node:url";
 import { startRun } from "../lib/runlog.mjs";
 import { checkVoice } from "../lib/checks.mjs";
 import { requireScript } from "../lib/approvals.mjs";
+import { requireChecked } from "../lib/checked.mjs";
 import { parseLimit } from "../lib/budget.mjs";
 import { keyOf as keyFor, setAside, useTake } from "../lib/takes.mjs";
 
@@ -126,7 +128,7 @@ if (args["dry-run"]) {
   // What is still to pay for, given what is kept: --dry-run --json --voice <id>
   if (args.json) {
     const id = args.voice ?? env("ELEVENLABS_VOICE_ID"), todo = unrecorded(path.join(project, "audio"), id), n = chars(todo.map((l) => l.text));
-    console.log(JSON.stringify({ voice: id ?? null, lines: lines.length, todo: todo.map((l) => l.id), chars: n, usd: +((n / 1000) * PRICE_PER_1K).toFixed(3) }));
+    console.log(JSON.stringify({ voice: id ?? null, lines: lines.length, todo: todo.map((l) => l.id), fresh: todo.map((l) => l.id).filter((x) => !again.has(x)), chars: n, usd: +((n / 1000) * PRICE_PER_1K).toFixed(3) }));
     process.exit(0);
   }
   console.log(`${lines.length} lines, ${chars(lines)} characters (${money(chars(lines))}).`);
@@ -358,6 +360,8 @@ if (args.take) {
 }
 if (!args.mock) {
   const todo = unrecorded(outDir, voiceId), n = chars(todo.map((l) => l.text)), usd = (n / 1000) * PRICE_PER_1K;
+  // New words are recorded once somebody has held them against their source. Another reading of the same words asks nothing.
+  if (linesJson) requireChecked(project, todo.map((l) => l.id).filter((id) => !again.has(id)));
   if (todo.length && project) requireScript(project);
   if (args["max-usd"] && usd > parseLimit(args["max-usd"])) throw new Error(`Not started: ${todo.length} lines are still to record, ${n} characters, ${money(n)}. The limit is $${args["max-usd"]}.`);
 }

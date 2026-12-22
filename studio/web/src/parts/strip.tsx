@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 import { cn } from "cn";
 import { notesOf, type Project } from "@/lib/api";
 import { clock, kind } from "@/lib/format";
@@ -6,20 +6,22 @@ import { clock, kind } from "@/lib/format";
 // The whole film, one block for each shot, as wide as it is long. Filled: rendered as it stands. Hollow: changed since, so
 // it will be rendered again. It is on every page of a project and always means the same thing.
 export function Strip({ p, selected, frame, onPick }: { p: Project; selected?: string | null; frame?: number | null; onPick: (id: string, frame: number) => void }) {
-  const box = useRef<HTMLDivElement>(null), [over, setOver] = useState<{ id: string; x: number } | null>(null);
+  const box = useRef<HTMLDivElement>(null), [stop, setStop] = useState<string | null>(null), [over, setOver] = useState<{ id: string; x: number } | null>(null);
   if (!p.film || !p.shots.length) return null;
   const total = p.film.frames, level = Object.fromEntries([...p.scenes.map((s) => [s.id, s.level]), ...notesOf(p, () => true).map((n) => [n.shot, "fail"])]), hot = over && p.shots.find((s) => s.id === over.id), todo = p.shots.filter((s) => !s.rendered).length;
+  // One stop for Tab, whatever the number of shots: where you last were in the strip, else the shot that is chosen. The arrows go from shot to shot.
+  const at = Math.max(0, p.shots.findIndex((s) => s.id === (stop ?? selected))), step = (e: KeyboardEvent) => { const i = p.shots.findIndex((s) => s.id === (e.target as HTMLElement).dataset.shot), to = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: p.shots.length - 1 }[e.key]; if (i < 0 || to === undefined || e.metaKey || e.altKey || e.ctrlKey) return; e.preventDefault(); (box.current?.querySelectorAll("[data-shot]")[to] as HTMLElement | undefined)?.focus(); };
   return (
     <div className="relative border-t bg-rail px-4 pt-2 pb-3">
-      <div className="mb-1 flex h-5 text-xs text-muted-foreground">{p.film.chapters.map((c, i) => { const end = p.film!.chapters[i + 1]?.start ?? p.film!.seconds; return <span key={c.id} className="truncate pr-3" style={{ width: `${((end - c.start) / p.film!.seconds) * 100}%` }}>{c.title}</span>; })}</div>
-      <div ref={box} className="relative flex h-9 gap-px" role="listbox" aria-label="Shots in the film" onMouseLeave={() => setOver(null)}>
-        {p.shots.map((s) => <button key={s.id} role="option" aria-selected={s.id === selected} aria-label={`${s.id}, ${kind(s.visual)}, ${(s.frames / p.film!.fps).toFixed(1)} seconds${s.rendered ? "" : ", changed since the last render"}`}
-          onMouseEnter={(e) => { const r = e.currentTarget.getBoundingClientRect(), b = box.current!.getBoundingClientRect(); setOver({ id: s.id, x: r.left - b.left + r.width / 2 }); }} onFocus={(e) => { const r = e.currentTarget.getBoundingClientRect(), b = box.current!.getBoundingClientRect(); setOver({ id: s.id, x: r.left - b.left + r.width / 2 }); }} onBlur={() => setOver(null)}
-          onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onPick(s.id, Math.min(s.from + s.frames - 1, s.from + Math.round(((e.clientX - r.left) / r.width || 0) * s.frames))); }}
+      <div className={cn("mb-1 flex h-5 text-xs text-muted-foreground", !todo && "max-md:hidden")}>{p.film.chapters.map((c, i) => { const end = p.film!.chapters[i + 1]?.start ?? p.film!.seconds; return <span key={c.id} className="truncate pr-3 max-md:invisible" style={{ width: `${((end - c.start) / p.film!.seconds) * 100}%` }}>{c.title}</span>; })}</div>
+      <div ref={box} className="relative flex h-9 gap-px" role="listbox" aria-orientation="horizontal" aria-label="Shots in the film" onKeyDown={step} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setStop(null); }} onMouseLeave={() => setOver(null)}>
+        {p.shots.map((s, i) => <button key={s.id} data-shot={s.id} tabIndex={i === at ? 0 : -1} role="option" aria-selected={s.id === selected} aria-label={`${s.id}, ${kind(s.visual)}, ${(s.frames / p.film!.fps).toFixed(1)} seconds${s.rendered ? "" : ", changed since the last render"}`}
+          onMouseEnter={(e) => { const r = e.currentTarget.getBoundingClientRect(), b = box.current!.getBoundingClientRect(); setOver({ id: s.id, x: r.left - b.left + r.width / 2 }); }} onFocus={(e) => { setStop(s.id); const r = e.currentTarget.getBoundingClientRect(), b = box.current!.getBoundingClientRect(); setOver({ id: s.id, x: r.left - b.left + r.width / 2 }); }} onBlur={() => setOver(null)}
+          onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onPick(s.id, !e.detail ? s.from : Math.min(s.from + s.frames - 1, s.from + Math.round(((e.clientX - r.left) / r.width || 0) * s.frames))); }}
           style={{ flexGrow: s.frames, flexBasis: 0 }} className={cn("relative min-w-0 rounded-[3px] transition-colors", s.rendered ? (s.visual === "chapter_card" ? "bg-foreground/12 hover:bg-foreground/30" : "bg-foreground/25 hover:bg-foreground/45") : "border border-foreground/45 hover:bg-foreground/15", s.id === selected && "!border-primary !bg-primary")}>
           {["warn", "fail"].includes(level[s.id]) && <i className={cn("absolute inset-x-0 -bottom-1.5 mx-auto size-1 rounded-full", level[s.id] === "fail" ? "bg-fail" : "bg-warn")} />}</button>)}
         {frame != null && <i className="pointer-events-none absolute -inset-y-1 w-0.5 rounded bg-primary shadow-[0_0_0_1.5px_var(--rail)]" style={{ left: `${(frame / total) * 100}%` }} />}
-        {hot && <div className="pointer-events-none absolute bottom-12 z-30 w-56 -translate-x-1/2 overflow-hidden rounded-lg border bg-popover shadow-xl shadow-black/40" style={{ left: `clamp(7rem, ${over!.x}px, calc(100% - 7rem))` }}>
+        {hot && <div className="pointer-events-none absolute bottom-12 z-30 max-md:hidden w-56 -translate-x-1/2 overflow-hidden rounded-lg border bg-popover shadow-xl shadow-black/40" style={{ left: `clamp(7rem, ${over!.x}px, calc(100% - 7rem))` }}>
           {p.thumbs[hot.id] && <img src={`/media/project/${p.slug}/runs/${p.thumbs[hot.id]}`} alt="" className="aspect-video w-full bg-well object-cover" />}
           <div className="px-3 py-2 text-[13px]"><b className="font-medium">{kind(hot.visual)}</b><span className="float-right text-muted-foreground">{clock(hot.from / p.film.fps)}</span><div className="text-muted-foreground">{hot.id} · {(hot.frames / p.film.fps).toFixed(1)} s{hot.rendered ? "" : " · changed"}</div></div></div>}
       </div>
