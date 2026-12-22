@@ -13,7 +13,7 @@ const WHY = { changed: "The shot has changed since you wrote this.", fixed: "Sai
 const tell = async (slug: string, id: string, body: object, done: string) => { try { await api(`/projects/${slug}/notes/${id}`, "POST", body); await refresh(slug); toast.success(done); return true; } catch (e) { toast.error((e as Error).message); return false; } };
 
 // A few words, and a button. Enter with Cmd or Ctrl saves, Escape gives up.
-function Say({ label, hint, start = "", need = true, button, save, close }: { label: string; hint?: string; start?: string; need?: boolean; button: string; save: (t: string) => Promise<boolean>; close: () => void }) {
+export function Say({ label, hint, start = "", need = true, button, save, close }: { label: string; hint?: string; start?: string; need?: boolean; button: string; save: (t: string) => Promise<boolean>; close: () => void }) {
   const [text, setText] = useState(start), [busy, setBusy] = useState(false), ok = !need || text.trim().length > 2;
   const go = async () => { if (!ok || busy) return; setBusy(true); if (await save(text)) close(); else setBusy(false); };
   return <form onSubmit={(e) => { e.preventDefault(); void go(); }} onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Escape") close(); if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void go(); } }}>

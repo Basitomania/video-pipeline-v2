@@ -2,7 +2,7 @@
 // in no Git repository) and holds no key. Read by the Studio, to see why a step did what it did and what to ask differently.
 //
 //   index.jsonl             one line per request: stage, step, when, model, effort, cost, time, and the line of code that wrote it
-//   001-outline.json        the whole of it: instructions, question, answer, searches
+//   001-outline.json        the whole of it: instructions, question, answer, and every tool it used with what came back (`searches`, calls.mjs)
 //   001-editor-look-1.1.jpg the pictures that went with it; only the last KEEP runs with pictures hold on to theirs
 //
 // With $SHOW_REQUESTS=<folder> a request is written there and never sent: the program then waits for an answer that does not come,
@@ -44,7 +44,7 @@ export function keepRequest({ stage, from, model, effort, system, messages, tool
     body = { system, question: blocks.map((b) => (b.type ? part(b) : b)), tools: (tools ?? []).map((t) => `${t.name}${t.max_uses ? `, up to ${t.max_uses} times` : ""}${t.max_content_tokens ? `, the first ${t.max_content_tokens.toLocaleString("en-US")} tokens of a page` : ""}`), form: form ?? null };
     if (SHOW) write({ head: {}, body: {} });
   });
-  return { done: ({ answer, searches, usd, ms }) => body && safe(() => write({ head: { ms, usd }, body: { answer, searches } })), failed: (e, usd) => body && safe(() => write({ head: { ms: Date.now() - t0, usd, error: String(e?.message ?? e).slice(0, 600) }, body: {} })) };
+  return { done: ({ answer, searches, usd, ms }) => body && safe(() => write({ head: { ms, usd }, body: { answer, searches } })), failed: (e, usd, searches) => body && safe(() => write({ head: { ms: Date.now() - t0, usd, error: String(e?.message ?? e).slice(0, 600) }, body: { searches } })) };
 }
 // Pictures are large: only the last few runs that sent some keep theirs.
 function tidy(root, mine) {

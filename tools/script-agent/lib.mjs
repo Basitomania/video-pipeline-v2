@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import path from "node:path";
+import { callsOf } from "../lib/calls.mjs";
 import { keepPages, pagesIn } from "../lib/pages.mjs";
 import { currentRun } from "../lib/runlog.mjs";
 
@@ -63,16 +64,16 @@ async function inWords({ schema, prompt, ...request }) {
 // Sends it, and keeps what was asked and answered (lib/requests.mjs).
 async function send({ from, ...r }) {
   const kept = keepRequest({ stage: r.stage, from, model: MODEL, effort: r.effort ?? "high", system: r.system, messages: [{ role: "user", content: r.prompt }, ...(r.then ?? [])], tools: r.tools, form: r.schema ? z.toJSONSchema(r.schema) : null }), t0 = Date.now(), from_ = ledger.length;
+  const got = [], calls = () => callsOf(got, r.tools?.find((t) => t.name === "web_fetch")?.max_content_tokens); // what came before it broke off, too
   const cost = () => +ledger.slice(from_).filter((l) => l.stage === r.stage).reduce((n, l) => n + costOf(l), 0).toFixed(4);
   try {
-    const a = await converse(r);
-    kept.done({ answer: a.text, usd: cost(), ms: Date.now() - t0, searches: a.content.filter((b) => b.type === "server_tool_use").map((b) => ({ tool: b.name, what: b.input?.query ?? b.input?.url ?? "" })) });
+    const a = await converse({ ...r, content: got });
+    kept.done({ answer: a.text, usd: cost(), ms: Date.now() - t0, searches: calls() });
     return a;
-  } catch (e) { kept.failed(e, cost()); throw e; }
+  } catch (e) { kept.failed(e, cost(), calls()); throw e; }
 }
-async function converse({ stage, system, prompt, tools, effort = "high", schema, maxContinuations = 6, then = [] }) {
+async function converse({ stage, system, prompt, tools, effort = "high", schema, maxContinuations = 6, then = [], content = [] }) {
   const asked = [{ role: "user", content: prompt }, ...then];
-  const content = [];
   let final;
   const t0 = Date.now();
   for (let i = 0; i <= maxContinuations; i++) {

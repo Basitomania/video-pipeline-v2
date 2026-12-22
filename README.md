@@ -33,7 +33,8 @@ The menu lists a film's pages in the order the work goes: Make, Review, Release.
   - **Shorts**: one row for each, where it stands (words, your yes, voice, video, editor) and the one next step; hear it with the free test voice, change its words, approve, record, and pick up its file and caption.
 - For every film
   - **Ideas**: what to make next (see "0. Ideas").
-  - **Runs**: live logs, stop, run again, and everything run from a terminal too.
+  - **Runs**: live logs, stop, run again. A run started in a terminal or by Claude is shown while it goes too, with its output and what it has
+    cost; it is stopped where it was started. While an eval runs that way, the Studio does not start the same set again.
   - **Evals**: how good the fact-checker is, run by run, and where you add an error it missed (see "Is Claude's work any good?").
 - **The strip** along the bottom is the film: a filled block is a shot rendered as it stands, a hollow one has changed since. Tab stops at it once; the arrow keys, Home and End move from shot to shot.
 - **When something is wrong**, press **Something's wrong** in the Preview (or N, also while it plays; `<` and `>` change the speed): the note keeps the shot, the moment
@@ -240,6 +241,7 @@ Paid and final steps refuse to run until you have approved exactly what there is
 node tools/approve.mjs --project projects/<slug>             # what is approved, changed or waiting
 node tools/approve.mjs script --project projects/<slug>      # before the voice is recorded
 node tools/approve.mjs pictures --project projects/<slug>    # before downloading; also: film, posts, maps
+node tools/approve.mjs 3d --project projects/<slug>          # each 3D shot, by eye: also before the full-size film
 node tools/approve.mjs cut --project projects/<slug>         # before the full-size film
 node tools/approve.mjs shorts --project projects/<slug>      # before a Short's voice and video
 ```
@@ -571,9 +573,9 @@ the mix and the checks read that list.
 
 | Set | Shows | Options in `scene3d` |
 |---|---|---|
-| `study` | a lamp-lit desk at night | `people` seats two figures (a signing, a meeting); `shot: "page"` goes close, `paper` lays a scene's real page on it; `room` study/hotel |
+| `study` | a desk by lamplight in a book-lined room with a fire, at night | `people` seats two figures, one writing (a signing, a meeting); `shot: "page"` goes close, `paper` lays a scene's real page on it; `room` study/hotel |
 | `warship` | white gunboats off a jungle coast, 1875-1925 | `ships` 1-3, `flag` none/american/british/french/russian/dutch |
-| `chamber` | a legislature | |
+| `chamber` | the United States Senate in session, 1859-1949, after photographs of its chamber; no other legislature | |
 | `street` | a town street, 1840-1930 | `style` european/colonial, `crowd`, `time` |
 | `harbour` | a quay with a ship alongside, 1600-1935 | `ship` steam/sail, `ships` 1-3, `crowd`, `time`, `land` temperate/jungle |
 | `dig` | a canal or railway cutting, 1860-1914 | `state` working/abandoned, `land` jungle/dry |
@@ -599,7 +601,7 @@ broadside high horizon`, chamber `wide rostrum speaker members high`, street `wi
 `wide high water cargo across gangway`, dig `wide high floor machine bench rim`, march `wide low high side`, town `wide low high`, hotel `rise street window`, station
 `platform meet wide`, gold `push slide top`. The dig has the same cameras in both states,
 so one shot can follow the other: the same cutting, years later. Its machines follow photographs of the French works in
-Panama (named in `dig.py`). Street, harbour, dig and march also take `variant` (1, 2, 3...): another town, port or stretch of line of the
+Panama (named in `dig.py`), the study follows photographs of private libraries of about 1900 (named in `indoors.py`), and the chamber photographs of the Senate's room of about 1880 and 1901 (named in `chamber.py`). Street, harbour, dig and march also take `variant` (1, 2, 3...): another town, port or stretch of line of the
 same kind, with other houses, colours, ships, cargo, light and people. The script agent sets both: no view of a set twice
 (except, after three minutes, by the other light or with other people), at most two scenes of one set in a row, and the
 same place always looks the same.
@@ -613,6 +615,17 @@ A stamp whose year does not suit the set is refused (no gas lamps in 1964, no st
 and chamber can also be drawn live in the browser, more simply; for any other set the shot shows its stamp on a plain ground until its clip is rendered.
 To add a set: a script in `tools/render3d/`, an entry in that list, and its name in `remotion/src/types.ts`.
 
+**Your eye on the 3D.** No program can tell whether a 3D shot is good enough, so the whole, full-size film waits until you have
+said so of every one (`tools/lib/looks.mjs`). The Studio's 3D page plays each beside a benchmark: a shot of yours, from any film, that
+the others have to live up to ("Use as benchmark"). "Redo" asks what is wrong and puts it on Corrections; "Good" closes that. A draft is
+enough to judge by. A yes holds for the finished clip, a reworded stamp and a longer shot, and is asked for again when the set, its camera or its code changes. Drafts, chapters,
+single shots and `--no-3d` do not ask, and a Short is approved as a whole. What makes a set good enough: it is plain at once what to look at; something is close to the
+camera and haze in the distance; the light comes from one side; something moves; no blank face close up, and no large part of the picture empty
+or black. Build it from real photographs, and name them in its script, as `dig.py` does.
+
+**When Blender fails.** A scene whose script stops, or that comes out with frames missing, is named with its reason, its old clip is kept, and the others are still rendered. A
+draft goes on without it; the full-size film stops there.
+
 **Draft and finished 3D.** A preview or film first renders the Blender clips it is missing: with `--draft`, half-size
 ones (about a minute a shot), kept apart in `assets/render3d/draft/`; otherwise the finished ones (2 to 8 minutes a
 shot, about 9 for the dig). `--no-3d` skips that. A clip is redone only when what Blender draws changes (`tools/render3d/clips.mjs`): not for
@@ -620,16 +633,17 @@ a reworded stamp or a slightly shorter shot. A film never passes off a draft as 
 
 **Cinematic look (default for 3D).** Blender renders get depth haze, bloom, a slight lens fringe and a film grade
 (warmer highlights, teal-leaning blacks, less saturation, AgX High Contrast), built in the compositor from the depth
-pass (`cinematic()` in `tools/render3d/common.py`; no volumetrics, so no grain). The study and chamber keep their lamp and skylight with a glow. The overlay adds 2.39:1 letterbox bars, with the
+pass (`cinematic()` in `tools/render3d/common.py`; no volumetrics, so no grain). The study and chamber keep a glow round the lamp and the glass ceiling. The overlay adds 2.39:1 letterbox bars, with the
 date stamp in the top bar and captions in the bottom one. `"look": "clean"` in a scene3d spec keeps the plain look.
 
 Every set has a Blender script of its name in `tools/render3d/`. They share `common.py` (materials, camera, the film look), `kit.py` (people,
-buildings, lamps, water, sky) and `flora.py` (jungle, hills, cloud, smoke). What Blender gives over drawing live
+buildings, lamps, water, sky), `flora.py` (jungle, hills, cloud, smoke) and `indoors.py` (people at a desk or on their feet, with faces, hair, collars and
+hands; books, carpets, wallpaper, curtains, armchairs, a fire). What Blender gives over drawing live
 in the browser: bevelled edges, real materials (wood grain, leather, brass, paper), lamp light with soft shadows and
 ambient occlusion, depth of field, and figures fused into smooth single bodies. After `plan.mjs`, run
 
 ```bash
-node tools/render3d/render.mjs --project projects/<slug>   # per frame on an M4 Pro: study ~1.3 s, chamber ~2.4 s, warship ~6 s (animated sea)
+node tools/render3d/render.mjs --project projects/<slug>   # per frame on an M4 Pro: study ~2 s, chamber ~1.4 s, warship ~6 s (animated sea)
 ```
 
 then `plan.mjs` again: it plays `assets/render3d/<scene>.mp4` under the shot's stamp and figure. A scene re-renders only
@@ -800,12 +814,25 @@ The tests above use made-up answers, so they say nothing about that. Evals do: c
 ```bash
 node tools/evals/fact-check.mjs --list                        # the sets
 node tools/evals/fact-check.mjs --set <set> --estimate        # what a run costs
+node tools/evals/fact-check.mjs --set <set> --context         # copy the script, facts and quotation checks from the film (free)
 node tools/evals/fact-check.mjs --set <set> [--repeat 3]      # run it (paid), and compare it with the last run
 ```
 
 **The fact-checker** gets lines with known errors among lines that are right, with the very instructions and pages it has for a film
 (`tools/script-agent/fact-check.mjs`). It is scored on what it catches *and* on what it flags for nothing, each with the range the true
 figure is likely in. A comparison names every case that got better or worse, and says when the difference can be chance.
+
+It gets what a film's check gets beside the lines: the script of that chapter, the other facts from the same sources, and whether a
+program found each quotation on its page. `--set <set> --context` copies them from the film into the set, for free; a set made by **Add a
+missed error** has them already. Do it again after a run: the pages that run opened then count for the quotations. The lines of the eval
+stand in the script as they are asked about, and a line that cites a fact the set has wrong is left out, so no answer is given away. A
+quotation that was made wrong is reported as not on its page, as it would be in a film. A comparison says when two runs were not shown the same.
+
+**How it got there** is kept too: every tool call in order (the pages it opened, what it searched for, the code it ran), with what came
+back or why it failed, tied to the lines that rest on it. The Evals page shows them under **Tool calls**, and warns of a line called wrong
+without being confirmed at a source, a page that did not open or was asked for twice, and a check that ran out of pages. A search made from
+code comes back locked, so what that code printed cannot be shown. The calls are read from `runs/requests/`, so they are on the Mac that
+ran it, and `tools/lib/calls.mjs` says what each one holds. Runs from before 22 December 2026 have only the addresses and the search words.
 
 It also counts how many lines were really checked at their source. A chapter's check may open a page for each source it cites (up to 22),
 one at a time. In some cases the research itself is wrong (`sheet`), so the line agrees with it and only the source shows the mistake.
@@ -842,7 +869,7 @@ Commit after each approved step (script, pictures, cut), so any version can be b
 - `tools/voice/`: ElevenLabs narration
 - `tools/assemble/`: the shared plan (`plan.mjs`), the evidence board layout (`board.mjs`), the music mix (`music.py`), the shot cache (`segments.mjs`) and the Remotion wrapper (`remotion.mjs`)
 - `tools/audio/vendor/`: the backup synthesized music and mixer, from explainer-video (MIT)
-- `tools/render3d/`: the 3D sets (a Blender script each, sharing `common.py`, `kit.py` and `flora.py`), the list of them (`clips.mjs`) and the renderer (`render.mjs`)
+- `tools/render3d/`: the 3D sets (a Blender script each, sharing `common.py`, `kit.py`, `flora.py` and `indoors.py`), the list of them (`clips.mjs`) and the renderer (`render.mjs`)
 - `tools/lib/`: what the steps share: approvals, spending limit, checks, run log, edits, notes, the editor's lock
 - `tools/evals/`: how good the fact-checker is
 - `remotion/`: the Remotion project (composition and shot components)

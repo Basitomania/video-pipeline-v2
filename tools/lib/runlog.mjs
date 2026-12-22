@@ -13,6 +13,7 @@
 // (append), so a crash loses nothing logged before it.
 import fs from "node:fs";
 import path from "node:path";
+import { keepOutside } from "./outside.mjs";
 
 let current = null;
 export const currentRun = () => current;
@@ -65,12 +66,14 @@ export function startRun(project, stage, { tool = stage, argv = process.argv.sli
   console.error = capture("error");
 
   write({ type: "start", argv: redactArgv(argv) });
+  const seen = keepOutside(path.resolve(project), { run, tool, argv: redactArgv(argv) }); // shown in the Studio while it goes, when that did not start it
 
   const end = (status, extra = {}) => {
     if (ended) return;
     ended = true;
     console.warn = orig.warn; console.error = orig.error;
     write({ type: "end", status, ms: Date.now() - t0, cost_usd: +spent.toFixed(4), warnings, errors, failed_checks: failedChecks, ...extra });
+    seen?.({ ended: new Date().toISOString(), status, cost: +spent.toFixed(4) });
     if (current === api) current = null;
   };
   process.on("exit", (code) => end(code === 0 ? "ok" : "failed", code ? { code } : {}));
@@ -91,7 +94,7 @@ export function startRun(project, stage, { tool = stage, argv = process.argv.sli
       try { const r = await fn(); api.step(step, { ms: Date.now() - s, ...f }); return r; }
       catch (e) { api.step(step, { status: "failed", ms: Date.now() - s, msg: String(e?.message ?? e).slice(0, 500), ...f }); throw e; }
     },
-    cost(usd, f = {}) { if (!usd) return; spent += usd; write({ type: "cost", cost_usd: +usd.toFixed(4), ...f }); },
+    cost(usd, f = {}) { if (!usd) return; spent += usd; write({ type: "cost", cost_usd: +usd.toFixed(4), ...f }); seen?.({ cost: +spent.toFixed(4) }); },
     check(c) { if (!c.ok) failedChecks++; write({ type: "check", name: c.name, ok: !!c.ok, level: c.level ?? (c.ok ? "ok" : "fail"), detail: c.detail ?? "", step: c.step }); },
     checks(list) { for (const c of list) api.check(c); return list; },
     approval(f) { write({ type: "approval", ...f }); },
@@ -106,3 +109,19 @@ export function readEvents(project) {
   if (!fs.existsSync(file)) return [];
   return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
 }
+
+// The log, by run, in the order they started. A step that was refused for want of a yes did nothing, so it says nothing about the film.
+export function runsOf(events) {
+  const runs = new Map();
+  for (const e of events) {
+    if (!runs.has(e.run)) runs.set(e.run, { run: e.run, stage: e.stage, tool: e.tool, t: e.t, events: [], cost: 0 });
+    const r = runs.get(e.run); r.events.push(e);
+    if (e.type === "cost") r.cost += e.cost_usd;
+    if (e.type === "end") Object.assign(r, { end: e, status: e.status, ms: e.ms });
+  }
+  for (const r of runs.values()) if (!r.end) r.status = "running or killed";
+  return [...runs.values()].filter((r) => r.status !== "refused").sort((a, b) => a.t.localeCompare(b.t));
+}
+// The last of them as the Studio lists them, newest first, each with what it warned about.
+export const rowsOf = (list) => list.slice(-80).reverse().map(({ run, tool, stage, t, status, ms, cost, events }) => ({ run, tool, stage, t, status, ms, cost, argv: events.find((e) => e.type === "start")?.argv ?? [],
+  notes: events.filter((e) => ["warn", "error"].includes(e.type) || (e.type === "check" && e.level !== "ok")).slice(0, 40).map((e) => ({ level: e.type === "error" || e.level === "fail" ? "fail" : "warn", step: e.step ?? null, text: e.type === "check" ? `${e.name}: ${e.detail}` : e.msg })) }));

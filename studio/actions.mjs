@@ -8,6 +8,7 @@ import { approve, approveDownloads, cutKey, filmWaiting, mapsWaiting, picturesWa
 import { checkPlan, checkScript } from "../tools/lib/checks.mjs";
 import { requireChecked } from "../tools/lib/checked.mjs";
 import { IDEAS, briefOf, loadIdeas } from "../tools/lib/ideas.mjs";
+import { looksWait } from "../tools/lib/looks.mjs";
 import { behind, fileOf } from "../tools/lib/editor.mjs";
 import { EVALS } from "../tools/lib/evals.mjs";
 import { openNotes } from "../tools/lib/notes.mjs";
@@ -152,11 +153,12 @@ export const ACTIONS = {
   take: { label: (p) => `Use the earlier recording of ${p.line}`, args: (s, p) => { const [l] = ids(p.line, LINE, "line"), n = Number(p.n); if (!l || !Number.isInteger(n) || n < 1) throw new Refused("Choose a recording"); return tool("voice/run.mjs", "--project", rel(s), ...voiceArgs(s), "--take", `${l}:${n}`); } },
   "test-voice": { label: () => "Try it with the free test voice", args: (s) => { if (has(path.join(projectDir(s), "audio", "captions.json")) && J(path.join(projectDir(s), "audio", "captions.json")).engine === "elevenlabs") throw new Refused("This film already has its real voice, and the test voice would replace it"); return tool("voice/run.mjs", "--project", rel(s), "--mock", "--voice", "mock"); } },
   plan: { label: () => "Update the preview", args: (s) => tool("assemble/plan.mjs", "--project", rel(s), "--remotion") },
-  three: { label: (p) => `Render 3D${p.scenes ? `: ${p.scenes}` : ""}`, args: (s, p) => { const l = ids(p.scenes, SCENE, "scene"); return tool("render3d/render.mjs", "--project", rel(s), ...(l.length ? ["--only", l.join(",")] : []), ...(p.draft ? ["--draft"] : [])); } },
+  three: { label: (p) => `${p.draft ? "Draft the 3D" : "Render 3D"}${p.scenes ? `: ${p.scenes}` : ""}`, args: (s, p) => { const l = ids(p.scenes, SCENE, "scene"); return tool("render3d/render.mjs", "--project", rel(s), ...(l.length ? ["--only", l.join(",")] : []), ...(p.draft ? ["--draft"] : [])); } },
   render: { label: (p) => `${p.draft ? "Draft" : "Render"} ${p.only ? p.only : p.chapter ? `chapter ${p.chapter}` : "the whole film"}`,
     args: (s, p) => { const ch = ids(p.chapter, CHAPTER, "chapter"), only = ids(p.only, SCENE, "shot"); return tool("assemble/remotion.mjs", "--project", rel(s), ...(ch.length ? ["--chapter", ch.join(",")] : []), ...(only.length ? ["--only", only.join(",")] : []), ...(p.draft ? ["--draft"] : []), ...(!ch.length && !only.length && !p.draft ? ["--out", nextFilm(s)] : [])); },
     // Only the whole film at full size asks: it is the one you will upload.
     quote: (s, p) => { const d = projectDir(s); if (p.draft || ids(p.chapter, CHAPTER, "chapter").length || ids(p.only, SCENE, "shot").length) return null;
+      const wait = looksWait(d); if (wait) throw new Refused(`${wait}. Look at them on the 3D page first.`);
       const is = state(d, "cut"); if (is === "approved") return done(d, "film") ? again(path.basename(fileOf(d, "film"))) : null; if (is === "nothing yet") throw new Refused("Update the preview first, so there is something to approve");
       const look = [...checkScript(d), ...checkPlan(d).filter((c) => c.name !== "3D shot rendered in Blender")].filter((c) => c.level !== "ok"), notes = openNotes(d).filter((n) => n.what === "film");
       return { heading: "Approve this cut?", yes: "Approve and render", version: cutKey(d), detail: `${is === "changed" ? "It changed since you last approved it. " : ""}The film is rendered exactly as the preview shows it now; any change after this asks again.${notes.length ? ` You have ${notes.length} open note${notes.length > 1 ? "s" : ""} on it.` : ""}${look.length || notes.length ? " Worth a look first:" : " Every check passed."}`, items: [...notes.map((n) => ({ scene: n.shot, title: `Your note: ${n.text}` })), ...look.slice(0, 30).map((c) => ({ ...(c.step ? { scene: c.step } : {}), title: `${c.name}: ${c.detail.replace(/(: see them with)? \(?(run )?(node )?tools\/.*$/s, "")}` }))] }; },

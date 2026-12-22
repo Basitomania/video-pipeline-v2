@@ -10,6 +10,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { filesIn } from "../assemble/segments.mjs";
+import { LookError, goodNotes, looksOf, sayLook } from "./looks.mjs";
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 const J = (f) => JSON.parse(fs.readFileSync(f, "utf8")), sha = (x) => crypto.createHash("sha256").update(x).digest("hex").slice(0, 16);
@@ -69,13 +70,24 @@ export function answerNote(project, id, { do: what, text }) {
 // ---------------------------------------------------------------- reading them
 // Each note with its state now, why, and where its moment is in the film as it stands: { ..., now, why, frame, time, picture }.
 export function readNotes(project) {
-  const films = {};
+  const films = {}, good = goodNotes(project);
   return loadNotes(project).notes.map(({ look: was, ...n }) => {
-    const film = (films[n.what] ??= playing(project, n.what)), c = film.tl?.clips.find((c) => c.id === n.shot), changed = !!film.tl && !alike(was, look(film, n.shot)) && !(was === null && !c);
+    const film = (films[n.what] ??= playing(project, n.what)), c = film.tl?.clips.find((c) => c.id === n.shot), changed = !!film.tl && !alike(was, look(film, n.shot)) && !(was === null && !c)
+      && !(n.state === "closed" && good.has(n.id)); // you closed it by calling the 3D good: its finished clip is the same picture, not news
     const asks = n.state === "fixed" || changed, why = !asks ? null : film.tl && !c ? "gone" : n.state === "fixed" ? "fixed" : n.state === "closed" ? "again" : "changed";
     const frame = c ? c.from + Math.min(c.frames - 1, Math.round(n.into * film.tl.fps)) : null, pic = path.join(project, "notes", `${n.id}.jpg`);
     return { ...n, now: asks ? "look" : n.state, why, visual: c?.visual ?? null, frame, time: frame == null ? null : +(frame / film.tl.fps).toFixed(2), picture: fs.existsSync(pic) ? Math.round(fs.statSync(pic).mtimeMs) : null };
   });
+}
+// Your verdict on a 3D shot. "Redo" needs a word about what is wrong, which becomes a note like any other (or goes on the one that is open);
+// "good" closes that note.
+export function judge3d(project, id, { verdict, text, into, expected, by }) {
+  const x = looksOf(project).find((x) => x.id === id), was = x?.said?.note, mine = was && readNotes(project).find((n) => n.id === was && n.now !== "closed"); if (!x) throw new LookError(`${id} is not a 3D shot of this film`);
+  // What sayLook refuses (nothing drawn yet, changed since you looked) it has to refuse before a note is written.
+  if (verdict !== "redo" || x.state === "draft" || (expected && expected !== x.key)) { sayLook(project, id, { verdict, expected, note: was ?? null, by }); if (mine) answerNote(project, was, { do: "close" }); return { note: null }; }
+  const say = words(text), film = playing(project), c = film.tl?.clips.find((c) => c.id === id); if (!c) throw new NoteError("The preview is being updated. Try again in a second.");
+  let note = was; if (mine) answerNote(project, was, { do: "still", text: say }); else note = addNote(project, { frame: c.from + Math.max(0, Math.min(c.frames - 1, Math.round((Number(into) || c.frames / film.tl.fps / 2) * film.tl.fps))), text: say }).id;
+  sayLook(project, id, { verdict, why: say, expected, note, by }); return { note };
 }
 export const openNotes = (project) => readNotes(project).filter((n) => n.now !== "closed");
 

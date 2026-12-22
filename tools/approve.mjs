@@ -8,33 +8,36 @@
 //   node tools/approve.mjs film     --project projects/<p>     the picked archive film
 //   node tools/approve.mjs posts    --project projects/<p>     the social posts to capture
 //   node tools/approve.mjs maps     --project projects/<p>     elevation tiles and street plans
+//   node tools/approve.mjs 3d       --project projects/<p> [--only C1-S1]   the 3D shots, once you have watched their clips
 //   node tools/approve.mjs cut      --project projects/<p>     the film as planned, before the full-size render
 //   node tools/approve.mjs shorts   --project projects/<p> [--only S1]
 //
 // It shows what you are approving and waits for you to type yes. --yes skips the question: for a script of your own, or an
-// assistant you have told to go ahead with this very thing. --withdraw takes a yes back (script, cut or downloads).
+// assistant you have told to go ahead with this very thing. --withdraw takes a yes back (script, 3d, cut or downloads).
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline/promises";
 import { execFileSync } from "node:child_process";
 import { ROOT, approve, approveDownloads, cutKey, filmWaiting, loadApprovals, mapsWaiting, picturesWaiting, postsWaiting, scriptKey, shortKey, state, withdraw } from "./lib/approvals.mjs";
 import { checkPlan, checkScript } from "./lib/checks.mjs";
+import { looksOf, looksWait, sayLook } from "./lib/looks.mjs";
 
 const argv = process.argv.slice(2), opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; };
-const WHAT = ["script", "pictures", "film", "posts", "maps", "cut", "shorts", "downloads"], what = argv[0]?.startsWith("--") ? null : argv[0];
-if (!opt("--project") || (what && !WHAT.includes(what)) || (what === "downloads" && !argv.includes("--withdraw"))) { console.error("usage: approve.mjs [script|pictures|film|posts|maps|cut|shorts] --project projects/<p> [--yes]\n       approve.mjs script|cut|downloads --project projects/<p> --withdraw"); process.exit(1); }
+const WHAT = ["script", "pictures", "film", "posts", "maps", "3d", "cut", "shorts", "downloads"], what = argv[0]?.startsWith("--") ? null : argv[0];
+if (!opt("--project") || (what && !WHAT.includes(what)) || (what === "downloads" && !argv.includes("--withdraw"))) { console.error("usage: approve.mjs [script|pictures|film|posts|maps|3d|cut|shorts] --project projects/<p> [--yes]\n       approve.mjs script|3d|cut|downloads --project projects/<p> --withdraw"); process.exit(1); }
 const project = path.resolve(opt("--project")), J = (f) => JSON.parse(fs.readFileSync(f, "utf8")), P = (...a) => path.join(project, ...a), has = (f) => fs.existsSync(f);
 if (!has(project)) { console.error(`No such project: ${opt("--project")}`); process.exit(1); }
 const WAITING = { pictures: picturesWaiting, film: filmWaiting, posts: postsWaiting, maps: mapsWaiting };
 const mb = (list) => list.reduce((n, i) => n + (i.mb ?? 0), 0), open = (list) => { const yes = loadApprovals(project).downloads; return list.filter((i) => !yes[i.key]); };
 
 if (argv.includes("--withdraw")) {
-  if (!["script", "cut", "downloads"].includes(what)) { console.error("--withdraw takes script, cut or downloads"); process.exit(1); }
-  withdraw(project, what); console.log(`Withdrawn: ${what}`); process.exit(0);
+  if (!["script", "3d", "cut", "downloads"].includes(what)) { console.error("--withdraw takes script, 3d, cut or downloads"); process.exit(1); }
+  withdraw(project, what === "3d" ? "looks" : what); console.log(`Withdrawn: ${what}`); process.exit(0);
 }
 if (!what) {
   const a = loadApprovals(project), word = { approved: "approved", changed: "changed since you approved it", "not approved": "not approved yet", "nothing yet": "nothing to approve yet" };
   for (const w of ["script", "cut"]) { const s = state(project, w); console.log(`  ${w.padEnd(9)} ${word[s]}${s === "approved" ? `, ${a[w].at.slice(0, 16).replace("T", " ")}` : ""}`); }
+  { const n = looksOf(project).length; console.log(`  ${"3d".padEnd(9)} ${looksWait(project) ?? (n ? `all ${n} shots are good` : "no 3D shots")}`); }
   for (const [w, list] of Object.entries(WAITING)) { const all = await list(project), left = open(all); console.log(`  ${w.padEnd(9)} ${!all.length ? "nothing waiting" : `${all.length} waiting to download, ${left.length ? `${left.length} not approved yet` : "all approved"}`}`); }
   process.exit(0);
 }
@@ -49,6 +52,14 @@ if (what === "script") {
   const flagged = has(P("script.md")) ? fs.readFileSync(P("script.md"), "utf8").match(/which the fact-checker rewrote: (.*)/)?.[1] : null;
   console.log(`The script: ${lines.length} lines, ${words} words, about ${(words / 140).toFixed(1)} minutes.\nRead it: ${path.relative(process.cwd(), P("script.md"))}${flagged ? `\nRewritten by the fact-checker, so read these with care: ${flagged}` : ""}`);
   problems(checkScript(project)); yes = () => approve(project, "script", { expected: key });
+} else if (what === "3d") {
+  const only = opt("--only")?.split(",").map((x) => x.trim()), all = looksOf(project).filter((x) => !only || only.includes(x.id)), see = all.filter((x) => ["look", "redo"].includes(x.state)), blank = all.filter((x) => x.state === "draft");
+  if (only?.some((id) => !all.some((x) => x.id === id))) { console.error(`Not a 3D shot of this film: ${only.filter((id) => !all.some((x) => x.id === id)).join(", ")}`); process.exit(1); }
+  if (blank.length) console.log(`Not among these, for want of a clip as they are now: ${blank.map((x) => `${x.id}${x.lost ? ` (${x.lost.toLowerCase()})` : ""}`).join(", ")}\nDraft them: node tools/render3d/render.mjs --project ${opt("--project")} --draft --only ${blank.map((x) => x.id).join(",")}`);
+  if (!see.length) { console.log(blank.length ? "Nothing to look at yet." : all.length ? "All of these are good already." : "There are no 3D shots."); process.exit(blank.length ? 1 : 0); }
+  for (const x of see) console.log(`  ${x.id.padEnd(9)} ${`${x.set}, ${x.view}`.padEnd(20)} ${path.relative(process.cwd(), P(x.file))}${x.state === "redo" ? `\n            you said: ${x.said.why}` : ""}`);
+  console.log("Watch each one. Yes means every shot above is good.");
+  yes = () => see.forEach((x) => sayLook(project, x.id, { verdict: "good", expected: x.key, note: x.said?.note ?? null }));
 } else if (what === "cut") {
   const pass = ["--transition", "--chapter-cards", "--bgm"].flatMap((k) => (opt(k) ? [k, opt(k)] : []));
   execFileSync("node", [path.join(ROOT, "tools/assemble/plan.mjs"), "--project", project, "--remotion", ...pass], { cwd: ROOT, stdio: ["ignore", "ignore", "inherit"] });

@@ -1,3 +1,4 @@
+import { tool } from "@/lib/format";
 import { useEffect, useSyncExternalStore } from "react";
 import { QueryClient, useQuery } from "@tanstack/react-query";
 
@@ -16,9 +17,11 @@ export type MyNote = { id: string; at: string; text: string; what: string; shot:
 export type Wrong = { kind: "note" | "screen" | "check" | "line"; id: string; level: Level; text: string; note?: MyNote; scene?: string; line?: string; path?: string; act?: string; read?: { line: string; text: string }[]; done?: boolean; at?: string };
 // What is left before the upload, the same list on the Overview and on Publish (tools/lib/left.mjs).
 export type ToDo = { id: "film" | "corrections" | "news" | "editor" | "package"; name: string; state: "ok" | "todo" | "off"; text: string };
+// A 3D shot and what you said of it (tools/lib/looks.mjs). `key` is the version you are shown.
+export type Look3D = { id: string; line: string; set: string; view: string; key: string; state: "look" | "draft" | "redo" | "good"; clip: "final" | "draft" | "old" | "live"; lost: string | null; url: string | null; says: string; shows: string; said?: { verdict: "good" | "redo"; at: string; why: string; note: string | null; same: boolean } };
 export type Run = { run: string; tool: string; stage: string; t: string; status: string; ms?: number; cost: number; argv: string[]; notes: Note[] };
 export type Project = Omit<Summary, "stages"> & {
-  todo: (Note & { scene?: string; step?: boolean })[]; wrong: { list: Wrong[]; settled: Wrong[]; closed: MyNote[] }; checks: Record<string, { name: string; level: Level; detail: string; step?: string }[]>; stages: Stage[]; voiceReady: boolean; online?: Record<string, Up>; left: ToDo[]; locks?: Record<string, { open: boolean; why: string; state: string }>;
+  todo: (Note & { scene?: string; step?: boolean })[]; wrong: { list: Wrong[]; settled: Wrong[]; closed: MyNote[] }; checks: Record<string, { name: string; level: Level; detail: string; step?: string }[]>; stages: Stage[]; voiceReady: boolean; online?: Record<string, Up>; left: ToDo[]; looks?: { all: number; look: number; draft: number; redo: number }; locks?: Record<string, { open: boolean; why: string; state: string }>;
   side: { id: string; name: string; parent: string; state: string; needed: number; spent: number; failedSteps: number; last: Last }[];
   spent: { total: number; since: string | null; notCounted: string[] }; film: { seconds: number; fps: number; frames: number; chapters: { id: string; title: string; start: number; seconds: number; shots: number; final: number; draft: number; look: string[]; unfinished3d: string[]; preview: string | null }[] } | null;
   video: { file: string; at: string; mb: number; old: boolean } | null; shots: ShotInfo[]; scenes: { id: string; level: Level; source: string; notes: Note[]; onScreen: boolean }[]; thumbs: Record<string, string>;
@@ -67,13 +70,17 @@ export type Edited = { what: string; state: "none" | "new" | "open" | "clear"; o
 export type Work = { report: Edited; measures: { id: string; name: string; how: string; found: number }[]; shots: { id: string; at: number; seconds: number; visual: string; said: string; shows: string; fits: "yes" | "partly" | "no" | null; now: boolean }[]; ruled: { shot: string; kind: string; text: string; was: string; before: boolean; keep: boolean; level: string | null; why: string }[]; kept: boolean };
 // What was sent to Claude and what came back (tools/lib/requests.mjs). `sent` is false for one that was only rebuilt.
 export type Asked = { run: string; id: string; stage: string; step: string; at: string; from: string; model: string; effort: string; sent: boolean; pictures: number; chars: number; ms?: number; usd?: number; error?: string };
-export type AskedWhole = Asked & { system: string; question: { text?: string; picture?: string; gone?: boolean }[]; tools: string[]; form: unknown; answer?: string; searches?: { tool: string; what: string }[] };
+export type AskedWhole = Asked & { system: string; question: { text?: string; picture?: string; gone?: boolean }[]; tools: string[]; form: unknown; answer?: string; searches?: ToolCall[] };
+// One tool Claude used, and what came back (tools/lib/calls.mjs). An old request has only the tool and what was asked.
+export type ToolCall = { n?: number; tool: string; what: string; by?: number; state?: "ok" | "failed" | "none"; error?: string; title?: string; words?: number | null; cut?: boolean; start?: string; found?: { title: string; url: string }[]; code?: string; out?: string; err?: string; hidden?: boolean };
+export type SourceState = { id: string; url: string; state: "opened" | "failed" | "asked" | "never"; call?: number };
+export type EvalPart = { part: string; time: number; ms: number; usd: number; calls: ToolCall[]; count: { pages: number; searches: number; code: number }; habits: { level: Level; text: string; cases: string[] }[]; cases: Record<string, SourceState[]> };
 // The evals (tools/lib/evals.mjs): cases with a known right answer, and what the checker made of them in each run.
 export type Share = { k: number; n: number };
 export type EvalCase = { id: string; line: string; expect: "flag" | "clean"; kind?: string; text: string; was?: string; wrong?: string; from?: string; sheet?: Record<string, unknown>; part: string; moment: string };
-export type EvalRun = { id: string; at: string; part: string; model: string; instructions: string; usd: number; times: number; score: { caught: Share; alarms: Share; fixed: Share; opened: Share; left: number; kinds: Record<string, Share>; shaky: string[] }; likely: Record<"caught" | "alarms" | "fixed" | "opened", [number, number]>;
-  answers: Record<string, { verdict: string; opened?: boolean; flagged: boolean; right: boolean; fixed: boolean | null; issue: string; fix: string }[]>; against: { at: string; instructions: string; shared: number; better: string[]; worse: string[]; p: number; chance: boolean } | null };
-export type EvalSet = { name: string; about: string; aside: boolean; film: string; broken: string; batches: { id: string; moment: string; lines: number }[]; cases: EvalCase[]; runs: EvalRun[] };
+export type EvalRun = { id: string; at: string; part: string; model: string; instructions: string; context: boolean; usd: number; times: number; score: { caught: Share; alarms: Share; fixed: Share; opened: Share; left: number; kinds: Record<string, Share>; shaky: string[] }; likely: Record<"caught" | "alarms" | "fixed" | "opened", [number, number]>;
+  answers: Record<string, { verdict: string; opened?: boolean; flagged: boolean; right: boolean; fixed: boolean | null; issue: string; fix: string }[]>; against: { at: string; instructions: string; sameContext: boolean; shared: number; better: string[]; worse: string[]; p: number; chance: boolean } | null };
+export type EvalSet = { name: string; about: string; aside: boolean; film: string; context?: boolean; broken: string; batches: { id: string; moment: string; lines: number }[]; cases: EvalCase[]; runs: EvalRun[] };
 export type EvalsData = { sets: EvalSet[]; words: Record<string, string>; now: { instructions: string; words: string }; kinds: string[]; films: string[] };
 // The upload, done by hand in YouTube Studio: the steps you ticked, and what is there (tools/lib/published.mjs).
 export type Up = { id: string; url: string; day: string; at: string; title: string; file: string | null; newer: boolean };
@@ -84,7 +91,7 @@ export type Publish = { upload?: { up: Up | null; title: string; steps: UploadSt
 export type Short = { id: string; title: string; why: string; caption: string; hashtags: string[]; lines: { id: string; text: string; fact_ids: string[] }[]; scenes: { n: number; line: string; id: string; visual: string; words: string[]; starts_at: string }[]; problems: { level: Level; text: string }[]; notes: number;
   voice: "real" | "test" | "old" | "none"; seconds: number; guessed: boolean; yes: string; at: number | null; elsewhere: boolean; fresh: boolean; preview: boolean; steps: { id: string; name: string; level: "ok" | "warn" | "fail" | "idle"; text: string }[]; next: "fix" | "try" | "record" | "render" | "check" | "answer" | "ready"; post: string; editor: Edited; up?: Up | null };
 export type ShortsData = { title: string; titles: string[]; chosen: boolean; words: boolean; ready: boolean; shorts: Short[] };
-export type Job = { id: string; project: string; action: string; label: string; params: Record<string, unknown>; state: "queued" | "running" | "done" | "failed" | "stopped"; approved: { usd: number | null; mb: number | null; about: boolean } | null; queuedAt: string; startedAt?: string; endedAt?: string; progress: { done: number; of: number } | null; error?: string };
+export type Job = { id: string; project: string; action: string; label: string; params: Record<string, unknown>; state: "queued" | "running" | "done" | "failed" | "stopped"; approved: { usd: number | null; mb: number | null; about: boolean } | null; queuedAt: string; startedAt?: string; endedAt?: string; progress: { done: number; of: number } | null; error?: string; by?: "claude" | "terminal"; cost?: number }; // `by`: who started it, when that was not the Studio
 export type Quote = { free?: boolean; token?: string; heading?: string; yes?: string; usd?: number; mb?: number; about?: boolean; pays?: string; detail?: string; items?: { scene?: string; title: string; from?: string; licence?: string; mb?: number | null }[] };
 export type Edit = { n: number; t: string; kind: "line" | "scene" | "short"; id: string; undoes?: number; before: any; after: any };
 
@@ -108,6 +115,7 @@ export const useProjects = () => q<{ projects: Summary[]; setup: Setup }>(["proj
 export const IDEAS = "_ideas"; // where the ideas are kept, beside the films
 export const EVALS = "_evals"; // and the evals
 export const useEvals = () => q<EvalsData>(["p", EVALS, "evals"], "/evals");
+export const useEvalCalls = (run: string) => q<{ whole: boolean; parts: EvalPart[] } | null>(["p", EVALS, "evalcalls", run], `/evals/calls/${run}`);
 export const useEvalLines = (film: string) => q<{ id: string; text: string }[]>(["p", film, "evallines"], `/evals/lines/${film}`, !!film);
 export const useIdeas = () => q<IdeasData>(["p", IDEAS, "ideas"], "/ideas");
 // The page can be newer than the program that answers it, until that is restarted: it may not know about notes yet.
@@ -118,6 +126,7 @@ export const useAgent = (p: string) => q<Agent>(["p", p, "agent"], `/projects/${
 export const useBoard = (p: string) => q<Board>(["p", p, "board"], `/projects/${p}/board`);
 type Left = { shots: number; items: number; usd: number };
 export type Checks = { lines: { bad: number; unchecked: number; source: number; unread: number } | null; screen: { at: string | null; left: Left; all: Left } | null; news: { at: string | null; fresh: boolean; edited: number; low: number; high: number } | null; story: { at: string | null; changed: boolean; gaps: number; low: number; high: number } | null };
+export const useLooks = (p: string) => q<{ best: { film: string; shot: string; url: string } | null; shots: Look3D[] }>(["p", p, "looks"], `/projects/${p}/looks`);
 export const useChecks = (p: string, on: boolean) => q<Checks>(["p", p, "checks"], `/projects/${p}/checks`, on);
 export const useEditor = (p: string) => q<{ film: Work; others: Record<string, Work> }>(["p", p, "editor"], `/projects/${p}/editor`);
 export const useRequests = (p: string) => q<{ sent: Asked[]; now: Asked[]; nowAt: string | null }>(["p", p, "requests"], `/projects/${p}/requests`);
@@ -127,7 +136,9 @@ export const useApprovals = (p: string) => q<Approvals>(["p", p, "approvals"], `
 export const usePublish = (p: string) => q<Publish>(["p", p, "publish"], `/projects/${p}/publish`);
 export const useShorts = (p: string) => q<ShortsData>(["p", p, "shorts"], `/projects/${p}/shorts`);
 export const useEdits = (p: string, on: boolean) => q<Edit[]>(["p", p, "history"], `/projects/${p}/history`, on);
-export const useJobs = () => q<Job[]>(["jobs"], "/jobs");
+const named = (j: Job): Job => (j.by ? { ...j, label: tool(j.label) } : j);
+export const useJobs = () => useQuery<Job[], ApiError>({ queryKey: ["jobs"], queryFn: async () => (await api<Job[]>("/jobs")).map(named) });
+export const usePast = (p: string) => q<{ runs: Run[]; spent: number }>(["p", p, "past"], `/past/${p}`);
 export const refresh = (p: string) => Promise.all([qc.invalidateQueries({ queryKey: ["p", p] }), qc.invalidateQueries({ queryKey: ["projects"] })]);
 
 // ---------------------------------------------------------------- live updates
@@ -143,7 +154,7 @@ export function useLive() {
     es.onopen = () => { setOnline(true); if (!first) void qc.invalidateQueries(); first = false; }; // after a break, everything may have moved
     es.onerror = () => setOnline(false);
     es.addEventListener("job", (e) => {
-      const j: Job = JSON.parse((e as MessageEvent).data), was = qc.getQueryData<Job[]>(["jobs"])?.find((x) => x.id === j.id);
+      const j = named(JSON.parse((e as MessageEvent).data) as Job), was = qc.getQueryData<Job[]>(["jobs"])?.find((x) => x.id === j.id);
       qc.setQueryData<Job[]>(["jobs"], (l) => (l ? (l.some((x) => x.id === j.id) ? l.map((x) => (x.id === j.id ? j : x)) : [j, ...l]) : l));
       if (j.endedAt && !was?.endedAt) onJobEnd.forEach((f) => f(j));
     });

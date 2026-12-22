@@ -4,6 +4,7 @@
 //   script     the words exactly as they read now          asked for by tools/voice/run.mjs, when there is a line to pay for
 //   downloads  each picture, film, post or map tile        asked for by every tool that downloads
 //   cut        the film exactly as it is planned now       asked for by tools/assemble/remotion.mjs, for the whole, full-size film
+//   3d         each 3D shot, by eye (tools/lib/looks.mjs)   asked for by the same whole, full-size film
 //   short      a Short's words and pictures, in its own folder: covers its voice and its render
 //
 // A yes belongs to a version: the key is worked out from the content, so after any edit it no longer matches and the step
@@ -22,7 +23,7 @@ export class NotApproved extends Error { constructor(m) { super(m); this.name = 
 const fileOf = (project) => path.join(project, "approvals.json");
 export const loadApprovals = (project) => ({ downloads: {}, log: [], ...(has(fileOf(project)) ? J(fileOf(project)) : {}) });
 // One change at a time, also between two programs: a folder that only one of them can make.
-function change(project, fn) {
+export function change(project, fn) {
   const f = fileOf(project), lock = `${f}.lock`, t0 = Date.now();
   for (;;) {
     try { fs.mkdirSync(lock); break; } catch (e) { if (e.code !== "EEXIST") throw e; }

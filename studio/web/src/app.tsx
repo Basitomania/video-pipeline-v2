@@ -1,12 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, Redirect, Route, Switch, useLocation, useParams } from "wouter";
-import { Clapperboard, Download, FileText, Flag, Film, FlaskConical, Gauge, LayoutGrid, Lightbulb, LoaderCircle, Menu, MonitorPlay, Scissors, ScrollText, Smartphone, Square, Upload, RefreshCw, WifiOff, Workflow } from "lucide-react";
+import { Box, Clapperboard, Download, FileText, Flag, Film, FlaskConical, Gauge, LayoutGrid, Lightbulb, LoaderCircle, Menu, MonitorPlay, Scissors, ScrollText, Smartphone, Square, Upload, RefreshCw, WifiOff, Workflow } from "lucide-react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
-import { api, useApprovals, useJobs, useLive, useOnline, useOutdated, useProject, type Project } from "@/lib/api";
+import { api, useApprovals, useJobs, useLive, useOnline, useOutdated, useProject, type Job, type Project } from "@/lib/api";
 import { Loading, Oops } from "@/parts/bits";
-import { place } from "@/lib/format";
+import { place, starter } from "@/lib/format";
 import { RunProvider } from "@/parts/run";
 import { Strip } from "@/parts/strip";
 import { ScriptAgent } from "@/pages/agent";
@@ -23,12 +23,13 @@ import { Runs } from "@/pages/runs";
 import { Script } from "@/pages/script";
 import { Shorts } from "@/pages/shorts";
 import { Storyboard } from "@/pages/storyboard";
+import { Three } from "@/pages/three";
 
 // One film's pages, in the order the work goes: make it, look it over, put it out.
 const GROUPS = [
   [null, [["", "Overview", Gauge]]],
   ["Make", [["agent", "Script agent", Workflow], ["script", "Script", FileText], ["downloads", "Downloads", Download], ["storyboard", "Storyboard", LayoutGrid]]],
-  ["Review", [["preview", "Preview", MonitorPlay], ["editor", "Editor", Scissors], ["corrections", "Corrections", Flag]]],
+  ["Review", [["3d", "3D shots", Box], ["preview", "Preview", MonitorPlay], ["editor", "Editor", Scissors], ["corrections", "Corrections", Flag]]],
   ["Release", [["publish", "Publish", Upload], ["shorts", "Shorts", Smartphone]]],
 ] as const;
 const PAGES = GROUPS.flatMap(([, pages]) => [...pages]);
@@ -39,26 +40,27 @@ const Item = ({ to, on, icon: I, children, count }: { to: string; on: boolean; i
   </Link>
 );
 
-// What is running now, on every page.
+// What is running now, on every page. Its own work first: that can be stopped from here.
+const running = (jobs?: Job[]) => jobs?.find((j) => j.state === "running" && !j.by) ?? jobs?.find((j) => j.state === "running");
 function Dock() {
-  const { data: jobs } = useJobs(), now = jobs?.find((j) => j.state === "running"), next = jobs?.filter((j) => j.state === "queued") ?? [];
+  const { data: jobs } = useJobs(), now = running(jobs), next = jobs?.filter((j) => j.state === "queued") ?? [];
   if (!now) return null;
   const part = now.progress ? now.progress.done / now.progress.of : null;
   return (
     <div className="m-2 rounded-lg border bg-card p-3 text-[13px]">
-      <Link href={`/runs/${now.id}`} className="block font-medium hover:underline">{now.label}</Link><div className="text-muted-foreground">{place(now.project).name}</div>
+      <Link href={`/runs/${now.id}`} className="block font-medium hover:underline">{now.label}</Link><div className="text-muted-foreground">{[place(now.project).name, starter(now.by)].filter(Boolean).join(" · ")}</div>
       <div className="mt-2 h-1 overflow-hidden rounded bg-muted" role="progressbar" aria-valuenow={part == null ? undefined : Math.round(part * 100)}><i className={cn("block h-full rounded bg-live transition-[width]", part == null && "w-1/3 animate-pulse")} style={part == null ? undefined : { width: `${Math.max(3, part * 100)}%` }} /></div>
-      <div className="mt-2 flex items-center justify-between text-muted-foreground"><span>{now.progress ? `${now.progress.done} of ${now.progress.of}` : "Working"}{next.length ? ` · ${next.length} waiting` : ""}</span><Button variant="ghost" size="xs" onClick={() => void api(`/jobs/${now.id}/stop`, "POST", {})}><Square />Stop</Button></div>
+      <div className="mt-2 flex items-center justify-between text-muted-foreground"><span>{now.progress ? `${now.progress.done} of ${now.progress.of}` : "Working"}{next.length ? ` · ${next.length} waiting` : ""}</span>{!now.by && <Button variant="ghost" size="xs" onClick={() => void api(`/jobs/${now.id}/stop`, "POST", {})}><Square />Stop</Button>}</div>
     </div>
   );
 }
 
 function Links({ slug }: { slug?: string }) {
-  const [at] = useLocation(), page = at.split("/")[3] ?? "", { data: jobs } = useJobs(), running = jobs?.filter((j) => ["running", "queued"].includes(j.state)).length;
+  const [at] = useLocation(), page = at.split("/")[3] ?? "", { data: jobs } = useJobs(), busy = jobs?.filter((j) => ["running", "queued"].includes(j.state)).length;
   return <>
     <Link href="/" className="flex h-14 shrink-0 items-center gap-2.5 px-4 font-semibold tracking-tight"><Clapperboard className="size-5 text-primary" />Studio</Link>
     <div className="flex-1 space-y-0.5 overflow-y-auto px-2 max-md:pb-4">
-      <Item to="/" on={at === "/"} icon={Film}>Films</Item><Item to="/ideas" on={at.startsWith("/ideas")} icon={Lightbulb}>Ideas</Item><Item to="/runs" on={at.startsWith("/runs")} icon={ScrollText} count={running}>Runs</Item><Item to="/evals" on={at.startsWith("/evals")} icon={FlaskConical}>Evals</Item>
+      <Item to="/" on={at === "/"} icon={Film}>Films</Item><Item to="/ideas" on={at.startsWith("/ideas")} icon={Lightbulb}>Ideas</Item><Item to="/runs" on={at.startsWith("/runs")} icon={ScrollText} count={busy}>Runs</Item><Item to="/evals" on={at.startsWith("/evals")} icon={FlaskConical}>Evals</Item>
       {slug && <><div className="truncate px-2.5 pt-5 pb-1.5 text-[13px] font-medium" title={slug}>{slug}</div><ProjectItems slug={slug} page={page} /></>}
     </div>
     <Dock />
@@ -66,7 +68,7 @@ function Links({ slug }: { slug?: string }) {
 }
 // Beside the page when there is room. In a narrow window a bar on top, which opens the same menu over the page.
 function Rail({ slug }: { slug?: string }) {
-  const [open, setOpen] = useState(false), [at] = useLocation(), { data: jobs } = useJobs(), now = jobs?.find((j) => j.state === "running"); useEffect(() => setOpen(false), [at]);
+  const [open, setOpen] = useState(false), [at] = useLocation(), { data: jobs } = useJobs(), now = running(jobs); useEffect(() => setOpen(false), [at]);
   useEffect(() => { const wide = matchMedia("(min-width: 48rem)"), shut = () => wide.matches && setOpen(false); wide.addEventListener("change", shut); return () => wide.removeEventListener("change", shut); }, []);
   return <Sheet open={open} onOpenChange={setOpen}>
     <nav className="flex w-56 shrink-0 flex-col border-r bg-rail max-md:hidden" aria-label="Main"><Links slug={slug} /></nav>
@@ -81,7 +83,7 @@ function Rail({ slug }: { slug?: string }) {
 }
 function ProjectItems({ slug, page }: { slug: string; page: string }) {
   const { data } = useApprovals(slug), { data: p } = useProject(slug);
-  const count = (id: string) => (id === "downloads" && data ? waitingCount(data) : id === "corrections" ? p?.wrong.list.length : undefined);
+  const count = (id: string) => (id === "downloads" && data ? waitingCount(data) : id === "corrections" ? p?.wrong.list.length : id === "3d" && !p?.online?.film ? p?.looks?.look : undefined);
   return GROUPS.map(([group, pages]) => <div key={group ?? "film"} role={group ? "group" : undefined} aria-label={group ?? undefined} className={cn("space-y-0.5", group && "pt-3")}>
     {group && <div aria-hidden className="px-2.5 pb-1 text-xs text-muted-foreground">{group}</div>}
     {pages.map(([id, name, I]) => <Item key={id} to={`/film/${slug}${id ? `/${id}` : ""}`} on={page === id} icon={I} count={count(id)}>{name}</Item>)}</div>);
@@ -94,7 +96,7 @@ function ProjectPage() {
   if (!q.data) return <Loading />;
   const p: Project = q.data, props = { p, sel: sel ?? null };
   if (page === "preview") return <Preview {...props} />; // it draws the strip itself, with the playhead
-  const body = { "": <Overview {...props} />, agent: <ScriptAgent {...props} />, script: <Script {...props} />, storyboard: <Storyboard {...props} />, corrections: <Corrections {...props} />, downloads: <Downloads {...props} />, editor: <EditorPage {...props} />, shorts: <Shorts {...props} go={(id) => go(`/film/${slug}/shorts${id ? `/${id}` : ""}`)} />, publish: <Publish {...props} /> }[page];
+  const body = { "": <Overview {...props} />, agent: <ScriptAgent {...props} />, script: <Script {...props} />, storyboard: <Storyboard {...props} />, corrections: <Corrections {...props} />, downloads: <Downloads {...props} />, editor: <EditorPage {...props} />, shorts: <Shorts {...props} go={(id) => go(`/film/${slug}/shorts${id ? `/${id}` : ""}`)} />, "3d": <Three {...props} go={(id) => go(`/film/${slug}/3d/${id}`)} />, publish: <Publish {...props} /> }[page];
   if (!body) return <Redirect to={`/film/${slug}${page === "approvals" ? "/downloads" : ""}`} />; // what Downloads was called before
   return <><div className="min-h-0 flex-1 overflow-y-auto">{body}</div>{/* Its blocks are too thin to press in a narrow window. */}<div className="max-md:hidden"><Strip p={p} selected={page === "storyboard" ? sel : null} onPick={(id) => go(`/film/${slug}/storyboard/${id}`)} /></div></>;
 }

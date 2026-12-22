@@ -17,7 +17,7 @@ export const INTRO = {
 // third of the lines of one film were never held against their source (Dec 2026). A draft is checked at the source, so it gets a page
 // for each and two to spare; after an edit it only opens what it is about to call wrong.
 export const PAGES = { draft: (n) => Math.min(22, Math.max(6, n + 2)), rewritten: (n) => Math.min(8, Math.max(3, n)), polished: (n) => Math.min(8, Math.max(3, n)), story: (n) => Math.min(14, Math.max(4, n + 1)), hand: (n) => Math.min(22, Math.max(4, n + 2)) };
-const AT_SOURCE = ["draft", "story", "rewritten", "hand"]; // the moments a source is opened to confirm, not only to refute
+export const AT_SOURCE = ["draft", "story", "rewritten", "hand"]; // the moments a source is opened to confirm, not only to refute
 // How much of a page it gets, in tokens (about three quarters of a word each). At 12,000 the proof of two right lines came after the
 // cut, and both were called unsupported (Dec 2026); the longest page a film cited was about 26,000. It searches a page by code and pays
 // for what it prints, so a longer page costs little.
@@ -28,10 +28,13 @@ export function sourcesOf(packet) {
   const by = new Map(); for (const l of packet) for (const s of new Map((l.cited ?? []).flatMap((f) => f.sources).map((s) => [s.url, s])).values()) { const x = by.get(s.url) ?? { ...s, lines: 0 }; x.lines++; by.set(s.url, x); }
   return [...by.values()].sort((a, b) => b.lines - a.lines || rank(a) - rank(b));
 }
+// What a page looks like to its code. Left to guess, it took the answer for a list: its code stopped with an error on that in all seven
+// parts of an eval, and in three of them the page was lost and had to be fetched again, out of the pages it may open (Dec 2026).
+export const PAGE_FORMAT = `When you call web_fetch from code, the answer is a string that holds JSON, whatever the tool's description says, so write one function for every page and use it from the first: keep the raw answer in a file, then r = json.loads(answer). If r["type"] ends in "error" the page did not open, and r["error_code"] says why. Otherwise its text is r["content"]["source"]["data"] (in a PDF that can be base64: r["content"]["source"]["media_type"] tells). Keep the text in a file too, and print how long it is and its first lines before you search it. If an answer looks different, print the start of the raw one from its file; do not fetch the page again. The answer of web_search is a string with JSON as well, a list of results.`;
 // Opened all at once, pages failed together and each still counted, so the limit was gone before one had been read. And "never open
 // the same page twice" left three pages unread whose text its own code had lost: eight right lines were not held against their source
 // for it (Dec 2026).
-export const pageRule = (moment, pages, sources) => `You may open ${pages} pages in this check. Open them one at a time and read each before you ask for the next: every call counts against that number, also one that fails, and calls made together fail together. One page can settle several lines. When you fetch a page from code, print what kind of thing came back, how long its text is and its first lines before you search it, and keep the text in a file. Do not open a page again that you have read; open it a second time only if its text was lost before you could read it.${AT_SOURCE.includes(moment) && sources.length ? ` Go down this list, which puts the source that carries most lines first, and say "verified_at_source" only for a line whose proof you read on a page you opened:\n${sources.map((s) => `- ${s.id}, ${s.lines} line${s.lines === 1 ? "" : "s"}: ${s.url}`).join("\n")}` : ""}`;
+export const pageRule = (moment, pages, sources) => `You may open ${pages} pages in this check. Open them one at a time and read each before you ask for the next: every call counts against that number, also one that fails, and calls made together fail together. One page can settle several lines. ${PAGE_FORMAT} Do not open a page again that you have read; open it a second time only if its text was lost before you could read it.${AT_SOURCE.includes(moment) && sources.length ? ` Go down this list, which puts the source that carries most lines first, and say "verified_at_source" only for a line whose proof you read on a page you opened:\n${sources.map((s) => `- ${s.id}, ${s.lines} line${s.lines === 1 ? "" : "s"}: ${s.url}`).join("\n")}` : ""}`;
 
 // The facts a line cites, with their sources, as the checker gets them.
 // `quotes`: whether a program found the quotation on its page (tools/lib/pages.mjs), said only where that is known.
@@ -63,6 +66,8 @@ ${others.map((f) => `${f.id}: ${f.claim}`).join("\n")}
 
 // The checker rules shared by every check. The L16 lesson (Dec 2026): a checker that judged a
 // line against the researcher's note, not the source, marked a correct line "wrong".
+// "Say whose word it is": it passed two lines that had one magazine's word as fact, and wrote beside both that a credit "would be prudent"
+// (Dec 2026). A verdict is acted on, a remark on a line that passed is not.
 export const CHECK_RULES = `Verdicts:
 - supported: the evidence fully supports the line as worded
 - overstated: the line claims more than the evidence supports, drops a hedge or dispute, or attributes it to the wrong party
@@ -78,6 +83,7 @@ Rules:
 - Lines are heard in order. What <script> has said plainly a little earlier need not be said again, so do not call a line overstated only for leaving it out. A line that would still leave the viewer believing something false is overstated all the same, and nothing said earlier makes a wrong line right.
 - If a line also states something that only a fact under <other_facts> supports, judge it with that fact and name its id in "also_rests_on". Name none that the line does not need.
 - Naming the author of a cited source, or "historians" for a scholarly source, is a correct attribution.
+- Say whose word it is. Where the claim of a cited fact names who says so ("the paper wrote", "the minister claimed", "by her own account"), a line that uses that part has to say it too. So does a line with an accusation, a motive or a judgement of someone that rests on one article or one witness, with no document behind it. Without the credit the line is overstated, even when the source has every word of it: do not pass it and only advise the credit in "issue". An ordinary detail (a date, a place, who was there) needs no credit, and nor does what <script> credited a little earlier.
 - For every line that is not supported or no_claim, write a corrected line in the same spoken voice and length.`;
 
 // "verified_at_source" is the checker's own word for it. In 83 such claims of the evals (Dec 2026) two lines had none of their sources

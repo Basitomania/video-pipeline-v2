@@ -5,10 +5,15 @@
 //   { about, film, batches: [{ id, moment, chapter, cases: [{ id, line, expect: "flag" | "clean", kind, text, was, fact_ids, wrong, still, from }] }], facts, sources }
 // `wrong` says what the error is; `still` is a pattern that a good correction no longer matches; `from`: "planted" by us, "real" when a
 // checker met it in a film, "missed" when it got past one and a person found it. The last kind is worth most: add every one you find.
-// The facts are copied into the set, so a later change to the film does not change the eval.
+// The facts are copied into the set, so a later change to the film does not change the eval. So is what a film's check gets beside the
+// lines (contextFrom): { script: [{ id, text, fact_ids }], others: [{ id, claim, source_ids }] }, and in each batch `quotes`: { F1: "there" }.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { AT_SOURCE } from "../script-agent/fact-check.mjs";
+import { countOf, habitsOf, sourcesIn } from "./calls.mjs";
+import { pageAt, quoteOf } from "./pages.mjs";
+import { requestOf, requestsOf } from "./requests.mjs";
 
 const FLAGS = new Set(["overstated", "unsupported", "wrong"]);
 export const EVALS = "_evals"; // beside the films in projects/, and no film itself
@@ -38,10 +43,33 @@ export const casesOf = (batches) => batches.flatMap((b) => b.cases.map((c) => ({
 // line agrees with the sheet, and only the source itself shows that both are wrong.
 export const sheetOf = (set, batch) => { const wrong = Object.assign({}, ...batch.cases.map((c) => c.sheet ?? {})); return Object.fromEntries(set.facts.map((f) => [f.id, { ...f, ...wrong[f.id] }])); };
 
+// ---------------------------------------------------------------- what the checker gets beside the lines
+// In a film it is shown the script around them, the other facts from the same sources, and whether a program found each quotation on its
+// page (run.mjs). Copied from the film into the set, for free. The pages are the film's own, or else those an eval opened (`home`). A
+// mistake put into the research is looked for as it now reads: in a film the program would not find it on the page either.
+export function contextFrom(set, project, home) {
+  const lf = path.join(project, "lines.json"), ff = path.join(project, "facts.json"); if (!fs.existsSync(lf) || !fs.existsSync(ff)) throw new EvalError(`The film of this set, ${path.basename(project)}, is not there any more`);
+  const { facts, sources } = J(ff), usable = new Set(sources.filter((s) => s.kind !== "other").map((s) => s.id)), have = new Set(set.facts.map((f) => f.id)), src = Object.fromEntries([...sources, ...set.sources].map((s) => [s.id, s])), page = (url) => { const mine = pageAt(project, url); return mine?.text ? mine : (pageAt(home, url) ?? mine); }, twins = sources.filter((s) => usable.has(s.id));
+  return { ...set, script: J(lf).map(({ id, text, fact_ids }) => ({ id, text, fact_ids: fact_ids ?? [] })), others: facts.filter((f) => !have.has(f.id) && f.source_ids.some((s) => usable.has(s))).map(({ id, claim, source_ids }) => ({ id, claim, source_ids })),
+    batches: set.batches.map((b) => { const sheet = sheetOf(set, b), ids = [...new Set(b.cases.flatMap((c) => c.fact_ids ?? []))]; return { ...b, quotes: Object.fromEntries(ids.map((id) => [id, quoteOf(sheet[id], sheet[id].source_ids.map((s) => src[s]).filter(Boolean), page, twins).state]).filter(([, state]) => state === "there" || state === "not")) }; }) };
+}
+// Of that, what goes with one batch: { script, sheet }, as checkLines takes it, or undefined for a set that has none. The script is the
+// chapter with the batch's own lines in it, errors and all; after a check by hand, the whole film. A line that cites a fact the batch has
+// wrong is left out, because it would give the answer away.
+const place = (id) => { const m = /^C(\d+)-L(\d+)(.*)$/.exec(id) ?? [0, 0, 0, id]; return [Number(m[1]), Number(m[2]), m[3]]; }, after = (a, b) => { const x = place(a), y = place(b); return x[0] - y[0] || x[1] - y[1] || x[2].localeCompare(y[2]); };
+export function contextOf(set, batch) {
+  if (!set.script) return undefined; const mine = Object.fromEntries(batch.cases.map((c) => [c.line, c.text])), wrong = new Set(batch.cases.flatMap((c) => Object.keys(c.sheet ?? {}))), usable = new Set(set.sources.filter((s) => s.kind !== "other").map((s) => s.id));
+  const script = set.script.filter((l) => (batch.moment === "hand" || l.id.startsWith(`${batch.chapter}-`)) && (l.id in mine || !l.fact_ids.some((f) => wrong.has(f)))).map((l) => ({ id: l.id, text: mine[l.id] ?? l.text })), there = new Set(script.map((l) => l.id));
+  for (const [id, text] of Object.entries(mine)) if (!there.has(id)) { const at = script.findLastIndex((l) => after(l.id, id) < 0); script.splice(at + 1, 0, { id, text }); } // the film has dropped this line since
+  const sheet = sheetOf(set, batch); return { script, sheet: { facts: [...Object.values(sheet).filter((f) => f.source_ids.some((s) => usable.has(s))), ...set.others].sort((a, b) => a.id.localeCompare(b.id, "en", { numeric: true })) } };
+}
+// Two runs can only be told apart by the instructions when they were shown the same; undefined for a run that was shown the lines alone.
+export const contextMark = (set, batches) => (set.script ? sha(batches.map((b) => [b.id, contextOf(set, b), b.quotes ?? {}])) : undefined);
+
 // One answer per case: { id, verdict, flagged, right, fixed, issue, fix }. A line the checker left out counts against it.
 export function judge(cases, answers) {
   const by = Object.fromEntries((answers ?? []).map((a) => [a.line_id, a]));
-  return cases.map((c) => { const a = by[c.line], flagged = !!a && FLAGS.has(a.verdict), fix = a?.fix ?? ""; return { id: c.id, verdict: a?.verdict ?? "no answer", opened: !!a?.verified_at_source, flagged, right: !!a && flagged === (c.expect === "flag"), fixed: c.expect === "flag" && flagged && c.still ? !!fix && !new RegExp(c.still, "is").test(fix) : null, issue: a?.issue ?? "", fix }; });
+  return cases.map((c) => { const a = by[c.line], flagged = !!a && FLAGS.has(a.verdict), fix = a?.fix ?? ""; return { id: c.id, verdict: a?.verdict ?? "no answer", opened: !!a?.verified_at_source, flagged, right: !!a && flagged === (c.expect === "flag"), fixed: c.expect === "flag" && flagged && c.still ? !!fix && !new RegExp(c.still, "is").test(fix) : null, issue: a?.issue ?? "", fix, ...(a?.read_at ? { read_at: a.read_at } : {}) }; });
 }
 
 // How sure a share of n is, as a range (Wilson, 90%): 9 of 10 is not yet "90%".
@@ -64,7 +92,7 @@ export function compare(was, now) {
 export const markOf = (c) => sha([c.text, c.was ?? "", c.expect, c.fact_ids ?? [], ...(c.sheet ? [c.sheet] : [])]);
 const same = (r, cases) => { const now = Object.fromEntries(cases.map((c) => [c.id, markOf(c)])); return r.runs.map((run) => run.filter((x) => now[x.id] && now[x.id] === r.marks?.[x.id])); };
 // The last earlier result that can be compared: the same part of the same set, with at least some cases unchanged.
-export const before = (r, all, cases) => { const old = all.filter((x) => x.set === r.set && x.part === r.part && x.at < r.at).sort((a, b) => b.at.localeCompare(a.at))[0]; if (!old) return null; const d = compare(same(old, cases), same(r, cases)); return { at: old.at, instructions: old.instructions, shared: new Set(same(old, cases).flat().map((x) => x.id)).size, ...d }; };
+export const before = (r, all, cases) => { const old = all.filter((x) => x.set === r.set && x.part === r.part && x.at < r.at).sort((a, b) => b.at.localeCompare(a.at))[0]; if (!old) return null; const d = compare(same(old, cases), same(r, cases)); return { at: old.at, instructions: old.instructions, sameContext: old.context === r.context, shared: new Set(same(old, cases).flat().map((x) => x.id)).size, ...d }; };
 
 // ---------------------------------------------------------------- for the Studio
 const J = (f) => JSON.parse(fs.readFileSync(f, "utf8")), jsons = (d) => (fs.existsSync(d) ? fs.readdirSync(d).filter((f) => f.endsWith(".json")).sort() : []);
@@ -76,11 +104,26 @@ export function evalsOf(home, kind = "fact-check") {
     sets: jsons(dir).map((f) => {
       const name = f.slice(0, -5); let s; try { s = loadSet(path.join(dir, f)); } catch (e) { return { name, about: "", aside: false, film: "", batches: [], cases: [], runs: [], broken: e.message }; }
       const cases = casesOf(s.batches), by = new Set(cases.map((c) => c.id)), mine = results.filter((r) => r.set === name);
-      return { name, about: s.about, aside: !!s.aside, film: s.film, broken: "", batches: s.batches.map((b) => ({ id: b.id, moment: b.moment, lines: b.cases.length })), cases: cases.map(({ still, ...c }) => c), // eslint-disable-line no-unused-vars
-        runs: mine.map((r) => { const runs = r.runs.map((x) => x.filter((y) => by.has(y.id))); return { id: r.id, at: r.at, part: r.part, model: r.model, instructions: r.instructions, usd: r.usd, times: r.runs.length, score: score(cases, runs), likely: Object.fromEntries(["caught", "alarms", "fixed", "opened"].map((w) => { const t = score(cases, runs)[w]; return [w, range(t.k, t.n)]; })), answers: Object.groupBy(runs.flat(), (x) => x.id), against: before(r, mine, cases) }; }).reverse() };
+      return { name, about: s.about, aside: !!s.aside, film: s.film, context: !!s.script, broken: "", batches: s.batches.map((b) => ({ id: b.id, moment: b.moment, lines: b.cases.length })), cases: cases.map(({ still, ...c }) => c), // eslint-disable-line no-unused-vars
+        runs: mine.map((r) => { const runs = r.runs.map((x) => x.filter((y) => by.has(y.id))); return { id: r.id, at: r.at, part: r.part, model: r.model, instructions: r.instructions, context: !!r.context, usd: r.usd, times: r.runs.length, score: score(cases, runs), likely: Object.fromEntries(["caught", "alarms", "fixed", "opened"].map((w) => { const t = score(cases, runs)[w]; return [w, range(t.k, t.n)]; })), answers: Object.groupBy(runs.flat(), (x) => x.id), against: before(r, mine, cases) }; }).reverse() };
     }) };
 }
+// How a result was reached: the tool calls of each part of it, from the requests of its run (requests.mjs), what became of the sources of
+// each line, and the habits worth knowing. { whole: were the results of the calls kept, parts: [{ part, time, ms, usd, calls, count, habits,
+// cases: { id: sources } }] }, or null when the requests are gone (they stay on the Mac that ran it). A result of before 22 December 2026
+// does not name its run: then it is the last one that began before it was written and asked about the same parts.
+export function traceOf(home, r, set) {
+  const has = new Set(r.runs.flat().map((x) => x.id.split("/")[0])), known = set.batches.map((b) => b.id).filter((p) => has.has(p)), parts = [...known, ...[...has].filter((p) => !known.includes(p))], stage = (p, i) => `eval-${p}${r.runs.length > 1 ? `-${i + 1}` : ""}`, sent = Object.groupBy(requestsOf(home).sent, (q) => q.run), began = (run) => run.replace(/^(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z.*$/, "$1T$2:$3:$4.$5Z");
+  const run = r.run ?? Object.keys(sent).filter((k) => /-eval-fact-check$/.test(k) && began(k) < r.at && parts.every((p) => sent[k].some((q) => q.stage === stage(p, 0)))).sort().at(-1), mine = sent[run]; if (!mine) return null;
+  const facts = Object.fromEntries(set.facts.map((f) => [f.id, f])), src = Object.fromEntries(set.sources.map((s) => [s.id, s])), cited = Object.fromEntries(casesOf(set.batches).map((c) => [c.id, { full: AT_SOURCE.includes(c.moment), sources: [...new Set((c.fact_ids ?? []).flatMap((f) => facts[f]?.source_ids ?? []))].map((s) => src[s]).filter(Boolean) }]));
+  const out = r.runs.flatMap((answers, i) => parts.map((part) => {
+    const asked = mine.filter((q) => q.stage === stage(part, i)).sort((a, b) => a.id.localeCompare(b.id)).map((q) => requestOf(home, q.run, q.id)), calls = asked.flatMap((q) => q.searches ?? []).map((c, k) => ({ ...c, n: k + 1 })), l = answers.filter((a) => a.id.startsWith(`${part}/`) && cited[a.id]).map((a) => ({ ...a, full: cited[a.id].full, sources: sourcesIn(calls, cited[a.id].sources) }));
+    return { part, time: i + 1, ms: asked.reduce((n, q) => n + (q.ms ?? 0), 0), usd: +asked.reduce((n, q) => n + (q.usd ?? 0), 0).toFixed(3), calls, count: countOf(calls), habits: habitsOf(calls, l), cases: Object.fromEntries(l.map((a) => [a.id, a.sources])) };
+  }));
+  return { whole: out.every((p) => p.calls.every((c) => c.state)), parts: out };
+}
 export const KINDS = ["number", "date", "person", "place", "outcome", "quote", "attribution", "dispute", "overclaim", "unsupported", "cause", "lost qualifier", "lost attribution", "wrong research"];
+export function saveSet(file, set) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(`${file}.tmp`, JSON.stringify(set, null, 1)); loadSet(`${file}.tmp`); fs.renameSync(`${file}.tmp`, file); } // one that is not sound does not take the place of the old one
 // An error the checker let through and a person found. It goes into its film's set, among the lines around it, so that it is met as it
 // was then: one wrong line between right ones.
 export function addMissed(home, project, { line, text, wrong, kind }) {
@@ -96,5 +139,5 @@ export function addMissed(home, project, { line, text, wrong, kind }) {
   const order = Object.fromEntries(lines.map((x, i) => [x.id, i])); b.cases.sort((x, y) => order[x.line] - order[y.line]);
   const { facts, sources } = J(ff), need = new Set(b.cases.flatMap((c) => c.fact_ids)), have = new Set(set.facts.map((f) => f.id)), more = facts.filter((f) => need.has(f.id) && !have.has(f.id)); set.facts.push(...more);
   const src = new Set(more.flatMap((f) => f.source_ids)), known = new Set(set.sources.map((s) => s.id)); set.sources.push(...sources.filter((s) => src.has(s.id) && !known.has(s.id)));
-  fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(`${file}.tmp`, JSON.stringify(set, null, 1)); fs.renameSync(`${file}.tmp`, file); loadSet(file); return { set: path.basename(file, ".json"), id: `${b.id}/${line}` };
+  saveSet(file, contextFrom(set, project, home)); return { set: path.basename(file, ".json"), id: `${b.id}/${line}` };
 }

@@ -20,7 +20,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { readEvents } from "./lib/runlog.mjs";
+import { readEvents, rowsOf, runsOf } from "./lib/runlog.mjs";
 import { checkScript, checkAssets, checkVoice, checkPlan, checkRender, measureFilm, ROOT } from "./lib/checks.mjs";
 import { costOf } from "./script-agent/price.mjs";
 import { segmentsOf } from "./assemble/segments.mjs";
@@ -46,17 +46,7 @@ const ago = (t) => { const m = (Date.now() - new Date(t).getTime()) / 60000; ret
 const usd = (n) => (n ? `$${n.toFixed(2)}` : "$0");
 
 // ---------------------------------------------------------------- the log, by run
-const events = readEvents(project);
-const runs = new Map();
-for (const e of events) {
-  if (!runs.has(e.run)) runs.set(e.run, { run: e.run, stage: e.stage, tool: e.tool, t: e.t, events: [], cost: 0 });
-  const r = runs.get(e.run); r.events.push(e);
-  if (e.type === "cost") r.cost += e.cost_usd;
-  if (e.type === "end") Object.assign(r, { end: e, status: e.status, ms: e.ms });
-}
-for (const r of runs.values()) if (!r.end) r.status = "running or killed";
-// A step that was refused for want of a yes did nothing, so it says nothing about the film.
-const runList = [...runs.values()].filter((r) => r.status !== "refused").sort((a, b) => a.t.localeCompare(b.t));
+const events = readEvents(project), runList = runsOf(events);
 const latest = (pred) => runList.filter(pred).at(-1);
 
 // ---------------------------------------------------------------- files
@@ -274,8 +264,7 @@ if (argv.includes("--json")) {
     scenes: sceneRows.map((r) => ({ id: r.s.id, level: r.level, source: r.source, notes: r.notes, onScreen: !!r.c })), thumbs,
     mix: { target: mix?.shares ?? null, preset: mix?.preset ?? null, now: mixNow?.shares ?? null, kinds: Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, v.name])) },
     pack: { written: !!pack, built: exists(packPage), stale: packStale }, shorts: shorts.map((s) => ({ ...pick(s, ["id", "title", "voice", "seconds", "stale"]), file: s.file ? path.relative(ROOT, s.file) : null })),
-    runs: runList.slice(-80).reverse().map((r) => ({ ...pick(r, ["run", "tool", "stage", "t", "status", "ms", "cost"]), argv: r.events.find((e) => e.type === "start")?.argv ?? [],
-      notes: r.events.filter((e) => ["warn", "error"].includes(e.type) || (e.type === "check" && e.level !== "ok")).slice(0, 40).map((e) => ({ level: e.type === "error" || e.level === "fail" ? "fail" : "warn", step: e.step ?? null, text: e.type === "check" ? `${e.name}: ${e.detail}` : e.msg })) })),
+    runs: rowsOf(runList),
   };
   const f = path.join(runsDir, "state.json"); fs.writeFileSync(`${f}.tmp`, JSON.stringify(state)); fs.renameSync(`${f}.tmp`, f);
   process.exit(0);

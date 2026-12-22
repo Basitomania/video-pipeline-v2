@@ -16,8 +16,9 @@ import { ACTIONS, REWRITES, REWRITES_SHORTS, ROOT, Refused, capture, films, idea
 import * as jobs from "./jobs.mjs";
 import { EditError, addScene, cutFilm, editLine, editScene, editShort, filmOf as wholeFilm, filmStart, history, marksOf, ownPicture, pageFile, readLine, removeScene, rightNow, save, sayLineRight, sayRight, takeBackLineRight, takeBackRight, undo, visualsFor } from "../tools/lib/edit.mjs";
 import { IDEAS, IdeaError, keepWith, loadSettings, loadVideos, mark, saveSettings } from "../tools/lib/ideas.mjs";
-import { NoteError, addNote, answerNote, corrections, keyOf, loadNotes, readNotes, remarks, settle } from "../tools/lib/notes.mjs";
+import { NoteError, addNote, answerNote, corrections, judge3d, keyOf, loadNotes, readNotes, remarks, settle } from "../tools/lib/notes.mjs";
 import { leftOf } from "../tools/lib/left.mjs";
+import { LookError, bestLook, looksOf, setBest } from "../tools/lib/looks.mjs";
 import { newsOf, newsPrice, wordsOf } from "../tools/lib/news.mjs";
 import { openLines, standing } from "../tools/lib/checked.mjs";
 import { filmOf, loadStory, markOf as storyMark, storyPrice } from "../tools/lib/story.mjs";
@@ -28,8 +29,9 @@ import { answerIdea } from "../tools/lib/target.mjs";
 import { agentOf } from "../tools/lib/agent.mjs";
 import { PublishError, markUploaded, onYouTube, takeDown, tick, uploadOf, useTitle } from "../tools/lib/published.mjs";
 import { EditorError, answer as answerEditor, locksOf, reportOf, waitsFor, withVideo, workOf } from "../tools/lib/editor.mjs";
-import { EVALS, EvalError, KINDS as ERRORS, addMissed, evalsOf } from "../tools/lib/evals.mjs";
+import { EVALS, EvalError, KINDS as ERRORS, addMissed, evalsOf, loadSet, resultsOf, traceOf } from "../tools/lib/evals.mjs";
 import { requestOf, requestsOf } from "../tools/lib/requests.mjs";
+import { readEvents, rowsOf, runsOf } from "../tools/lib/runlog.mjs";
 import { postOf, shortsNow, titleOf } from "../tools/lib/shorts-now.mjs";
 import { lineKey, takesDir, takesOf } from "../tools/lib/takes.mjs";
 
@@ -84,6 +86,7 @@ function place(project, action) {
   if (action === "script" || ACTIONS[action].home) projectDir(project); else must(project);
 }
 async function quote(slug, action, params) {
+  if (action === "run-eval" && jobs.outsideRunning(slug, "eval-fact-check").some((j) => j.params.set === params.set)) throw Object.assign(new Refused("This set is being run already, from outside the Studio. Wait until that is done, so that you do not pay twice"), { status: 409 });
   if (!ACTIONS[action]?.quote) return null;
   // Approving a cut means the cut with your last edit in it: wait until the preview has caught up.
   for (let i = 0; action === "render" && i < 120 && jobs.list().some((j) => j.project === slug && j.action === "plan" && ["queued", "running"].includes(j.state)); i++) await pause(250);
@@ -145,6 +148,12 @@ async function page(slug, id) {
   const a = J(path.join(dir, "assets", "assets.json"))[id], f = pageFile(dir, a); await capture(tool("assets/locate.mjs", "--read", f));
   const { width, height, lines } = J(`${f}.ocr.json`); return { file: a.images[0], width, height, lines: lines.map((l) => l.words.map((w) => ({ text: w.text, box: w.box }))), marks: marksOf(a.highlights) };
 }
+// The 3D shots, each with its clip, beside the one you measure them by.
+function looks(slug) {
+  const url = (p, f) => `/media/project/${p}/${f}?${Math.round(mtime(path.join(projectDir(p), f)))}`, text = has(path.join(must(slug), "lines.json")) ? Object.fromEntries(J(path.join(projectDir(slug), "lines.json")).map((l) => [l.id, l.text])) : {}, b = bestLook();
+  return { best: b && { film: b.film, shot: b.shot, url: url(b.film, b.file) }, shots: looksOf(must(slug)).map(({ file, ...x }) => ({ ...x, says: text[x.line] ?? "", shows: SETS[x.set].views[x.view] ?? "", url: file && url(slug, file) })) };
+}
+const looksLeft = (slug) => { const l = looksOf(must(slug)), n = (s) => l.filter((x) => x.state === s).length; return { all: l.length, look: n("look"), draft: n("draft"), redo: n("redo") }; };
 function publish(slug) {
   const P = (...a) => path.join(must(slug), ...a), dir = path.join(ROOT, "out", "package", slug), read = (f) => (has(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), "utf8") : null), shorts = has(P("shorts.json")) ? J(P("shorts.json")).shorts : [];
   return { upload: uploadOf(must(slug)), editor: Object.fromEntries(["film", "draft", ...shorts.map((s) => s.id)].map((w) => [w, reportOf(must(slug), w)])), news: newsOf(must(slug)), words: has(P("upload.json")) ? J(P("upload.json")) : null, description: read("description.txt"), sources: read("sources.txt"), built: Math.round(mtime(path.join(dir, "index.html"))) || null, thumbnails: ["A", "B", "C"].filter((x) => has(path.join(dir, `thumbnail-${x}.jpg`))), subtitles: has(path.join(dir, "subtitles.srt")),
@@ -188,7 +197,8 @@ setInterval(() => { for (const r of open) r.write(": still here\n\n"); }, 20000)
 const soon = new Map(); // a change made outside the app (an editor, the command line) shows up too
 fs.mkdirSync(path.join(ROOT, "projects"), { recursive: true });
 fs.watch(path.join(ROOT, "projects"), { recursive: true }, (_, f) => {
-  if (!f || f.startsWith(".") || /(^|\/)(cache|\.cache)\/|runs\/(jobs|thumbs|state|render-check)|\.tmp/.test(f)) return;
+  if (/^[\w-]+\/runs\/outside\/[^/]+\.json$/.test(f ?? "")) { try { jobs.noticed(f.split(path.sep)[0]); } catch { /* the project went away */ } }
+  if (!f || f.startsWith(".") || /(^|\/)(cache|\.cache)\/|runs\/(jobs|outside|thumbs|state|render-check)|\.tmp/.test(f)) return;
   const slug = f.split(path.sep)[0]; clearTimeout(soon.get(slug)); soon.set(slug, setTimeout(() => send("changed", { project: slug }), 500));
 });
 
@@ -202,7 +212,8 @@ const json = async (req) => { const t = (await body(req)).toString("utf8"); try 
 // The words can be changed while a render runs (it has its own copy), but not while a tool is writing them.
 const editable = (slug) => { must(slug); const j = jobs.busy(slug); if (j && REWRITES.has(j.action)) throw Object.assign(new Refused(`Wait until “${j.label}” is done: it is writing these files`), { status: 409 }); };
 // A new recording moves every shot after it, so the preview follows by itself.
-jobs.bus.on("job", (j) => { if (["voice", "take"].includes(j.action) && j.state === "done") setImmediate(() => replan(j.project)); });
+// A new 3D clip has to be put in it, and those that worked count even when one of them failed.
+jobs.bus.on("job", (j) => { if ((["voice", "take"].includes(j.action) && j.state === "done") || (j.action === "three" && ["done", "failed"].includes(j.state))) setImmediate(() => replan(j.project)); });
 const replan = (slug) => (has(path.join(projectDir(slug), "audio", "captions.json")) ? jobs.add(slug, "plan", {}) : null); // a second of work, so the preview keeps up
 const routes = [
   ["GET", "/api/projects", () => ({ projects: films().map(summary).sort((a, b) => b.at - a.at), setup: setup() })],
@@ -210,12 +221,17 @@ const routes = [
   ["PUT", "/api/ideas/settings", async (_, req) => saveSettings(ideasDir, await json(req))],
   ["PUT", "/api/ideas/:id", async ({ id }, req) => { const { status } = await json(req); if (!["new", "saved", "dismissed"].includes(status)) throw new Refused("An idea can be saved, dismissed or put back"); mark(ideasDir, id, status); return { ok: true }; }],
   ["GET", "/api/evals", async () => ({ ...evalsOf(path.join(ROOT, "projects", EVALS)), now: JSON.parse(await capture(tool("evals/fact-check.mjs", "--words"))), kinds: ERRORS, films: films().filter((s) => !s.startsWith("_") && ["lines.json", "facts.json"].every((f) => has(path.join(projectDir(s), f)))) })],
+  ["GET", "/api/evals/calls/:id", ({ id }) => { const home = path.join(ROOT, "projects", EVALS), dir = path.join(home, "fact-check"), r = resultsOf(dir).find((x) => x.id === id); if (!r) throw new Refused("There is no such run"); return traceOf(home, r, loadSet(path.join(dir, `${r.set}.json`))); }],
+  ["GET", "/api/past/:p", ({ p }) => { if (![IDEAS, EVALS].includes(p)) throw new Refused("A film has its own page for this"); const l = runsOf(readEvents(projectDir(p))); return { runs: rowsOf(l), spent: l.reduce((n, r) => n + r.cost, 0) }; }], // what is no film has its past runs too
   ["GET", "/api/evals/lines/:p", ({ p }) => J(path.join(must(p), "lines.json")).map(({ id, text }) => ({ id, text }))],
   ["POST", "/api/evals/missed", async (_, req) => { const { film, line, text, wrong, kind } = await json(req), r = addMissed(path.join(ROOT, "projects", EVALS), must(film), { line, text, wrong, kind }); send("changed", { project: EVALS }); return r; }],
-  ["GET", "/api/projects/:p", ({ p }) => { must(p); return state(p).then((s) => { const w = wrong(p, s), locks = locksOf(must(p)); return { ...summary(p), ...s, wrong: w, locks, left: leftOf({ s, wrong: w, lock: locks.film, news: newsOf(must(p)) }), online: onYouTube(must(p)), voiceReady: !!voiceOf(p).id }; }); }],
+  ["GET", "/api/projects/:p", ({ p }) => { must(p); return state(p).then((s) => { const w = wrong(p, s), locks = locksOf(must(p)); return { ...summary(p), ...s, wrong: w, locks, left: leftOf({ s, wrong: w, lock: locks.film, news: newsOf(must(p)) }), online: onYouTube(must(p)), looks: looksLeft(p), voiceReady: !!voiceOf(p).id }; }); }],
   ["POST", "/api/projects/:p/notes", async ({ p }, req) => { const { what, frame, text } = await json(req), n = addNote(must(p), { what, frame, text }); picture(p, n.id); return { id: n.id, shot: n.shot }; }],
   ["POST", "/api/projects/:p/notes/:id", async ({ p, id }, req) => { const { do: what, text } = await json(req); if (what === "fixed") throw new Refused("Look at it, then close the note"); answerNote(must(p), id, { do: what, text }); if (what === "still") picture(p, id); return { ok: true }; }],
   ["POST", "/api/projects/:p/settle", async ({ p }, req) => { const { text, back } = await json(req), w = wrong(p, await state(p)); if (!(back ? w.settled : w.list).some((x) => x.done && x.text === text)) throw new Refused("That is not on the list any more"); settle(must(p), text, !!back); return { ok: true }; }],
+  ["GET", "/api/projects/:p/looks", ({ p }) => looks(p)],
+  ["POST", "/api/projects/:p/looks/:id", async ({ p, id }, req) => { const { verdict, text, into, key } = await json(req); if (typeof key !== "string") throw new Refused("Have another look first"); const r = judge3d(must(p), id, { verdict, text, into, expected: key, by: "studio" }); if (r.note) picture(p, r.note); return r; }],
+  ["PUT", "/api/best-3d", async (_, req) => { const { film, shot } = await json(req); setBest(must(film), shot); send("changed", { project: film }); return { ok: true }; }],
   ["GET", "/api/projects/:p/checks", ({ p }) => checks(p)],
   ["GET", "/api/projects/:p/script", ({ p }) => script(p)],
   ["GET", "/api/projects/:p/agent", ({ p }) => { const done = new Set(loadNotes(must(p)).done.map((x) => x.key)); return agentOf(must(p), { dealt: (text) => done.has(keyOf(text)) }); }],
@@ -291,7 +307,7 @@ const server = http.createServer(async (req, res) => {
     if (name.startsWith("/assets/")) return sendFile(req, res, dist, name.slice(1), "public, max-age=31536000, immutable");
     return sendFile(req, res, dist, name === "/player.html" ? "player.html" : "index.html");
   } catch (e) {
-    if (e instanceof Refused || e instanceof EditError || e instanceof IdeaError || e instanceof NoteError || e instanceof EditorError || e instanceof PublishError || e instanceof EvalError || e?.name === "NotApproved") return say(e.status ?? 400, { error: e.message });
+    if (e instanceof Refused || e instanceof EditError || e instanceof IdeaError || e instanceof NoteError || e instanceof LookError || e instanceof EditorError || e instanceof PublishError || e instanceof EvalError || e?.name === "NotApproved") return say(e.status ?? 400, { error: e.message });
     console.error(e); say(500, { error: e.message ?? "Something went wrong" });
   }
 });

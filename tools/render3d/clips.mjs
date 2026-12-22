@@ -24,16 +24,16 @@ const CROWD = ["few", "none", "crowd", "troops"], TIME = ["day", "night"];
 // A view that would hide the people a scene is about, or stand inside them, is not offered to it.
 const fewPeople = (x) => !["crowd", "troops"].includes(x.crowd);
 export const SETS = {
-  study: { what: "a lamp-lit desk at night. With people, two figures seated at it: a signing, a negotiation, a late meeting. With shot \"page\" and \"paper\" set to a document scene's id, the camera goes close on that real page lying on the desk (for \"they signed\", \"the letter said\"). room \"hotel\" is the same desk in a hotel room (papered walls, a curtained window at night, a globe lamp), for a meeting at a hotel, so that it does not look like the study", page: true,
-    views: { wide: "the desk and its pool of light", lamp: "close on the lamp and the papers", over: "over one sitter's shoulder at the other", desk: "low along the desk, at the hands", high: "from straight above", far: "small and alone in a dark room" },
+  study: { what: "a desk by lamplight in a book-lined room with a fire, at night. With people, two figures seated at it, one writing: a signing, a negotiation, a late meeting. With shot \"page\" and \"paper\" set to a document scene's id, the camera goes close on that real page lying on the desk (for \"they signed\", \"the letter said\"). room \"hotel\" is the same desk in a hotel room (papered walls, a curtained window at night, a globe lamp), for a meeting at a hotel, so that it does not look like the study", page: true,
+    views: { wide: "the desk and its pool of light", lamp: "close on the lamp and the papers", over: "over one sitter's shoulder at the other", desk: "low along the desk, at the hands", high: "from straight above", far: "the whole room, the desk small in it" },
     needs: { over: (x) => !!x.people },
     options: { room: ["study", "hotel"] } },
   // A flag says whose ships these are, so it is a claim like any other: none unless the words name the navy.
   warship: { what: "one to three gunboats of about 1900 at anchor off a tropical coast with a small port (warships sent, a blockade, a fleet off a port). flag is the ensign they fly: only the navy the narration names, and \"none\" when it names nobody or a navy that is not in the list", years: [1875, 1925],
     options: { flag: ["none", "american", "british", "french", "russian", "dutch"] },
     views: { wide: "the ships from the air", bow: "low on the water, the bow coming at us", broadside: "gliding along her side", high: "looking down on the fleet", horizon: "dark shapes far out" } },
-  chamber: { what: "a legislature of seated figures around a rostrum (a vote, a ratification, a debate)",
-    views: { wide: "over the tiers to the rostrum", rostrum: "from a seat, at the speaker", speaker: "from behind the speaker, at the house", members: "along the rows of faces", high: "from the gallery" } },
+  chamber: { what: "the United States Senate in session, its chamber drawn from photographs of about 1880 and 1901: a senator speaking on his feet, the others listening or writing at their desks, the presiding officer and clerks, visitors in the gallery (a debate, a vote, a treaty ratified). It is that room and no other: never the House of Representatives, a state legislature or another country's parliament",
+    years: [1859, 1949], views: { wide: "from the gallery, the glass ceiling and then down to the floor", rostrum: "from a seat, at the presiding officer and the clerks", speaker: "from the presiding officer's side, at the house", members: "along the rows of faces, the senator speaking among them", high: "from high in the gallery, the whole floor" } },
   street: { what: "a town street with gas lamps and wagons, running to a church (daily life, a protest or a proclamation, an occupation, a city before or after an event). crowd \"few\" is passers-by, \"crowd\" a gathering round a speaker, \"troops\" a column marching in, \"none\" a deserted street. style \"european\" is stone and brick with mansard roofs, \"colonial\" painted walls, shutters and balconies (Latin America, the Caribbean, colonial ports)",
     years: [1840, 1930], varies: true,
     views: { wide: "down the street at head height", high: "from an upper window", low: "from the cobbles", side: "gliding past the house fronts", back: "the other way, from behind the speaker or the marchers", tower: "up at the church" },
@@ -76,14 +76,17 @@ export function specFor(project, scene3d, assets) {
   const osm = planFor(scene3d);
   return { ...drawn, ...(fs.existsSync(path.join(project, "short.json")) ? { tall: true } : {}), paper: page ? path.join(project, "assets", page) : undefined, ...(osm ? { osm } : {}) };
 }
-export function fingerprint(spec, quality, samples = QUALITY[quality].samples) {
+export const fingerprint = (spec, quality, samples = QUALITY[quality].samples) => sum((page, src, shared) => [2, { ...spec, paper: page }, Number(samples), QUALITY[quality].percent, src, shared], spec);
+// What it shows, whatever the size or quality: the same for a draft and for the finished clip.
+export const lookKey = (spec) => sum((page, src, shared) => ["look", { ...spec, paper: page }, src, shared], spec);
+function sum(parts, spec) {
   const src = fs.readFileSync(scriptFor(spec.set), "utf8");
   // The modules it imports from this folder (common.py, kit.py), and theirs.
   const mods = new Set(), follow = (text) => { for (const [, m] of text.matchAll(/^from (\w+) import/gm)) { const f = path.join(here, `${m}.py`); if (fs.existsSync(f) && !mods.has(f)) { mods.add(f); follow(fs.readFileSync(f, "utf8")); } } };
   follow(src);
   const shared = [...mods].map((f) => fs.readFileSync(f, "utf8")).join("");
   const page = spec.paper && fs.existsSync(spec.paper) ? crypto.createHash("sha256").update(fs.readFileSync(spec.paper)).digest("hex") : null;
-  return crypto.createHash("sha256").update(JSON.stringify([2, { ...spec, paper: page }, Number(samples), QUALITY[quality].percent, src, shared])).digest("hex").slice(0, 16);
+  return crypto.createHash("sha256").update(JSON.stringify(parts(page, src, shared))).digest("hex").slice(0, 16);
 }
 export function readManifest(project, quality) {
   const f = path.join(project, "assets", QUALITY[quality].dir, "render3d.json");

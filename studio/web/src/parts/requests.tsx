@@ -4,6 +4,7 @@ import { cn } from "cn";
 import { useRequest, useRequests, type Asked, type AskedWhole } from "@/lib/api";
 import { ago, many, money, took } from "@/lib/format";
 import { CopyButton } from "@/parts/bits";
+import { Calls } from "@/parts/calls";
 import { RunButton } from "@/parts/run";
 
 // What a step asked Claude, word for word, and what came back. A request that was sent is told apart from one that was only
@@ -30,7 +31,7 @@ function Whole({ slug, r }: { slug: string; r: AskedWhole }) {
     {gone && <p className="mt-2 text-[13px] text-muted-foreground">Pictures went with this question. Only the last three checks keep theirs, because they are large.</p>}
     {r.tools.length > 0 && <><Head name="What it could use" /><Words text={r.tools.join("\n")} /></>}
     {!!r.form && <details className="mt-4"><summary className="cursor-pointer text-[13px] text-muted-foreground">The form the answer had to take</summary><pre className="mt-2 max-h-96 overflow-auto rounded-md bg-well p-3 text-xs">{JSON.stringify(r.form, null, 2)}</pre></details>}
-    {!!r.searches?.length && <><Head name="What it looked up" /><ul className="space-y-1 text-[13px]">{r.searches.map((s, i) => <li key={i} className="break-words">{s.tool === "web_fetch" ? "Opened" : "Searched"}: {s.what}</li>)}</ul></>}
+    {!!r.searches?.length && <><Head name="The tools it used" /><Calls list={r.searches} /></>}
     <Head name="Answer" copy={r.answer} />{r.error ? <p className="text-[13px] text-fail">It stopped: {r.error}</p> : r.answer ? <div className="max-h-[36rem] overflow-auto rounded-md bg-well p-3"><Words text={pretty(r.answer)} /></div> : <p className="text-[13px] text-muted-foreground">None: this was rebuilt, not sent.</p>}
   </div>;
 }

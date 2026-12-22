@@ -5,14 +5,16 @@
 //
 // It edits the project it is given (and undoes it), so give it a copy, whose name starts with "_". Nothing is paid for.
 import http from "node:http";
+import fs from "node:fs";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 
 const opt = (k, d) => { const i = process.argv.indexOf(k); return i >= 0 ? process.argv[i + 1] : d; }, port = Number(opt("--port", 4600)), P = opt("--project");
 if (!P?.startsWith("_")) { console.error("Give it a copy of a project, named with a leading underscore: --project _test-copy"); process.exit(1); }
 const root = path.resolve(import.meta.dirname, "..");
 // A copy of a film whose cut was approved has that yes too: here it has to be asked for.
 execFileSync("node", ["tools/approve.mjs", "cut", "--project", `projects/${P}`, "--withdraw"], { cwd: root, stdio: "ignore" });
+execFileSync("node", ["tools/approve.mjs", "3d", "--project", `projects/${P}`, "--withdraw"], { cwd: root, stdio: "ignore" });
 const ask = (method, path, { body, headers = {}, ours = true } = {}) => new Promise((ok, no) => {
   const data = body === undefined ? null : Buffer.isBuffer(body) ? body : JSON.stringify(body);
   const r = http.request({ host: "127.0.0.1", port, method, path, headers: { host: `localhost:${port}`, ...(ours && method !== "GET" ? { "x-studio": "1", "content-type": "application/json" } : {}), ...(data ? { "content-length": Buffer.byteLength(data) } : {}), ...headers } }, (res) => { const b = []; res.on("data", (d) => b.push(d)); res.on("end", () => { const t = Buffer.concat(b).toString(); let j = null; try { j = JSON.parse(t); } catch { /* a file */ } ok({ code: res.statusCode, json: j, text: t }); }); });
@@ -87,7 +89,16 @@ const made = (await get(`/projects/${P}/agent`)).json; is("the script agent's st
   if (e?.file && !e.open) is("a film the editor has not passed is not handed out", (await post("/reveal", { file: e.file })).code === 423); else console.log("note  this copy has no locked film");
   is("only a finding of the report can be answered", (await post(`/projects/${P}/editor/film/nothing`, { do: "stays", why: "Because" })).code === 400 && (await post(`/projects/${P}/editor/..%2fx/nothing`, { do: "stays", why: "Because" })).code >= 400);
   const asked = (await get(`/projects/${P}/requests`)).json, one = asked?.sent[0] ?? asked?.now[0]; is("the requests can be listed, and one read whole", Array.isArray(asked?.sent) && (!one || (await get(`/projects/${P}/requests/${one.run}/${one.id}`)).json?.system.length > 10)); is("and only from their own folder", (await get(`/projects/${P}/requests/..%2f..%2f/run`)).code >= 400);
+  // A run started outside the Studio: followed while it goes, read back after, and never stopped or started from here.
+  { const { RUN_BY, ...bare } = process.env, start = (code) => spawn("node", ["--input-type=module", "-e", `const { startRun } = await import(${JSON.stringify(path.join(root, "tools/lib/runlog.mjs"))}); const log = startRun(${JSON.stringify(path.join(root, "projects", P))}, "plan", { tool: "footage", argv: [] }); ${code}`], { env: { ...bare, CLAUDECODE: "1" }, stdio: "ignore" });
+    const old = new Set((await get("/jobs")).json.map((j) => j.id)), mine = async () => (await get("/jobs")).json.find((j) => j.by && j.project === P && !old.has(j.id)), until = async (ok) => { let j; for (const t0 = Date.now(); Date.now() - t0 < 15000 && !ok(j = await mine());) await new Promise((r) => setTimeout(r, 150)); return j; };
+    const c = start(`console.log("https://example.org/2025/01/21/x"); console.log("3/9 done"); log.cost(0.4); await new Promise((r) => setTimeout(r, 6000));`), j = await until((x) => x?.progress && x.cost);
+    is("a run Claude started is listed while it goes, with how far it is and what it has cost", j?.state === "running" && j.by === "claude" && j.progress.done === 3 && j.progress.of === 9 && j.cost === 0.4, j); is("what it prints can be read", /3\/9 done/.test((await get(`/jobs/${j?.id}/log`)).json?.text ?? "")); is("it cannot be stopped from here", (await post(`/jobs/${j?.id}/stop`, {})).code === 400);
+    const over = await until((x) => x && x.state !== "running"); is("and is done when it is done", over?.state === "done" && !!over.endedAt, over); await new Promise((r) => (c.exitCode === null ? c.on("exit", r) : r())); old.add(j?.id);
+    const k = start("await new Promise((r) => setTimeout(r, 30000));"); await until((x) => x?.state === "running"); k.kill("SIGKILL"); const cut = await until((x) => x && x.state !== "running"); is("one that is killed is not shown as running for ever", cut?.state === "stopped" && /Cut off/.test(cut.error ?? ""), cut); }
+  { const past = (await get("/past/_evals")).json; is("the evals and the ideas have their past runs too, a film has not here", Array.isArray(past?.runs) && past.spent >= 0 && (await get("/past/_ideas")).code === 200 && (await get(`/past/${P}`)).code === 400, past); }
   const ev = (await get("/evals")).json; is("the evals can be read, and are no film", Array.isArray(ev?.sets) && !(await get("/projects")).json.projects.some((x) => x.slug === "_evals") && (await get("/projects/_evals")).code === 400, ev);
+  { const r = ev?.sets.flatMap((s) => s.runs)[0]; is("the tool calls of an eval can be read, and only of a run that is there", (!r || (await get(`/evals/calls/${r.id}`)).code === 200) && (await get("/evals/calls/..%2f..%2fx")).code >= 400); }
   is("an eval runs nowhere else, and only with a set's name", (await post("/jobs", { project: P, action: "run-eval", params: { set: "panama" } })).code === 400 && (await post("/quote", { project: "_evals", action: "run-eval", params: { set: "--dir" } })).code === 400 && (await post("/jobs", { project: "_evals", action: "render", params: {} })).code === 400);
   is("a missed error needs its line", (await post("/evals/missed", { film: P, line: "C9-L99", text: "Wrong", wrong: "It is", kind: "date" })).code === 400);
   is("the editor's work can be read", !!(await get(`/projects/${P}/editor`)).json?.film.report);
@@ -105,13 +116,24 @@ if (all.length) {
   is("undoing brings it back", (await right(one.scene, { path: one.path, back: true })).code === 200 && (await doubt()).length === all.length);
 } else console.log("note  this copy has no note about what is on screen, so \"This is right\" was only refused, not used");
 // ---------------------------------------------------------------- notes, and the one list
-const page = async () => (await get(`/projects/${P}`)).json, note = (id, x) => post(`/projects/${P}/notes${id ? `/${id}` : ""}`, x), first = await page(), spotted = first.shots[3], mine = async () => (await page()).wrong.list.filter((x) => x.kind === "note");
+const page = async () => (await get(`/projects/${P}`)).json, note = (id, x) => post(`/projects/${P}/notes${id ? `/${id}` : ""}`, x), first = await page(), spotted = first.shots[3], mine = async () => (await page()).wrong.list.filter((x) => x.kind === "note" && x.text === "Only for this test"); // the film may have others open
 is("a note needs words and a moment", (await note("", { what: "film", frame: spotted.from, text: "" })).code === 400 && (await note("", { what: "film", frame: 1e9, text: "Too late" })).code === 400 && (await note("", { what: "../..", frame: 1, text: "Elsewhere" })).code === 400);
 const noted = await note("", { what: "film", frame: spotted.from + 5, text: "Only for this test" }); is("a note is saved on its shot", noted.json?.shot === spotted.id && (await mine()).some((x) => x.text === "Only for this test" && x.note.now === "open"), noted);
 for (const t0 = Date.now(); !(await mine())[0]?.note.picture && Date.now() - t0 < 60000;) await new Promise((r) => setTimeout(r, 200)); is("its picture follows", !!(await mine())[0]?.note.picture);
 is("a page cannot say it is fixed for you", (await note(noted.json.id, { do: "fixed", text: "Done" })).code === 400); is("a note that is not there is refused", (await note("N999", { do: "close" })).code === 400);
+// ---------------------------------------------------------------- your eye on the 3D, before the film
+{ const looks = async () => (await get(`/projects/${P}/looks`)).json.shots, all = await looks(), x = all.find((s) => s.state === "look"), say = (body, id = x.id) => post(`/projects/${P}/looks/${id}`, body);
+  is("every 3D shot is there, and none is good by itself", all.length > 0 && all.every((s) => s.state !== "good" && s.key), all.map((s) => [s.id, s.state])); is("its clip can be watched", (await ask("GET", x.url)).code === 200, x.url);
+  const wait = await post("/quote", { project: P, action: "render", params: {} }); is("the whole film waits for them", wait.code === 400 && /do not have your yes yet/.test(wait.json.error), wait.json); is("and does not start", (await job("render", {})).code === 400);
+  is("a yes says which version was seen", (await say({ verdict: "good" })).code === 400 && (await say({ verdict: "good", key: "0".repeat(16) })).code === 400); is("only a 3D shot is asked about", (await say({ verdict: "good", key: x.key }, "C9-S9")).code === 400); is("it is good or it is not", (await say({ verdict: "maybe", key: x.key })).code === 400);
+  is("sending it back needs a reason", (await say({ verdict: "redo", key: x.key })).code === 400); const sent = await say({ verdict: "redo", text: "Too dark, for this test", into: 1, key: x.key }), list = async () => (await get(`/projects/${P}`)).json; let p = await list();
+  is("which goes on Corrections", !!sent.json.note && p.wrong.list.some((w) => w.note?.id === sent.json.note && w.note.shot === x.id) && p.looks.redo === 1, sent.json);
+  for (const s of all.filter((s) => s.state === "look")) await say({ verdict: "good", key: s.key }, s.id); p = await list(); is("good closes it", !p.wrong.list.some((w) => w.note?.id === sent.json.note) && p.looks.look === 0 && p.looks.redo === 0, p.looks);
+  await post(`/projects/${P}/notes/${sent.json.note}`, { do: "remove" });
+  // Those whose clip is older than their set would have to be drawn first: here they are given their yes by hand.
+  const f = path.join(root, "projects", P, "approvals.json"), a = JSON.parse(fs.readFileSync(f, "utf8")); for (const s of all.filter((s) => s.state === "draft")) a.looks[s.id] = { key: s.key, verdict: "good", at: new Date().toISOString(), by: "test" }; fs.writeFileSync(f, JSON.stringify(a)); }
 is("the yes to the film mentions it", (await post("/quote", { project: P, action: "render", params: {} })).json?.items?.some((i) => /Only for this test/.test(i.title)));
-await note(noted.json.id, { do: "close" }); is("closed, it leaves the list", (await mine()).length === 0 && (await page()).wrong.closed.length === first.wrong.closed.length + 1); await note(noted.json.id, { do: "remove" });
+await note(noted.json.id, { do: "close" }); is("closed, it leaves the list", (await mine()).length === 0 && (await page()).wrong.closed.some((n) => n.id === noted.json.id)); await note(noted.json.id, { do: "remove" });
 const tick = (await page()).wrong.list.find((x) => x.done), settle = (x) => post(`/projects/${P}/settle`, x); is("only what is on the list can be ticked off", (await settle({ text: "Not there" })).code === 400);
 if (tick) { await settle({ text: tick.text }); is("what you dealt with leaves the list", !(await page()).wrong.list.some((x) => x.text === tick.text) && (await page()).wrong.settled.some((x) => x.text === tick.text)); await settle({ text: tick.text, back: true }); is("and comes back when you undo it", (await page()).wrong.list.some((x) => x.text === tick.text)); } else console.log("note  nothing here to tick off");
 // ---------------------------------------------------------------- what is left before the upload
@@ -149,5 +171,7 @@ const cut = await post("/quote", { project: P, action: "render", params: {} });
 is("the yes is asked for the cut as it is", cut.code === 200 && /Approve/.test(cut.json.heading) && !!cut.json.token && !!cut.json.version, cut.json);
 const go = await job("render", {}, cut.json.token); is("with it the render starts", go.code === 200 && go.json.action === "render", go);
 await post(`/jobs/${go.json.id}/stop`, {});
-is("and is not asked for again", (await post("/quote", { project: P, action: "render", params: {} })).json?.free === true);
+// Stopped while it was making the preview anew, there is none for a moment: make it, and ask then.
+{ const plan = await job("plan", {}); for (const t0 = Date.now(); Date.now() - t0 < 60000 && !(await get("/jobs")).json.find((j) => j.id === plan.json.id)?.endedAt;) await new Promise((r) => setTimeout(r, 200));
+  const q = await post("/quote", { project: P, action: "render", params: {} }); is("and is not asked for again", q.json?.free === true, q.json); }
 console.log(bad ? `${bad} of ${n} checks failed` : `All ${n} checks passed. Nothing was billed.`); process.exit(bad ? 1 : 0);
