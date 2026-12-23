@@ -25,6 +25,7 @@ import { checkRender } from "../lib/checks.mjs";
 import { requireCut } from "../lib/approvals.mjs";
 import { requireLooks } from "../lib/looks.mjs";
 import { filmOf, rendered, saveLock, scan } from "../lib/editor.mjs";
+import { nameForUpload } from "../lib/upload-file.mjs";
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) => {
   if (a.startsWith("--")) acc.push([a.slice(2), all[i + 1] && !all[i + 1].startsWith("--") ? all[i + 1] : true]);
@@ -106,5 +107,6 @@ if (!preview && !args.draft && !fs.existsSync(path.join(project, "short.json")) 
   console.log("Measuring it (flashes, stray sounds)...");
   try { const { findings } = await scan(project, "film", out); for (const x of findings) console.log(`  ${x.level === "must" ? "FAIL" : "look"}  ${x.shot ?? "film"}: ${x.text}`); } catch (e) { console.warn(`  It could not be measured: ${e.message}`); }
   saveLock(project);
+  if (fs.existsSync(path.join(project, "upload.json"))) try { nameForUpload(project); } catch (e) { console.warn(`  It could not be given its title as a name: ${e.message}`); } // else the folder for the upload keeps the film from before
 }
 for (const q of ["final", "draft"]) pruneSegments(project, q, q === quality ? all : []);

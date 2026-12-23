@@ -13,10 +13,9 @@ import { settled, useUnsaved } from "@/lib/leave";
 import { CopyButton, Empty, Loading, Notes, Oops, Page, State } from "@/parts/bits";
 import { EditorCheck } from "@/parts/editor";
 import { RunButton } from "@/parts/run";
-import { MarkUploaded, OnYouTube } from "@/parts/upload";
+import { MarkUploaded, OnYouTube, UploadFile } from "@/parts/upload";
 import { HistorySheet } from "@/pages/script";
 
-const Reveal = ({ file, label }: { file: string; label: string }) => <Button variant="outline" size="sm" onClick={async () => { try { await api("/reveal", "POST", { file }); } catch (e) { toast.error((e as Error).message); } }}><FolderOpen />{label}</Button>;
 
 // What is at work on this Short now, whether it was started for it alone or for all of them.
 const WORK = ["voice-shorts", "render-shorts", "plan-shorts", "try-shorts", "story-shorts", "write-shorts", "check-edit", "measure-edit"];
@@ -80,7 +79,7 @@ function Row({ slug, s, film, open, show }: { slug: string; s: Short; film?: Up;
       <section className="rounded-lg bg-card px-4 pt-4"><h3 className="mb-1 font-medium">Words</h3><p className="mb-4 text-[13px] text-muted-foreground">{s.why} To change a picture, change the film’s shot it is taken from, or ask Claude Code.</p>{s.problems.length > 0 && <div className="mb-5"><Notes list={s.problems} /></div>}<Words slug={slug} s={s} /><div className="mt-6 flex flex-wrap items-center gap-2 border-t py-4"><RunButton project={slug} action="story-shorts" params={{ shorts: s.id }} variant="ghost" size="sm" className="-ml-2.5">Improve its story</RunButton><span className="text-[13px] text-muted-foreground">Claude may rewrite lines. You see the price first.</span></div></section>
       <div className="space-y-6">
         {s.next === "answer" && <EditorCheck slug={slug} e={s.editor} small />}
-        <section className="rounded-lg bg-card p-4"><h3 className="font-medium">For the upload</h3>{!may ? <p className="mt-1 text-[13px] text-muted-foreground">The files and copy buttons open here once the editor’s check is done.</p> : <>{!s.fresh && <div className="mt-1"><State level="warn">The video shows the Short as it was before your changes</State></div>}<div className="mt-3 flex flex-wrap gap-2"><Reveal file={`out/package/${slug}/shorts/${s.id}.mp4`} label="File for YouTube" />{s.elsewhere && <Reveal file={`out/package/${slug}/shorts/${s.id}.reels-tiktok.mp4`} label="File for Reels and TikTok" />}</div></>}
+        <section className="rounded-lg bg-card p-4"><h3 className="font-medium">For the upload</h3>{!may ? <p className="mt-1 text-[13px] text-muted-foreground">The files and copy buttons open here once the editor’s check is done.</p> : <>{!s.fresh && <div className="mt-1"><State level="warn">The video shows the Short as it was before your changes</State></div>}<div className="mt-3 flex flex-wrap gap-2">{s.at && <UploadFile slug={slug} what={s.id} label={s.elsewhere ? "Files for the upload" : "File for the upload"} />}</div>{s.at && s.file && <p className="mt-2 text-[13px] break-words text-muted-foreground">“{s.file}”{s.elsewhere && ", and beside it the one for Reels and TikTok"}</p>}</>}
           <div className="mt-4 flex items-start justify-between gap-3 border-t pt-3"><p className="min-w-0 break-words">{s.title}</p>{may && <CopyButton text={s.title} label="Copy title" />}</div><div className="mt-3 flex items-start justify-between gap-3 border-t pt-3"><p className="min-w-0 text-[13px] leading-relaxed break-words whitespace-pre-wrap">{s.post}</p>{may && <CopyButton text={s.post} label="Copy caption" />}</div>
           <p className="mt-3 border-t pt-3 text-[13px] text-muted-foreground">“Related video”: {film ? <>choose <span className="text-foreground">{film.title}</span></> : "the film, once it is up"}. Answer “AI use” yourself, as for the film.</p>
           <div className="mt-4 border-t pt-4">{s.up ? <OnYouTube slug={slug} what={s.id} up={s.up} small /> : marking ? <MarkUploaded slug={slug} what={s.id} title={s.title} close={() => setMarking(false)} /> : <Button size="sm" variant="outline" onClick={() => setMarking(true)}>Mark as uploaded</Button>}</div></section>

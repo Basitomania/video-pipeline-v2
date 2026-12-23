@@ -25,6 +25,7 @@ import { LENGTH, checkShorts, fullScene, pageMarks, secondsOf, wordsOf } from ".
 import { folderOf, postOf, voiceOf } from "./lib/shorts-now.mjs";
 import { mustCredit } from "./lib/film.mjs";
 import { lineKey } from "./lib/takes.mjs";
+import { nameForUpload, nameNow } from "./lib/upload-file.mjs";
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) => {
   if (a.startsWith("--")) acc.push([a.slice(2), all[i + 1] && !all[i + 1].startsWith("--") ? all[i + 1] : true]);
@@ -150,7 +151,7 @@ for (const s of todo) {
   const file = args.draft ? path.join(ROOT, "out", "preview", slug, `${s.id}.draft.mp4`) : path.join(out, `${s.id}.mp4`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   if (!node("assemble/remotion.mjs", "--project", dir, "--chapter-cards", "none", "--transition", "5", "--out", file, ...(args.draft ? ["--draft"] : []), ...(args["no-3d"] ? ["--no-3d"] : []))) { bad.push(s.id); continue; }
-  if (!args.draft) elsewhere(s, file);
+  if (!args.draft) { elsewhere(s, file); nameForUpload(film, s.id); }
 }
 if (bad.length) { console.error(`\nNot finished: ${bad.join(", ")}`); process.exitCode = 1; }
 if (args.draft) process.exit();
@@ -164,7 +165,7 @@ const card = (s) => {
   const notes = [...problems.filter((p) => p.id === s.id), ...(state === "mock" ? [{ level: "fail", name: "Voice", detail: "free test voice: record the real one before uploading" }] : state ? [] : [{ level: "fail", name: "Voice", detail: "the script changed after this was recorded: render again" }]),
     ...(d > LENGTH.limit ? [{ level: "fail", name: "Length", detail: `${d.toFixed(0)} s, over YouTube's 180 s for a Short` }] : d < LENGTH.min || d > LENGTH.max ? [{ level: "warn", name: "Length", detail: `${d.toFixed(0)} s; aim for ${LENGTH.min} to ${LENGTH.max}` }] : [])];
   return `<section data-s="${s.id}"><video src="${s.id}.mp4?${v}" controls preload="metadata" playsinline></video><div><h2>${esc(s.id)} <span class="dim">${d.toFixed(0)} s</span></h2><p class="dim">${esc(s.why ?? "")}</p>
-${has(otherFile(s)) ? `<p>YouTube: <a href="${s.id}.mp4">${s.id}.mp4</a> · Reels and TikTok: <a href="${s.id}.reels-tiktok.mp4">${s.id}.reels-tiktok.mp4</a></p>` : ""}<h3>Title <button data-c="t${s.id}">Copy</button></h3><div class="box" id="t${s.id}">${esc(s.title)}</div><h3>Caption <button data-c="c${s.id}">Copy</button></h3><div class="box"><pre id="c${s.id}">${esc(text)}</pre></div>
+${has(otherFile(s)) ? `<p>YouTube: <a href="${s.id}.mp4">${s.id}.mp4</a> · Reels and TikTok: <a href="${s.id}.reels-tiktok.mp4">${s.id}.reels-tiktok.mp4</a></p>` : ""}<p class="dim">Under its title, for the upload: ${esc(s.id)}/${esc(nameNow(film, s.id))}</p><h3>Title <button data-c="t${s.id}">Copy</button></h3><div class="box" id="t${s.id}">${esc(s.title)}</div><h3>Caption <button data-c="c${s.id}">Copy</button></h3><div class="box"><pre id="c${s.id}">${esc(text)}</pre></div>
 <h3>Checks</h3><ul>${notes.length ? notes.map((p) => `<li class="${p.level}">${esc(p.name)}: ${esc(p.detail)}</li>`).join("") : '<li class="ok">Ready to upload.</li>'}</ul></div></section>`;
 };
 fs.writeFileSync(path.join(out, "index.html"), `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(slug)} · Shorts</title><style>

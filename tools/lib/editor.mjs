@@ -154,7 +154,7 @@ export const locksOf = (project) => Object.fromEntries(["film", ...shortsOf(proj
 export function saveLock(project) { const dir = path.join(ROOT, "out", "package", path.basename(project)); if (has(dir)) fs.writeFileSync(path.join(dir, "lock.js"), `window.LOCK=${JSON.stringify(locksOf(project)).replace(/</g, "\\u003c")};\n`); }
 // Which check a file in out/ waits for: null if none.
 export function waitsFor(project, rel) {
-  const slug = path.basename(project), m = rel.split(path.sep).join("/").match(/^out\/package\/([^/]+)\/(?:shorts\/(S\d+)\.)?/); if (m) return m[1] === slug ? m[2] ?? "film" : null;
+  const slug = path.basename(project), m = rel.split(path.sep).join("/").match(/^out\/package\/([^/]+)\/(?:shorts\/(S\d+)[./])?/); if (m) return m[1] === slug ? m[2] ?? "film" : null;
   return rel === path.relative(ROOT, filmOf(project) ?? "") ? "film" : null;
 }
 // In a review page: a line that says why, and no copy buttons, until the check is done. `what` is an expression for the part's name.

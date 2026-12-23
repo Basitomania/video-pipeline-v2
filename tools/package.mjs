@@ -20,6 +20,8 @@ import { ROOT } from "./lib/checks.mjs";
 import { PAGE_LOCK, filmOf, saveLock } from "./lib/editor.mjs";
 import { mustCredit } from "./lib/film.mjs";
 import { checkWords, LIMITS } from "./lib/package.mjs";
+import { checkSearch, searchOf } from "./lib/search.mjs";
+import { nameForUpload } from "./lib/upload-file.mjs";
 import { onStreets } from "./maps/city.mjs";
 
 const argv = process.argv.slice(2), opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; };
@@ -155,6 +157,10 @@ for (const t of pack.thumbnails) { const f = path.join(out, `thumbnail-${t.id}.j
 const bad = problems.filter((p) => p.level === "fail");
 log.checks([...problems.map((p) => ({ name: p.name, ok: p.level !== "fail", level: p.level, detail: p.detail })), ...(problems.length ? [] : [{ name: "Package complete", ok: true, level: "ok", detail: "" }])]);
 
+// Said here and on the page only: the Studio works it out by itself, from the phrase and the words as they are at that moment.
+const search = searchOf(project); problems.push(...checkSearch(pack, search?.phrase));
+const file = film && nameForUpload(project);
+
 // ---------------------------------------------------------------- the review page
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const len = `${Math.floor(tl.durationInFrames / tl.fps / 60)}:${String(Math.floor(tl.durationInFrames / tl.fps) % 60).padStart(2, "0")}`, v = Date.now();
@@ -168,11 +174,11 @@ button{font:600 13px sans-serif;border:1px solid var(--line);background:var(--bg
 </style></head><body><main><h1>${esc(slug)}: upload package</h1><p class="dim">${film ? esc(path.basename(film)) : "no film yet"}, ${len}. Files are beside this page in out/package/${esc(slug)}/.</p>
 <h2>Thumbnails</h2><div class="row">${pack.thumbnails.map((t, i) => `<div>${card(t, i, 360)}<p class="dim" style="max-width:360px"><b>${esc(t.id)}</b> ${esc(t.why ?? "")}</p></div>`).join("")}</div>
 <p class="dim" style="margin-top:14px">As small as they get, in a phone's sidebar and in search:</p><div class="row">${pack.thumbnails.map((t, i) => card(t, i, 168)).join("")}</div>
-<h2>Titles</h2><div class="box">${pack.titles.map((t, i) => `<div class="t"><div><b id="t${i}">${esc(t.text)}</b> <span class="dim">${t.text.length} characters</span><br><span class="dim">${esc(t.why)}</span></div><button data-c="t${i}">Copy</button></div>`).join("")}</div>
+<h2>Titles</h2>${search ? `<p class="dim">Main search phrase: <b>${esc(search.phrase)}</b>${search.why ? `. ${esc(search.why)}` : ""}</p>` : ""}<div class="box">${pack.titles.map((t, i) => `<div class="t"><div><b id="t${i}">${esc(t.text)}</b> <span class="dim">${t.text.length} characters</span><br><span class="dim">${esc(t.why)}</span></div><button data-c="t${i}">Copy</button></div>`).join("")}</div>
 <h2>Description <button data-c="d">Copy</button></h2><div class="box"><pre id="d">${esc(description)}</pre></div><p class="dim">${description.length} of ${LIMITS.description} characters. The first two lines show before "more".</p>
 <h2>Tags <button data-c="g">Copy</button></h2><div class="box" id="g">${esc(pack.tags.join(", "))}</div>${pack.pinned_comment ? `<h2>Pinned comment <button data-c="c">Copy</button></h2><div class="box" id="c">${esc(pack.pinned_comment)}</div>` : ""}
 <h2>Checks</h2><ul>${problems.length ? problems.map((p) => `<li class="${p.level}">${esc(p.name)}: ${esc(p.detail)}</li>`).join("") : '<li class="ok">Everything fits YouTube\'s limits.</li>'}</ul>
-<h2>Uploading</h2><ol><li>Upload ${film ? `<b>${esc(path.basename(film))}</b>` : "the film"} in YouTube Studio and paste a title, the description and the tags.</li><li>Use "A/B testing" on the title and thumbnail to add all three; YouTube keeps the one with the most watch time.</li><li>Add <b>subtitles.srt</b> as English subtitles, with timing.</li><li>Answer "AI use" yourself. YouTube asks for it when something realistic is altered or made up; the 3D scenes here are stylised and labelled, and the voice is synthetic.</li><li>Open the video once it is public and check the chapters show.</li></ol>
+<h2>Uploading</h2><ol><li>Upload ${file ? `<b>${esc(path.relative(out, file))}</b>` : "the film"} in YouTube Studio and paste a title, the description and the tags.</li><li>Use "A/B testing" on the title and thumbnail to add all three; YouTube keeps the one with the most watch time.</li><li>Add <b>subtitles.srt</b> as English subtitles, with timing.</li><li>Answer "AI use" yourself. YouTube asks for it when something realistic is altered or made up; the 3D scenes here are stylised and labelled, and the voice is synthetic.</li><li>Open the video once it is public and check the chapters show.</li></ol>
 </main><script src="lock.js"></script>${PAGE_LOCK}<script>locked(document.querySelector("main"),"film");document.querySelectorAll("button[data-c]").forEach(b=>b.onclick=async()=>{const t=document.getElementById(b.dataset.c).innerText;try{await navigator.clipboard.writeText(t)}catch{const a=document.createElement("textarea");a.value=t;document.body.append(a);a.select();document.execCommand("copy");a.remove()}b.textContent="Copied";setTimeout(()=>b.textContent="Copy",1500)})</script></body></html>`);
 saveLock(project);
 console.log(`${path.relative(ROOT, path.join(out, "index.html"))}: ${pack.thumbnails.length} thumbnails, ${pack.titles.length} titles, description ${description.length} of ${LIMITS.description} characters, ${stops.length} chapters, ${tl.captions.length} subtitles`);

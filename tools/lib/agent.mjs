@@ -12,6 +12,7 @@ import { KINDS } from "./mix.mjs";
 import { quotesOf } from "./pages.mjs";
 import { filmWait } from "./archive-film.mjs";
 import { ideasOf, mixOf } from "./target.mjs";
+import { searchOf } from "./search.mjs";
 
 const BAD = new Set(["overstated", "unsupported", "wrong"]);
 const count = (text) => text.split(/\s+/).filter(Boolean).length, many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
@@ -142,6 +143,6 @@ export function agentOf(project, { dealt = () => false } = {}) {
     aim: aim && { rows: Object.entries(KINDS).map(([k, v]) => ({ kind: k, name: v.name, target: aim.target ? Math.round(aim.target[k]) : null, before: Math.round(aim.before[k]), after: Math.round(aim.after[k]), now: mixNow ? Math.round(mixNow[k]) : null })),
       changes: aim.changes.map((c) => ({ ...c, from: KINDS[c.from].name, to: KINDS[c.to].name, shot: scenes.find((s) => s.line_id === c.line_id && s.starts_at === c.starts_at)?.id ?? null })), left: aim.left.map((l) => ({ ...l, name: KINDS[l.kind].name })) }, ideas,
     screen: screen && { items: items.length, verdicts: Object.entries(Object.groupBy(items, (i) => i.verdict)).map(([verdict, l]) => ({ verdict, n: l.length })), fixes: screen.fixes ?? [] },
-    titles: (pack?.titles ?? []).map(({ text, why }) => ({ text, why })),
+    titles: (pack?.titles ?? []).map(({ text, why }) => ({ text, why })), search: searchOf(project)?.phrase ?? null,
   };
 }

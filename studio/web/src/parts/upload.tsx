@@ -6,13 +6,17 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { api, refresh, type Project, type Publish, type Up, type UploadStep } from "@/lib/api";
+import { Textarea } from "@/components/ui/textarea";
+import { api, refresh, type Project, type Publish, type SearchNow, type Up, type UploadStep } from "@/lib/api";
 import { size } from "@/lib/format";
 import { CopyButton, Notes, State } from "@/parts/bits";
+import { RunButton } from "@/parts/run";
 
 // The upload, in the order YouTube Studio asks for things. You do it there by hand: this holds what to paste, and how far you are.
 const call = async (slug: string, url: string, method: string, body: unknown, done?: string) => { try { await api(`/projects/${slug}${url}`, method, body); await refresh(slug); if (done) toast.success(done); return true; } catch (e) { toast.error((e as Error).message); return false; } };
 const Reveal = ({ file, label = "Show in Finder" }: { file: string; label?: string }) => <Button variant="outline" size="xs" onClick={async () => { try { await api("/reveal", "POST", { file }); } catch (e) { toast.error((e as Error).message); } }}><FolderOpen />{label}</Button>;
+// The file for YouTube: the render under its title. It is given the name of this moment when you press it.
+export const UploadFile = ({ slug, what, label = "Show in Finder" }: { slug: string; what: string; label?: string }) => <Button variant="outline" size="xs" onClick={() => void call(slug, `/upload-file/${what}`, "POST", {})}><FolderOpen />{label}</Button>;
 // Nothing to copy or to pick up while Publish is locked; the server refuses to hand the files out as well.
 const Copy = ({ on, ...rest }: { on: boolean } & ComponentProps<typeof CopyButton>) => (on ? <CopyButton {...rest} /> : null);
 const dayName = (d: string) => new Date(`${d}T12:00`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
@@ -47,6 +51,24 @@ function Titles({ slug, words, on, used }: { slug: string; words: Words; on: boo
     {t.join("\n") !== key && <Button size="sm" onClick={() => void call(slug, "/titles", "PUT", { titles: t }, "Titles saved")}>Save the titles</Button>}</fieldset>;
 }
 
+// The words people type to find this film. YouTube matches them with the title and the description, so this says where they stand.
+function SearchPhrase({ slug, x }: { slug: string; x: SearchNow }) {
+  const [edit, setEdit] = useState(false), [t, setT] = useState(x.phrase ?? ""), first = x.titles.findIndex((n) => n >= 0 && n <= 30), late = x.titles.findIndex((n) => n > 30), open = edit || !x.phrase; useEffect(() => setT(x.phrase ?? ""), [x.phrase]);
+  const keep = async (phrase: string) => { if (await call(slug, "/search", "PUT", { phrase }, "This is the main search phrase now")) setEdit(false); };
+  return <div className="mb-5 rounded-lg bg-card px-4 py-3">{!open ? <><p className="text-[13px] text-muted-foreground">Main search phrase</p><p className="flex flex-wrap items-center gap-x-3"><span className="font-medium break-words">{x.phrase}</span><Button size="xs" variant="ghost" className="text-muted-foreground" onClick={() => setEdit(true)}>Change</Button></p>
+      <p className="mt-0.5 max-w-[68ch] text-[13px] text-muted-foreground">{x.mine ? "Your choice. " : x.why ? `${x.why.replace(/([^.!?])$/, "$1.")} ` : ""}{x.seen ? `In your Google Trends lists it is ${x.seen}.` : "Your Google Trends lists do not have it, so nobody has measured it."}</p>
+      <ul className="mt-2 space-y-1"><li><State level={first >= 0 ? "ok" : "warn"} className="whitespace-normal">{first >= 0 ? `Title ${first + 1} says it early` : late >= 0 ? `Title ${late + 1} says it late, where many screens cut it off` : "No title says it"}</State></li><li><State level={x.hook ? "ok" : "warn"} className="whitespace-normal">{x.hook ? "The description’s first lines say it" : "The description’s first lines do not say it"}</State></li></ul></>
+    : <form className="grid gap-1.5" onSubmit={(e) => { e.preventDefault(); void keep(t); }}><Label htmlFor="search-phrase">Main search phrase</Label><p className="max-w-[68ch] text-[13px] text-muted-foreground">The 2 to 4 words someone who wants this story would type. YouTube Studio shows real searches under Analytics.</p><div className="flex flex-wrap gap-2"><Input id="search-phrase" value={t} maxLength={60} onChange={(e) => setT(e.target.value)} autoComplete="off" className="min-w-0 flex-1 basis-60" /><Button type="submit" size="sm" className="h-9" disabled={!t.trim() || t.trim() === x.phrase}>Use this phrase</Button>{x.phrase && <Button type="button" size="sm" variant="ghost" className="h-9" onClick={() => { setT(x.phrase!); setEdit(false); }}>Cancel</Button>}</div>
+      {x.ideas.length > 0 && <div className="mt-1"><p className="text-[13px] text-muted-foreground">From your Google Trends lists. Take one only if this film answers it:</p><ul className="mt-1 space-y-0.5">{x.ideas.map((i) => <li key={i.q} className="text-[13px] text-muted-foreground"><button type="button" onClick={() => setT(i.q)} className="text-foreground underline underline-offset-2">{i.q}</button>, {i.how}</li>)}</ul></div>}</form>}</div>;
+}
+
+// The first lines are all most people see of a description. The rest is put together from the film.
+function FirstLines({ slug, hook, built }: { slug: string; hook: string; built: string }) {
+  const [t, setT] = useState(hook), late = !built.replace(/\s+/g, " ").startsWith(hook.replace(/\s+/g, " ").trim()); useEffect(() => setT(hook), [hook]);
+  return <form className="mb-4 grid gap-1.5" onSubmit={(e) => { e.preventDefault(); void call(slug, "/hook", "PUT", { text: t }, "Saved. Build the package again to put it in"); }}><Label htmlFor="hook">First lines</Label><Textarea id="hook" value={t} maxLength={300} rows={2} onChange={(e) => setT(e.target.value)} className="field-sizing-content" />
+    <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted-foreground"><span className={t.length > 150 ? "text-warn" : ""}>{t.length} characters{t.length > 150 ? ", so the end is behind “more”" : ""}</span>{t.trim() !== hook.trim() ? <Button type="submit" size="xs" disabled={!t.trim()}>Save</Button> : late && <><State level="warn">Not in the description below yet</State><RunButton project={slug} action="package" size="xs">Build it again</RunButton></>}</div></form>;
+}
+
 function Step({ slug, s, title, hint, copy, children }: { slug: string; s: UploadStep; title: string; hint?: ReactNode; copy?: ReactNode; children?: ReactNode }) {
   const [show, setShow] = useState(false), [want, setWant] = useState<boolean | null>(null), done = want ?? s.state === "done", open = !done || show, id = `step-${s.id}`;
   return <li className="grid grid-cols-[1rem_minmax(0,1fr)] gap-x-3.5 py-3.5 max-md:grid-cols-[1.25rem_minmax(0,1fr)]"><input id={id} type="checkbox" checked={done} onChange={async (e) => { setWant(e.target.checked); setShow(false); await call(slug, `/upload/${s.id}`, "PUT", { done: e.target.checked }); setWant(null); }} className="mt-1 size-4 accent-primary max-md:mt-0.5 max-md:size-5" />
@@ -62,9 +84,9 @@ export function UploadList({ p, d }: { p: Project; d: Publish }) {
   const step = (id: string): ReactNode => {
     const s = by[id]; if (!s) return null; const x = { slug, s };
     switch (id) {
-      case "file": return p.video && <Step key={id} {...x} title="Choose the film" hint={`In YouTube Studio: Create, then Upload videos. The file is ${p.video.file.replace(/^out\//, "")}, ${size(p.video.mb)}.`} copy={on && <Reveal file={p.video.file} />} />;
-      case "title": return w && <Step key={id} {...x} title="Title" hint="Pick the one you use. The Shorts’ captions send people to the film by this name."><Titles slug={slug} words={w} on={on} used={used} /></Step>;
-      case "description": return d.description && <Step key={id} {...x} title="Description" hint={`The chapters and sources are in it. ${d.description.length.toLocaleString("en")} of 5,000 characters.`} copy={<Copy on={on} text={d.description} />}><pre tabIndex={0} aria-label="The description" className="max-h-56 overflow-auto rounded-lg bg-well p-4 font-sans text-[13px] leading-relaxed break-words whitespace-pre-wrap">{d.description}</pre></Step>;
+      case "file": return p.video && <Step key={id} {...x} title="Choose the film" hint={`In YouTube Studio: Create, then Upload videos. The file is ${u.file ? `“${u.file}”, ${size(p.video.mb)}: your last render, ${p.video.file.replace(/^out\//, "")}, under its title` : `${p.video.file.replace(/^out\//, "")}, ${size(p.video.mb)}`}.`} copy={on && (u.file ? <UploadFile slug={slug} what="film" /> : <Reveal file={p.video.file} />)} />;
+      case "title": return w && <Step key={id} {...x} title="Title" hint="Pick the one you use. The Shorts’ captions send people to the film by this name.">{d.search && <SearchPhrase slug={slug} x={d.search} />}<Titles slug={slug} words={w} on={on} used={used} /></Step>;
+      case "description": return d.description && <Step key={id} {...x} title="Description" hint={`The chapters and sources are in it. ${d.description.length.toLocaleString("en")} of 5,000 characters.`} copy={<Copy on={on} text={d.description} />}>{w?.description && <FirstLines slug={slug} hook={w.description.hook} built={d.description} />}<pre tabIndex={0} aria-label="The description" className="max-h-56 overflow-auto rounded-lg bg-well p-4 font-sans text-[13px] leading-relaxed break-words whitespace-pre-wrap">{d.description}</pre></Step>;
       case "thumbnail": return <Step key={id} {...x} title="Thumbnail" hint="If YouTube offers a test (“A/B testing” or “Test & compare”), add all three, your favourite first. Otherwise add one." copy={on && <Reveal file={`${pack}/thumbnail-${d.thumbnails[0]}.jpg`} />}><div className="grid gap-4 sm:grid-cols-3">{d.thumbnails.map((t) => <figure key={t}><img src={`${media}/thumbnail-${t}.jpg?${d.built}`} alt={`Thumbnail ${t}`} className="aspect-video w-full rounded-lg" /><figcaption className="mt-2 text-[13px] text-muted-foreground"><b className="font-medium text-foreground">{t}</b> {w?.thumbnails.find((y) => y.id === t)?.why}</figcaption></figure>)}</div></Step>;
       case "playlist": return <Step key={id} {...x} title="Playlist" hint="One that later films will fit too, so that it plays on from one to the next." />;
       case "audience": return <Step key={id} {...x} title="Audience" hint="“No, it’s not made for kids”, unless you made it for them." />;

@@ -95,6 +95,7 @@ const board = {
 
 const thumb = (id, layout, lines, extra) => ({ id, layout, lines, accent: 0, side: "left", color: "red", why: "test", fact_ids: ["F1"], ...extra });
 const upload = {
+  search: { phrase: "canal treaty", why: "test" },
   titles: ["Test title one", "Test title two", "Test title three"].map((text) => ({ text, why: "test", fact_ids: ["F1"] })),
   thumbnails: [thumb("A", "person", ["WHO SIGNED"], { person: "C1-S3", ground: "C1-S3" }), // WRONG: C1-S3 is a map, not a person
     thumb("B", "scene", ["TEN MILES"], { ground: "C2-S7" }), thumb("C", "document", ["FOREVER?"], { page: "C2-S2" })],

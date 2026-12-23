@@ -54,6 +54,8 @@ import { mended, roomFor, saySo } from "../lib/story.mjs";
 import { checkScript } from "../lib/checks.mjs";
 import { confirmPosts, postScene } from "../lib/posts.mjs";
 import { checkWords } from "../lib/package.mjs";
+import { EARLY, checkSearch, saysHow, searchOf, searchesFor } from "../lib/search.mjs";
+import { IDEAS } from "../lib/ideas.mjs";
 import { HOOK_SECONDS, LAST_SENTENCE, OPENING, castMost, castNotes, endingNotes, hookWords, openingNotes, tellNotes } from "../lib/retention.mjs";
 import { SETS, whereSpec, yearsFor } from "../render3d/clips.mjs";
 import { assignViews, fitMix, coverLine } from "../lib/coverage.mjs";
@@ -1219,6 +1221,8 @@ if (asks && runStage("package", "upload.json")) {
   const line = Object.fromEntries(all.map((l) => [l.id, l.text]));
   const pictures = scenes.filter((s) => ["archive_photo", "document", "map", "scene3d"].includes(s.visual))
     .map((s) => ({ id: s.id, kind: s.visual, shows: s.asset_needed || s.scene3d?.set || s.map?.label || s.description, ...(s.map?.fills?.length ? { filled: s.map.fills.flatMap((f) => f.countries ?? []) } : {}), narration: (line[s.line_id] ?? "").slice(0, 140) }));
+  // Your own phrase stands. Else Claude picks one, with what your Google Trends lists say about this story, if they say anything.
+  const own = searchOf(out)?.mine ? searchOf(out).phrase : null, asked = own ? [] : searchesFor(path.join(path.dirname(out), IDEAS), [args.topic, args.angle, outline.central_question].filter(Boolean).join(" "));
   const r = await call({
     stage: "package", effort: "medium", schema: UploadPackage,
     system: "You write the packaging for a serious history and geopolitics channel: titles, thumbnails and descriptions that make people curious and then keep the promise. Never clickbait: everything must be true as the script tells it, nothing may be claimed that the script hedges or disputes, and no one is accused of more than the facts show.",
@@ -1227,6 +1231,13 @@ if (asks && runStage("package", "upload.json")) {
 A thumbnail is seen about 200 pixels wide for under a second: one clear picture, at most 3 words (4 if one is a number), and the words add to the title without repeating any of it. Plain, concrete words: "15 DAYS OLD" works, a legal or foreign term such as "IN PERPETUITY" does not. If the title names the oddity, the picture shows who or where.
 A goes with the strongest title and is the one you would bet on. If any photo shows the person the film follows clearly, A is that face (layout person). A country in colour comes next; a page of text is the weakest at this size, so use it at most once and never for A. Use only the pictures listed, by id.
 
+Main search phrase: ${own ? `the channel has chosen "${own}". Return exactly that.` : `choose the 2 to 4 words that someone who wants this story would type into YouTube's search: the plain, common name of the event, place or person, not its formal or foreign one, and not a whole question.${asked.length ? " <searches> holds real searches. Take one of them if this video truly answers it; never one that only shares a word with it." : ""}`}
+The third title is the one for search: it says that phrase word for word within its first ${EARLY} characters, and is still a title people want to click. The first two are there for curiosity, and use the phrase only where it fits by itself. The first two lines of the description say the phrase once, in a natural sentence. Nowhere is it repeated for its own sake.
+${asked.length ? `
+<searches>
+${asked.map((s) => `${s.q} (${saysHow(s)})`).join("\n")}
+</searches>
+` : ""}
 Central question: ${outline.central_question}
 Answer: ${outline.one_line_answer}
 Working titles: ${outline.title_options.join(" | ")}
@@ -1250,7 +1261,8 @@ ${chapters.map((c) => `## ${c.id} ${c.title}\n${all.filter((l) => l.chapter === 
   }
   for (const x of [...p.titles, ...p.thumbnails]) { const bad = x.fact_ids.filter((id) => !factById[id]); if (bad.length || !x.fact_ids.length) console.warn(`  "${x.text ?? x.lines.join(" ")}" rests on ${bad.length ? `unknown facts ${bad.join(", ")}` : "no fact"}: check it`); }
   p.extra_chapters = chapters.length < 3 ? p.extra_chapters.filter((x) => line[x.line_id]) : [];
-  for (const c of checkWords(p)) console.warn(`  ${c.name}: ${c.detail}`);
+  if (own) p.search = { phrase: own, why: "" };
+  for (const c of [...checkWords(p), ...checkSearch(p, p.search.phrase)]) console.warn(`  ${c.name}: ${c.detail}`);
   save("upload.json", p);
 }
 save("narration.txt", all.map((l) => l.text).join("\n\n") + "\n");

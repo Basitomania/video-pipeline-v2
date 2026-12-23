@@ -18,6 +18,8 @@ import { filmWait } from "../tools/lib/archive-film.mjs";
 import { EditError, addScene, cutFilm, editLine, editScene, editShort, filmOf as wholeFilm, filmStart, history, marksOf, ownPicture, pageFile, readLine, removeScene, rightNow, save, sayLineRight, sayRight, takeBackLineRight, takeBackRight, undo, visualsFor } from "../tools/lib/edit.mjs";
 import { IDEAS, IdeaError, keepWith, loadSettings, loadVideos, mark, saveSettings } from "../tools/lib/ideas.mjs";
 import { addRising, dropRising, loadRising } from "../tools/lib/rising.mjs";
+import { SearchError, searchNow, setSearch } from "../tools/lib/search.mjs";
+import { nameForUpload, nameNow } from "../tools/lib/upload-file.mjs";
 import { PERIODS, callsFor, loadTrending, readTrending } from "../tools/lib/trending.mjs";
 import { NoteError, addNote, answerNote, corrections, judge3d, keyOf, loadNotes, readNotes, remarks, settle } from "../tools/lib/notes.mjs";
 import { forLater, leftOf } from "../tools/lib/left.mjs";
@@ -160,7 +162,7 @@ function looks(slug) {
 const looksLeft = (slug) => { const l = looksOf(must(slug)), n = (s) => l.filter((x) => x.state === s).length; return { all: l.length, look: n("look"), draft: n("draft"), redo: n("redo") }; };
 function publish(slug) {
   const P = (...a) => path.join(must(slug), ...a), dir = path.join(ROOT, "out", "package", slug), read = (f) => (has(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), "utf8") : null), shorts = has(P("shorts.json")) ? J(P("shorts.json")).shorts : [];
-  return { upload: uploadOf(must(slug)), editor: Object.fromEntries(["film", "draft", ...shorts.map((s) => s.id)].map((w) => [w, reportOf(must(slug), w)])), news: newsOf(must(slug)), words: has(P("upload.json")) ? J(P("upload.json")) : null, description: read("description.txt"), sources: read("sources.txt"), built: Math.round(mtime(path.join(dir, "index.html"))) || null, thumbnails: ["A", "B", "C"].filter((x) => has(path.join(dir, `thumbnail-${x}.jpg`))), subtitles: has(path.join(dir, "subtitles.srt")),
+  return { upload: { ...uploadOf(must(slug)), file: nameNow(must(slug)) }, search: searchNow(must(slug), ideasDir), editor: Object.fromEntries(["film", "draft", ...shorts.map((s) => s.id)].map((w) => [w, reportOf(must(slug), w)])), news: newsOf(must(slug)), words: has(P("upload.json")) ? J(P("upload.json")) : null, description: read("description.txt"), sources: read("sources.txt"), built: Math.round(mtime(path.join(dir, "index.html"))) || null, thumbnails: ["A", "B", "C"].filter((x) => has(path.join(dir, `thumbnail-${x}.jpg`))), subtitles: has(path.join(dir, "subtitles.srt")),
     shorts: shorts.map((s) => ({ id: s.id, title: s.title, why: s.why, lines: s.lines, post: postOf(must(slug), s), at: Math.round(mtime(path.join(dir, "shorts", `${s.id}.mp4`))) || null, elsewhere: has(path.join(dir, "shorts", `${s.id}.reels-tiktok.mp4`)), preview: has(path.join(ROOT, "remotion", "public", `${slug}-${s.id}`, "timeline.json")) })) };
 }
 
@@ -172,7 +174,7 @@ async function shorts(slug) {
   if (!has(P("shorts.json"))) return { ...out, ready: ["facts.json", "scenes.json", "lines.json"].every((f) => has(P(f))), shorts: [] };
   const key = ["shorts.json", "scenes.json", "facts.json", "lines.json", "assets/assets.json", "music/music.json"].map((f) => mtime(P(f))).join();
   if (tidied.get(slug) !== key && !jobs.busy(slug)) { await capture(tool("shorts.mjs", "--project", `projects/${slug}`, "--list")).catch(() => {}); tidied.set(slug, key); } // what it refuses is listed with each Short
-  const up = onYouTube(must(slug)); return { ...out, ready: true, shorts: shortsNow(must(slug)).map((s) => ({ ...s, up: up[s.id] ?? null })) };
+  const up = onYouTube(must(slug)); return { ...out, ready: true, shorts: shortsNow(must(slug)).map((s) => ({ ...s, up: up[s.id] ?? null, file: nameNow(must(slug), s.id) })) };
 }
 
 // ---------------------------------------------------------------- files: only pictures, sound, film and timelines, from three folders
@@ -289,6 +291,14 @@ const routes = [
     const d = J(f); if (!Array.isArray(titles) || titles.length !== d.titles.length || titles.some((t) => typeof t !== "string" || !t.trim() || t.length > 100 || /[<>]/.test(t))) throw new Refused("A title is 1 to 100 characters, without < or >");
     d.titles.forEach((t, i) => { if (d.title_used === t.text) d.title_used = titles[i].trim(); t.text = titles[i].trim(); }); save(f, d); return { ok: true };
   }],
+  // The phrase is yours to choose, and the first lines of the description are yours to write. The package is built again with new lines.
+  ["PUT", "/api/projects/:p/search", async ({ p }, req) => { setSearch(must(p), (await json(req)).phrase); return { ok: true }; }],
+  ["PUT", "/api/projects/:p/hook", async ({ p }, req) => {
+    editable(p); const text = (await json(req)).text, f = path.join(must(p), "upload.json"); if (!has(f)) throw new Refused("There is no upload package yet"); if (typeof text !== "string" || !text.trim() || text.length > 300 || /[<>]/.test(text)) throw new Refused("The first lines are 1 to 300 characters, without < or >");
+    const d = J(f); d.description.hook = text.replace(/\s+/g, " ").trim(); save(f, d); return { ok: true };
+  }],
+  // The file for YouTube, under the title it has at this moment. Like any file for the upload, it waits for the editor.
+  ["POST", "/api/projects/:p/upload-file/:what", ({ p, what }) => { const r = reportOf(must(p), what); if (!r.open) throw Object.assign(new Refused(`Not ready to publish: ${r.why}`), { status: 423 }); const f = nameForUpload(must(p), what); if (!f) throw new Refused("It is not rendered yet"); spawn("open", ["-R", f], { stdio: "ignore" }); return { ok: true }; }],
   ["POST", "/api/quote", async (_, req) => { const { project, action, params = {} } = await json(req); place(project, action); const q = await quote(project, action, params); if (!q) return { free: true }; const token = crypto.randomUUID(); quotes.set(token, { sum: same([project, action, params, q]), until: Date.now() + 15 * 60000 }); return { ...q, token }; }],
   ["GET", "/api/jobs", () => jobs.list().slice(0, 200)],
   ["POST", "/api/jobs", async (_, req) => start(await json(req))],
@@ -325,7 +335,7 @@ const server = http.createServer(async (req, res) => {
     if (name.startsWith("/assets/")) return sendFile(req, res, dist, name.slice(1), "public, max-age=31536000, immutable");
     return sendFile(req, res, dist, name === "/player.html" ? "player.html" : "index.html");
   } catch (e) {
-    if (e instanceof Refused || e instanceof EditError || e instanceof IdeaError || e instanceof NoteError || e instanceof LookError || e instanceof EditorError || e instanceof PublishError || e instanceof ResultsError || e instanceof EvalError || e?.name === "NotApproved") return say(e.status ?? 400, { error: e.message });
+    if (e instanceof Refused || e instanceof EditError || e instanceof IdeaError || e instanceof NoteError || e instanceof LookError || e instanceof EditorError || e instanceof PublishError || e instanceof SearchError || e instanceof ResultsError || e instanceof EvalError || e?.name === "NotApproved") return say(e.status ?? 400, { error: e.message });
     console.error(e); say(500, { error: e.message ?? "Something went wrong" });
   }
 });

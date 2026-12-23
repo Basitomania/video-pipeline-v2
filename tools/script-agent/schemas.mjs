@@ -388,11 +388,15 @@ export const TargetPlan = z.object({
 
 // Titles, thumbnails and description for the upload (tools/package.mjs builds the files).
 export const UploadPackage = z.object({
+  search: z.object({
+    phrase: z.string().describe("2 to 4 words, lower case unless a name: what people type into YouTube's search to find this story"),
+    why: z.string().describe("One short sentence: who would type it, and that the video answers it"),
+  }),
   titles: z.array(z.object({
     text: z.string().describe("At most 70 characters, sentence or title case, no all caps, no emoji"),
     why: z.string().describe("One short sentence: what makes someone click, and why it is fair"),
     fact_ids: z.array(z.string()),
-  })).describe("Exactly 3, each a different angle (the odd fact, the person, the plot)"),
+  })).describe("Exactly 3, each a different angle (the odd fact, the person, the plot). The third is the one for search"),
   thumbnails: z.array(z.object({
     id: z.enum(["A", "B", "C"]),
     layout: z.enum(["person", "scene", "document"]).describe("person: someone lifted off their photo beside the words; scene: one picture filling the frame; document: the real page with its quoted line marked"),
@@ -406,11 +410,11 @@ export const UploadPackage = z.object({
     why: z.string(), fact_ids: z.array(z.string()),
   })).describe("Exactly 3, A, B and C, in different layouts where the pictures allow; A goes with the first title, B with the second, C with the third"),
   description: z.object({
-    hook: z.string().describe("The first two lines, at most 150 characters: all most people see. The promise of the video, in plain words"),
+    hook: z.string().describe("The first two lines, at most 150 characters: all most people see. The promise of the video, in plain words, with the main search phrase said once"),
     body: z.array(z.string()).describe("1 or 2 short paragraphs: who, what is at stake, what the video draws on. No spoiler of the final turn"),
   }),
   hashtags: z.array(z.string()).describe("Exactly 3, like #PanamaCanal"),
-  tags: z.array(z.string()).describe("8 to 15 search phrases: the people, places, treaty or event names, and the topic"),
+  tags: z.array(z.string()).describe("8 to 15 search phrases, the main one first: the people, places, treaty or event names, and the topic"),
   pinned_comment: z.string().describe("One question to start a discussion, 1 or 2 sentences, not asking for likes"),
   extra_chapters: z.array(z.object({ line_id: z.string(), title: z.string().describe("2 to 6 words") }))
     .describe("Only if the video has fewer than 3 chapters (YouTube needs 3 stamps): 2 to 4 more stops at turning points; else empty"),

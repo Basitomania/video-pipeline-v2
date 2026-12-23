@@ -222,6 +222,17 @@ async function parts() {
     kinds(keep.openingNotes([say("a", "Two men sign. The price? Ten million.")])), kinds(keep.openingNotes([say("a", "March 4, 1890, 5:20 p.m. The price is $30,000,000, then $700,000 a year."), say("b", "Who had given him the power to sign?")]))], [[], ["b"], ["a"], ["a"]]);
   is("an ending that asks again or runs long is noticed, the question in the opening is not", [kinds(keep.endingNotes([say("a", "So how did he get to sign it?"), say("b", pad(60)), say("c", "So how did a stranger sell the island? He asked."), say("d", pad(20))])), keep.endingNotes([say("a", "So how did he get to sign it?"), say("b", pad(10)), say("c", "Forever lasted seventy-six years.")])], [["c", "d"], []]);
   is("a plan with too many names is noticed, one without a cast is not", [keep.castNotes(Array(9).fill({}), 10).length, keep.castNotes(Array(7).fill({}), 10).length, keep.castNotes(undefined, 10).length], [1, 0, 0]);
+  // The main search phrase: where the words say it, and which real searches are about the film.
+  const named = await import(path.join(root, "tools/lib/upload-file.mjs")), se = await import(path.join(root, "tools/lib/search.mjs")), says = (titles, hook) => se.checkSearch({ titles: titles.map((text) => ({ text })), description: { hook } }, "Arland canal").map((x) => x.name);
+  is("a phrase is found with its accents, capitals and possessives, and only as a whole", ["The Árland Canal", "How Arland's Canal was sold", "Arland’s canals", "The canal of Arland", "Arland canalside", ""].map((x) => se.saidAt(x, "arland canal")), [4, 4, -1, -1, -1, -1]);
+  is("a phrase no title says early, or the first lines leave out, is noticed", [says(["The Arland Canal Nobody Signed", "b"], "Who owns the Arland canal?"), says(["How a stranger came to sign away the Arland canal"], "The Arland canal."), says(["b"], "A strip of land."), se.checkSearch({ titles: [] }, null)], [[], ["Search title"], ["Search title", "Description"], []]);
+  const seen = path.join(tmp, "searches"), film = path.join(seen, "film"); fs.mkdirSync(path.join(seen, "cache"), { recursive: true }); fs.mkdirSync(film);
+  W(path.join(seen, "cache", "rising.json"), [{ id: "1", about: "arland", top: { at: "2026-01-01", rows: [{ q: "arland history", value: "40" }, { q: "arland canal", value: "100" }, { q: "world history", value: "90" }] }, rising: { at: "2026-01-01", rows: [{ q: "arland canal", value: "+50%" }, { q: "arland war", value: "Breakout" }] } }]);
+  is("only searches about the film are used, the biggest first", se.searchesFor(seen, "The history of the Arland treaty").map((r) => `${r.q}: ${se.saysHow(r)}`), ["arland canal: a top search, 100 out of 100", "arland history: a top search, 40 out of 100", "arland war: a rising search, over +5,000%", "arland canal: a rising search, +50%"]);
+  W(path.join(film, "upload.json"), { search: { phrase: "arland treaty", why: "w" }, titles: [{ text: "Arland Canal: Sold" }], tags: ["Arland"], description: { hook: "x", body: [] } });
+  const own = (x) => { try { se.setSearch(film, x); return ""; } catch (e) { return e instanceof se.SearchError ? "refused" : String(e); } }, look = () => { const n = se.searchNow(film, seen); return [n.phrase, n.mine, n.seen, n.titles, n.hook, n.ideas.map((i) => i.q)]; };
+  is("the script agent's phrase counts until you choose one, and comes back when you take yours away", [look(), own("Arland  canal"), look(), own("a < b"), own("one two three four five six seven"), own(""), look()[0]], [["arland treaty", false, null, [-1], false, ["arland canal", "arland history", "arland war"]], "", ["Arland canal", true, "a top search, 100 out of 100", [0], false, ["arland history", "arland war"]], "refused", "refused", "", "arland treaty"]);
+  is("a title makes a file name that every system takes", ["Who Sold It? The Canal: A Story", "A/B: \"Yes\" ...", "  ", "é".repeat(150)].map((x) => named.uploadName(x, "film")).map((x) => (x.length > 90 ? Buffer.byteLength(x) <= 200 : x)), ["Who Sold It The Canal - A Story", "A B - 'Yes'", "film", true]);
   const pack = (lines, tags = []) => checkWords({ titles: ["The Treaty No Arlander Signed", "b", "c"].map((text) => ({ text })), tags, thumbnails: ["A", "B", "C"].map((id, i) => ({ id, layout: "scene", lines: i ? ["Yes"] : lines })) }).map((p) => p.name);
   is("thumbnail words that repeat their title or read slowly are noticed; a long name is not", [pack(["15 days old"]), pack(["No treaty"]), pack(["'In perpetuity'"]), pack(["Afghanistan"], ["Afghanistan"])], [[], ["Thumbnail A"], ["Thumbnail A"], []]);
   }
@@ -280,6 +291,7 @@ async function script() {
   is("and is on the list of what to build", (await tool("render3d/wanted.mjs")).includes("A lock filling with water"));
   W(P("target.json"), aim); answerIdea(project, key, "no"); is("one you do not want stays away", ideasOf(project)[0].state, "no"); answerIdea(project, key, "open"); is("and an answer can be taken back", [fs.existsSync(P("ideas3d.json")), ideasOf(project)[0].state], [false, "open"]);
   const up = J(P("upload.json"));
+  is("the package has a search phrase", [up.search.phrase, J(P("upload.json")).titles.length], ["canal treaty", 3]);
   is("a thumbnail of a person needs a photo of one", up.thumbnails[0].layout, "scene");
   is("an extra chapter needs a real line", up.extra_chapters.map((x) => x.line_id), ["C2-L3", "C2-L6"]);
   const asked = requests("claude"), events = fs.readFileSync(P("runs", "events.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
@@ -487,6 +499,10 @@ async function limits() {
   await agent(["--max-usd", "50"]);
   is("going on pays for nothing twice", count(requests("claude", dir)), count(requests("claude")));
   is("and gives the same film", [J(D("lines.json")), J(D("scenes.json")).scenes], [J(P("lines.json")), J(P("scenes.json")).scenes]);
+  // Your own search phrase goes into the request, and outlives the package written with it.
+  W(D("search.json"), { phrase: "who sold the canal", at: "2026-01-01" }); await agent(["--from", "package", "--max-usd", "5"]);
+  { const root = D("runs", "requests"), run = fs.readdirSync(root).filter((d) => !d.startsWith("_")).sort().at(-1), sent = fs.readFileSync(path.join(root, run, fs.readdirSync(path.join(root, run)).find((f) => f.endsWith("package.json"))), "utf8");
+    is("your own search phrase is the one that is used", [/the channel has chosen .{1,3}who sold the canal/.test(sent), J(D("upload.json")).search.phrase], [true, "who sold the canal"]); fs.rmSync(D("search.json")); }
   // Shorts: writing them is paid for once, even when the run stops before their check.
   { const shorts = (usd) => sh("node", [path.join(root, "tools/script-agent/shorts.mjs"), "--project", dir, "--count", "1", "--max-usd", usd], { env: { ...env, SELFTEST_DIR: dir, SELFTEST_TOKENS: "15000" } }), asked = (s) => requests("claude", dir).filter((r) => r.stage === s).length;
     is("Shorts stop at the limit after they are written, and are kept", [await refused(() => shorts("0.35"), /Stopped before shorts-check/), asked("shorts"), fs.existsSync(D("shorts.draft.json")), fs.existsSync(D("shorts.json"))], [true, 1, true, false]);
@@ -1087,6 +1103,11 @@ async function editor() {
     is("shots that did not change are not paid for again", (asked()[n]?.shots ?? []).length <= 1);
     is("answers about them still hold, and the fault keeps it locked", [now().findings.find((x) => x.id === eye.id)?.said?.why, now().must, now().open], ["It is meant that way", 1, false]);
     is("the film's file is held back, a preview is not", [path.relative(root, film), `out/package/${slug}/subtitles.srt`, `out/preview/${slug}/C1.draft.mp4`].map((x) => lib.waitsFor(project, x)), ["film", "film", null]);
+    // The file for YouTube: the same render under the film's title, one at a time. A file of yours in that folder stays.
+    { const up = await import(path.join(root, "tools/lib/upload-file.mjs")), a = up.nameForUpload(project), dir = path.dirname(a), pk = P("upload.json"), was = fs.readFileSync(pk, "utf8"), own = path.join(dir, "mine.mp4"), names = () => fs.readdirSync(dir).filter((f) => f.endsWith(".mp4")).sort();
+      is("the file for YouTube is the render under its title", [path.basename(a), fs.statSync(a).ino === fs.statSync(film).ino], [`${up.uploadName(J(pk).title_used ?? J(pk).titles[0].text)}.mp4`, true]); fs.writeFileSync(own, "x");
+      W(pk, { ...J(pk), title_used: "Who Sold It: The Canal?" }); up.nameForUpload(project); is("with another title it has that name only, and what you put there stays", names(), ["Who Sold It - The Canal.mp4", "mine.mp4"]);
+      is("it waits for the editor, and a Short's for its own check", [path.relative(root, path.join(dir, "x.mp4")), `out/package/${slug}/shorts/S2/A title.mp4`, `out/package/${slug}/shorts/S2.mp4`].map((x) => lib.waitsFor(project, x)), ["film", "S2", "S2"]); fs.rmSync(own); fs.writeFileSync(pk, was); }
     const tl = path.join(made[0], "timeline.json"), was = fs.statSync(tl); fs.utimesSync(tl, new Date(Date.now() + 9000), new Date(Date.now() + 9000)); is("a film that is behind its plan is not checked", await refused(() => run("--measure"), /changed since this render/)); fs.utimesSync(tl, was.atime, was.mtime);
   } finally { fs.rmSync(film, { force: true }); fs.rmSync(P("notes.json"), { force: true }); }
 }

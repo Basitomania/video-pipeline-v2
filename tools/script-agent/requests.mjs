@@ -11,6 +11,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { IDEAS } from "../lib/ideas.mjs";
 import { execFile } from "node:child_process";
 import { behind, fileOf } from "../lib/editor.mjs";
 import { NOW, requestsOf } from "../lib/requests.mjs";
@@ -27,7 +28,7 @@ const words = (f) => { const b = path.basename(f); return f === project || (!/\.
 // A step can be started once the step before it has left its result.
 const NEEDS = { research: [], facts: ["research.md"], outline: ["facts.base.json"], gaps: ["outline.base.json"], write: ["outline.json", "facts.json"], check: ["chapters"], revise: ["chapters"], polish: ["chapters"], story: ["chapters"], film: ["lines.json"], scenes: ["chapters"], continuity: ["scenes.json"], board: ["scenes.json"], target: ["scenes.json"], onscreen: ["scenes.json"], package: ["scenes.json"] };
 const jobs = run ? Object.entries(NEEDS).filter(([, l]) => l.every((f) => fs.existsSync(P(f)))).map(([step]) => async () => {
-  const copy = path.join(tmp, step, slug); fs.cpSync(project, copy, { recursive: true, filter: words });
+  const copy = path.join(tmp, step, slug); fs.cpSync(project, copy, { recursive: true, filter: words }); const lists = path.join(IDEAS, "cache", "rising.json"), beside = path.join(path.dirname(project), lists); if (fs.existsSync(beside)) fs.cpSync(beside, path.join(tmp, step, lists)); // what people search for stands beside the film
   const C = (...a) => path.join(copy, ...a); let from = ["--from", step];
   if (step === "scenes") { // asked for by name, it would look for film first: here that has been done, and only the shots are missing
     if (!fs.existsSync(C("archive-film.json"))) fs.writeFileSync(C("archive-film.json"), JSON.stringify({ films: [], left_out: [], none: [], subjects: [], skipped: "" }));

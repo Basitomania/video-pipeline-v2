@@ -756,6 +756,13 @@ Nothing is uploaded.
   lines that lost more people than the lines around them, with what the script check had said about each. It knows a video by the link you gave when you marked it as uploaded, and a curve by the title in the name of its file. With few
   views it says how much one viewer moves the curve, and calls nothing a finding that is less than two of them. The lines are kept with the curve in `projects/<slug>/results.json` (`tools/lib/results.mjs`), so it
   is still read against the film that is up when you change it later. Nothing talks to YouTube.
+- **Being found by search.** Each film has a main search phrase: the 2 to 4 words someone who wants the story would type. The script agent picks it in the
+  `package` stage, from the searches in your Google Trends lists when they are about the film (the Trending page), else by its own judgement, and the page says which. The third title is
+  written for search, with the phrase in its first 30 characters; the other two are written for curiosity; the first lines of the description say it once. On Publish you can
+  choose another phrase (kept in `projects/<slug>/search.json`, which a new package leaves alone) and rewrite the first lines, and it shows for free whether the words say the phrase (`tools/lib/search.mjs`).
+- **The file for YouTube** has the film's title as its name: `out/package/<slug>/upload/<title>.mp4`, and for a Short `out/package/<slug>/shorts/S1/<title>.mp4`. It is the last render
+  under a second name, so it takes no space, and it follows a new render or another title. This is there so that you pick the right file: YouTube is reported to have said that a file's name does not
+  matter for being found, and that the title does. Deleting a render from `out/` frees its space only when its name here is gone too (`tools/lib/upload-file.mjs`).
 - **The words** are in `projects/<slug>/upload.json`, written by the script agent's `package` stage (a few cents; for
   an existing project: `run.mjs ... --from package`). Every title and thumbnail names the facts it rests on. Edit it by
   hand and run the command again.
