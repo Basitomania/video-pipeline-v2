@@ -7,24 +7,32 @@
 //   date     the catalogue has to give one, and one that can be true (no sound in 1912)
 //   subject  a film is of the event only if it was made that year or the next; any other is period film, and says so on
 //            screen, with what it really shows. What it shows has to be in the catalogue's own words.
+import fs from "node:fs";
+import path from "node:path";
 import { MAX_FILM_MB } from "./approvals.mjs";
 import { keyOf } from "./keys.mjs";
 
 export const FIRST_FILM = 1895;
+// A film whose shots wait to be planned because the archives gave no answer: what about, or null.
+export function filmWait(project) {
+  const J = (f) => { try { return JSON.parse(fs.readFileSync(path.join(project, f), "utf8")); } catch { return null; } }, f = J("archive-film.json"), open = (f?.none ?? []).filter((n) => n.waiting).map((n) => n.subject);
+  return open.length && !f.went_on && !fs.existsSync(path.join(project, "scenes.json")) ? { subjects: open, searches: f.waiting?.length ?? 0 } : null;
+}
 const UA = "video-pipeline-footage-search/1.0 (archive research for documentary editing)";
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
-// null: the address has nothing. After three failures `lost` counts one: the archive could not be asked, which is not the
-// same as having nothing.
-// A host that did not accept the key is not asked again.
-export const net = { lost: 0, refused: new Set() };
+// null: the address has nothing. After `tries` failures `lost` counts one: the archive could not be asked, which is not the
+// same as having nothing. `busy` counts those that may answer later, `after` keeps how many seconds a host asked for,
+// and `slow` that one said we ask too much.
+// A host that did not accept the key is not asked again, and one that asks for a long pause is left alone at once.
+export const net = { lost: 0, busy: 0, tries: 3, after: 0, slow: false, refused: new Set() };
 export async function get(url, { json = true, timeout = 30000, headers = {} } = {}) {
   const { host } = new URL(url); if (net.refused.has(host)) return null;
-  for (let attempt = 1; attempt <= 3; attempt++) {
+  for (let attempt = 1; ; attempt++) {
     let wait = 2000 * attempt;
     try {
       const r = await fetch(url, { headers: { "User-Agent": UA, ...headers }, signal: AbortSignal.timeout(timeout) });
-      if (r.status === 429) wait = Math.max(wait, Math.min(30, Number(r.headers.get("retry-after")) || 0) * 1000);
+      if (r.status === 429 || r.status >= 500) { const asked = Number(r.headers.get("retry-after")) || 0; net.after = Math.max(net.after, asked); wait = Math.max(wait, asked * 1000); if (r.status === 429) net.slow = true; }
       if (r.status === 429 || r.status >= 500) throw new Error(`HTTP ${r.status}`);
       if (r.status === 401 || r.status === 403) { net.lost++; if (r.status === 401) net.refused.add(host); console.warn(`  ${host}: refused (HTTP ${r.status})${r.status === 401 ? ". Check its key in .env" : ""}`); return null; }
       if (!r.ok) return null;
@@ -33,7 +41,7 @@ export async function get(url, { json = true, timeout = 30000, headers = {} } = 
       if (body?.error) throw new Error(body.error.info ?? body.error.code ?? String(body.error)); // Commons says "too busy" in a good answer
       return body;
     } catch (e) {
-      if (attempt === 3) { net.lost++; console.warn(`  ${new URL(url).host}: ${e.message}`); return null; }
+      if (attempt >= net.tries || wait > 30000) { net.lost++; net.busy++; if (!net.quiet) console.warn(`  ${new URL(url).host}: ${e.message}`); return null; }
       await sleep(wait);
     }
   }
@@ -188,11 +196,45 @@ export async function europeana(query, years, { key = europeanaKey(), open: most
 
 // Where film is looked for now, and what would add more.
 export const sources = () => ["Internet Archive", "Wikimedia Commons", ...(europeanaKey() ? ["Europeana"] : [])];
-// `busy` hears a search Commons had no time for, to be asked again later: it often has none for a while.
-export async function searchFilm(query, years, { most = 8, busy = () => {} } = {}) {
-  const was = net.lost, ours = await internetArchive(query, years), then = net.lost, commons = await commonsVideo(query); if (net.lost > then) busy(query);
-  await sleep(was === net.lost ? 500 : 1500);
-  return rank(query, years, [...ours, ...commons, ...await europeana(query, years)]).slice(0, most);
+const ASK = { "Internet Archive": internetArchive, "Wikimedia Commons": commonsVideo, Europeana: europeana };
+// `shut`: the archives that are not asked further in this round: at once when one says that we ask too much, and after two
+// searches in a row without an answer. Asking a busy one harder does not help it, or us.
+const SHUT = 2;
+const ask = async (source, query, years, shut) => { net.slow = false; const was = net.busy, got = await ASK[source](query, years), ok = net.busy === was; shut[source] = ok ? 0 : net.slow ? SHUT : (shut[source] ?? 0) + 1; return { got, ok }; };
+// `busy` hears of a search an archive had no time for: { query, source }, to be asked again later. One caller hands the same
+// `shut` to all its searches.
+export async function searchFilm(query, years, { most = 8, busy = () => {}, shut = {} } = {}) {
+  const was = net.busy, all = [];
+  for (const source of sources()) {
+    if ((shut[source] ?? 0) >= SHUT) { busy({ query, source }); continue; }
+    const { got, ok } = await ask(source, query, years, shut); all.push(...got); if (!ok) busy({ query, source });
+  }
+  await sleep(was === net.busy ? 500 : 1500);
+  return rank(query, years, all).slice(0, most);
+}
+// The searches that got no answer, asked again with longer and longer pauses, about five minutes in all (seconds;
+// ARCHIVE_WAITS="10,20" sets others). `waiting`: [{ query, source, years }]; `take` gets what is found. Returns what still
+// has no answer. An archive that asks for a pause longer than two minutes is left alone.
+export const WAITS = (process.env.ARCHIVE_WAITS ?? "15,30,60,90,105").split(",").map(Number).filter((n) => n >= 0);
+const PATIENCE = 120;
+export async function askAgain(waiting, take, waits = WAITS) {
+  let left = waiting; const tries = net.tries; net.tries = 1; net.quiet = true;
+  try {
+    for (const wait of waits) {
+      if (!left.length || net.after > PATIENCE) break;
+      const pause = Math.max(wait, net.after), who = [...new Set(left.map((w) => w.source))].join(" and "); net.after = 0;
+      console.log(`  ${who} had no time for ${left.length} search${left.length > 1 ? "es" : ""}; asking again${pause ? ` in ${pause} seconds` : ""}`); await sleep(pause * 1000);
+      const still = [], shut = {};
+      for (const w of left) {
+        if ((shut[w.source] ?? 0) >= SHUT) { still.push(w); continue; }
+        const { got, ok } = await ask(w.source, w.query, w.years, shut);
+        if (ok) take(w, rank(w.query, w.years, got)); else still.push(w);
+        await sleep(1200);
+      }
+      left = still;
+    }
+  } finally { net.tries = tries; net.quiet = false; }
+  return left;
 }
 export const rank = (query, years, list) => list.map((c) => ({ ...c, score: +score(query, c, years).toFixed(2) })).sort((a, b) => b.score - a.score);
 // Does its record speak of what was looked for? An archive also answers with whatever has the words somewhere out of sight.
@@ -231,7 +273,9 @@ const LONG = 120, TIMES = 3;     // a reel this long (seconds) can give this man
 // `subjects`: [{ id, subject, year (of the event, or null), years: [from, to], line_ids, found: [film] }]; `read`: what the
 // model made of each film, [{ subject, film (its place in found), shows: event|period|staged|other, quote, place, what }].
 // Gives the films that may be used, the ones left out with the reason, and the subjects nothing was found for.
-export function settleFilm(subjects, read) {
+// `was`: the films of an earlier search, which keep their names, since shots go by them. `waiting` of a subject: how many of
+// its searches got no answer, so that nobody calls it empty.
+export function settleFilm(subjects, read, was = []) {
   const films = [], left_out = [], none = [], named = (p) => /^(?!The\b)\p{Lu}/u.test(p) && p.split(/\s+/).length <= 4; // "Gatun", not "the countryside along the canal"
   for (const s of subjects) {
     const mine = read.filter((r) => r.subject === s.id); let n = 0;
@@ -250,8 +294,10 @@ export function settleFilm(subjects, read) {
       films.push({ id: `A${films.length + 1}`, subject: s.subject, line_ids: [...s.line_ids], kind, year: c.year, place, label: kind === "event" ? `Filmed in ${c.year}` : labelOf(c, r, place, when),
         what: r.what.trim(), quote: r.quote.trim(), query: s.query, years: s.years, shots: (c.seconds ?? 0) >= LONG ? TIMES : 1, film: c });
     }
-    if (!n) none.push({ subject: s.subject, why: s.found.length ? "nothing that was found could be used" : "the archives have nothing on it" });
+    if (!n) none.push({ subject: s.subject, why: s.waiting ? `not known yet: ${s.waiting} of its searches got no answer` : s.found.length ? "nothing that was found could be used" : "the archives have nothing on it", ...(s.waiting ? { waiting: s.waiting } : {}) });
   }
+  const named_ = Object.fromEntries(was.map((f) => [f.film.url, f.id])); let last = Math.max(0, ...was.map((f) => +f.id.slice(1)));
+  for (const f of films) f.id = named_[f.film.url] ?? `A${was.length ? ++last : f.id.slice(1)}`;
   return { films, left_out: left_out.filter((x) => !films.some((f) => f.film.page === x.page)), none };
 }
 
@@ -266,12 +312,21 @@ export const filmFields = (f) => ({ footage_film: f.id, footage_query: f.query, 
 export const uses = (scenes, id) => scenes.filter((s) => s.footage_film === id).length;
 export const spare = (films, scenes) => films.filter((f) => uses(scenes, f.id) < f.shots);
 
-// The target for archive film, held to what was found: what cannot be filled goes to the other kinds.
+// The target for archive film follows what was found. Less than the target: what cannot be filled goes to the other kinds.
+// More: film gets up to twice its share, out of the others, since nothing proves a story like the real thing. A share you
+// named yourself (footage=5) is never raised.
+export const filmMost = (mix) => ("footage" in (mix.set ?? {}) ? mix.shares.footage : Math.min(50, mix.shares.footage * 2));
 export function fitFilm(mix, films, seconds, sceneLen = 7) {
-  const can = +(films.reduce((n, f) => n + f.shots, 0) * sceneLen * 100 / Math.max(1, seconds)).toFixed(1), was = mix.shares.footage;
-  if (can >= was) return mix;
-  const k = (100 - can) / (100 - was);
-  return { ...mix, shares: Object.fromEntries(Object.entries(mix.shares).map(([n, v]) => [n, n === "footage" ? can : +(v * k).toFixed(1)])) };
+  const can = +(films.reduce((n, f) => n + f.shots, 0) * sceneLen * 100 / Math.max(1, seconds)).toFixed(1), was = mix.shares.footage, now = Math.min(can, filmMost(mix));
+  if (now === was || was >= 100) return mix;
+  return { ...withFilm(mix, now), ...(now > was ? { own: mix.shares } : {}) };
+}
+const withFilm = (mix, now) => { const k = (100 - now) / (100 - mix.shares.footage); return { ...mix, shares: Object.fromEntries(Object.entries(mix.shares).map(([n, v]) => [n, n === "footage" ? now : +(v * k).toFixed(1)])) }; };
+// A raised share is room, not a duty: once the film is in the plan (`used` percent), what it did not take goes back to the
+// other kinds, and film misses its target only below the share it had to begin with (`own`: the shares before).
+export function filmPlaced(mix, used) {
+  if (!mix?.own) return mix;
+  const { own, ...m } = mix; return withFilm({ ...m, shares: own }, +Math.max(own.footage, Math.min(used, mix.shares.footage)).toFixed(1));
 }
 // Could a camera have been there at all? The last year the story speaks of.
 export const lastYear = (texts) => Math.max(0, ...texts.flatMap((t) => [...String(t).matchAll(/\b(1[0-9]{3}|20[0-9]{2})\b/g)].map((m) => +m[1])));

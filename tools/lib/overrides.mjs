@@ -22,7 +22,7 @@ const NONE = () => ({ scenes: [], lines: [], unplaced: [] });
 // The chapters' scenes with the evidence board, 3D sets, film and backdrops the board stage put on them.
 export function assemble(chapterScenes, board) {
   const by = (list) => Object.fromEntries((list ?? []).map((x) => [x.scene_id, x]));
-  const shots = by(board.shots), backdrops = by(board.backdrops), film = by(board.footage), sets = by(board.reconstructions), photos = by(board.photos);
+  const shots = by(board.shots), backdrops = by(board.backdrops), film = by(board.footage), sets = by(board.reconstructions), photos = by(board.photos), maps = by(board.maps);
   // A page, map or chart that becomes something else leaves nothing of itself behind.
   const noFilm = ({ footage_film, footage_query, footage_years, ...s }) => s, clean = (x) => { const s = noFilm(x); return { ...s, ...(s.map ? { map: null } : {}), ...(s.org ? { org: null } : {}), ...(s.quote ? { quote: "" } : {}) }; };
   const refs = (s, x) => ([...new Set([...(s.fact_ids ?? []), ...(x.fact_ids ?? [])])]);
@@ -32,6 +32,9 @@ export function assemble(chapterScenes, board) {
     if (b) return { ...s, ...withRefs(s, b), visual: "board", board: { add: b.add, links: b.links, view: b.view }, description: `${s.description} On the evidence board: ${b.why}` };
     if (rc) return { ...(rc.why ? clean(s) : noFilm(s)), ...withRefs(s, rc), visual: "scene3d", scene3d: rc.scene3d, description: `${s.description} Staged as an illustrative 3D reconstruction (${rc.scene3d.set}).` };
     const ph = photos[s.id]; if (ph) return { ...clean(s), ...withRefs(s, ph), visual: "archive_photo", on_screen_text: ph.label ? [ph.label] : [], asset_needed: ph.asset_needed, asset_query: ph.asset_query, description: `A photo: ${ph.asset_needed}. ${ph.why}` };
+    const none = { on_screen_text: [], asset_needed: "", asset_query: "" }, m = maps[s.id]; if (m) return { ...clean(s), ...withRefs(s, m), ...none, visual: "map", map: m.map, description: `A map: ${m.map.label || m.map.places.map((p) => p.name).join(", ")}. ${m.why}` };
+    // Film over what was a card or a page: a photo of the same thing stands under it, as everywhere.
+    if (f?.asset_needed && s.visual !== "archive_photo") return { ...clean(s), visual: "archive_photo", on_screen_text: [], asset_needed: f.asset_needed, asset_query: f.asset_query, footage_film: f.film, footage_query: f.query, footage_years: f.years, description: `Real film: ${f.asset_needed}. ${f.why ?? ""}`.trim() };
     const withFilm = f ? { ...s, ...(f.film ? { footage_film: f.film } : {}), footage_query: f.query, ...(f.years ? { footage_years: f.years } : {}) } : s;
     return backdrops[s.id] ? { ...withFilm, backdrop: backdrops[s.id].backdrop } : withFilm;
   });

@@ -5,34 +5,33 @@ import { useRequest, useRequests, type Asked, type AskedWhole } from "@/lib/api"
 import { ago, many, money, took } from "@/lib/format";
 import { CopyButton } from "@/parts/bits";
 import { Calls } from "@/parts/calls";
+import { Material, Prompt } from "@/parts/prompt";
 import { RunButton } from "@/parts/run";
 
 // What a step asked Claude, word for word, and what came back. A request that was sent is told apart from one that was only
 // rebuilt from today's instructions: the second is what the step would ask now, not what it asked then.
 const size = (n: number) => (n < 1000 ? `${n} characters` : `${Math.round(n / 1000).toLocaleString("en")},000 characters`);
-const Words = ({ text }: { text: string }) => <div className="text-[13px] leading-relaxed break-words whitespace-pre-wrap">{text}</div>;
-const pretty = (t: string) => { try { return JSON.stringify(JSON.parse(t), null, 2); } catch { return t; } };
 
 // The instructions are read in full; the material that goes with them (<facts> ... </facts>) is long, so it is folded away.
 function Question({ text }: { text: string }) {
   const parts: { tag?: string; text: string }[] = []; let at = 0;
   for (const m of text.matchAll(/<([a-z_]+)>\n([\s\S]*?)\n<\/\1>/g)) { if (m.index > at) parts.push({ text: text.slice(at, m.index) }); parts.push({ tag: m[1], text: m[2] }); at = m.index + m[0].length; }
   if (at < text.length) parts.push({ text: text.slice(at) });
-  return <>{parts.filter((p) => p.text.trim()).map((p, i) => p.tag ? <details key={i} className="my-2 rounded-md border bg-background"><summary className="cursor-pointer px-3 py-1.5 text-[13px]"><span className="font-medium">{p.tag}</span> <span className="text-muted-foreground">{size(p.text.length)}</span></summary><div className="max-h-[28rem] overflow-auto border-t px-3 py-2"><Words text={pretty(p.text)} /></div></details> : <Words key={i} text={p.text.trim()} />)}</>;
+  return <>{parts.filter((p) => p.text.trim()).map((p, i) => p.tag ? <details key={i} className="my-2 rounded-md border bg-background"><summary className="cursor-pointer px-3 py-1.5 text-[13px]"><span className="font-medium">{p.tag}</span> <span className="text-faint">{size(p.text.length)}</span></summary><div className="max-h-[28rem] overflow-auto border-t px-3 py-2"><Material text={p.text} /></div></details> : <Prompt key={i} text={p.text.trim()} />)}</>;
 }
 
-const Head = ({ name, copy }: { name: string; copy?: string }) => <div className="mt-5 mb-1.5 flex items-center justify-between first:mt-0"><h4 className="font-medium">{name}</h4>{copy && <CopyButton text={copy} />}</div>;
+const Head = ({ name, copy }: { name: string; copy?: string }) => <div className="mt-7 mb-2.5 flex items-center justify-between border-b pb-1.5 first:mt-0"><h4 className="font-semibold">{name}</h4>{copy && <CopyButton text={copy} />}</div>;
 function Whole({ slug, r }: { slug: string; r: AskedWhole }) {
   const words = r.question.map((b) => b.text ?? (b.picture ? `[picture ${b.picture}]` : "[picture]")).join("\n\n"), gone = r.question.some((b) => b.gone);
   return <div className="border-t px-4 py-4">
     <p className="mb-4 text-[13px] text-muted-foreground">{[r.model, `effort: ${r.effort}`, r.from && `written in ${r.from}`].filter(Boolean).join(" · ")}</p>
-    <Head name="Instructions" copy={r.system} /><Words text={r.system} />
+    <Head name="Instructions" copy={r.system} /><Prompt text={r.system} />
     <Head name="Question" copy={words} /><div className="space-y-2">{r.question.map((b, i) => b.picture ? <a key={i} href={`/media/project/${slug}/runs/requests/${r.run}/${b.picture}`} target="_blank" rel="noreferrer" className="block"><img loading="lazy" src={`/media/project/${slug}/runs/requests/${r.run}/${b.picture}`} alt={`Picture ${i + 1} that was sent`} className="max-h-60 max-w-full rounded-md bg-well" /></a> : b.text ? <Question key={i} text={b.text} /> : null)}</div>
     {gone && <p className="mt-2 text-[13px] text-muted-foreground">Pictures went with this question. Only the last three checks keep theirs, because they are large.</p>}
-    {r.tools.length > 0 && <><Head name="What it could use" /><Words text={r.tools.join("\n")} /></>}
+    {r.tools.length > 0 && <><Head name="What it could use" /><Prompt text={r.tools.join("\n")} /></>}
     {!!r.form && <details className="mt-4"><summary className="cursor-pointer text-[13px] text-muted-foreground">The form the answer had to take</summary><pre className="mt-2 max-h-96 overflow-auto rounded-md bg-well p-3 text-xs">{JSON.stringify(r.form, null, 2)}</pre></details>}
     {!!r.searches?.length && <><Head name="The tools it used" /><Calls list={r.searches} /></>}
-    <Head name="Answer" copy={r.answer} />{r.error ? <p className="text-[13px] text-fail">It stopped: {r.error}</p> : r.answer ? <div className="max-h-[36rem] overflow-auto rounded-md bg-well p-3"><Words text={pretty(r.answer)} /></div> : <p className="text-[13px] text-muted-foreground">None: this was rebuilt, not sent.</p>}
+    <Head name="Answer" copy={r.answer} />{r.error ? <p className="text-[13px] text-fail">It stopped: {r.error}</p> : r.answer ? <div className="max-h-[36rem] overflow-auto rounded-md bg-well p-3"><Material text={r.answer} /></div> : <p className="text-[13px] text-muted-foreground">None: this was rebuilt, not sent.</p>}
   </div>;
 }
 

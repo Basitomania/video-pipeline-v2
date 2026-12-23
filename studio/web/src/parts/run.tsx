@@ -1,11 +1,12 @@
 import { createContext, useContext, useEffect, useState, type ComponentProps, type ReactNode } from "react";
 import { LoaderCircle } from "lucide-react";
 import { toast } from "sonner";
-import { useLocation } from "wouter";
+import { Link, useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api, onJobEnd, qc, useJobs, type Job, type Quote } from "@/lib/api";
 import { money, size, many } from "@/lib/format";
+import { cn } from "cn";
 
 // Starting work. Free things start at once. Anything that costs money or downloads files first shows what, how much and
 // from where; the server gives that a token and refuses to start without it.
@@ -37,7 +38,9 @@ export function RunProvider({ children }: { children: ReactNode }) {
       <Dialog open={!!ask} onOpenChange={(o) => !o && !sending && setAsk(null)}>
         <DialogContent className="sm:max-w-[520px]">
           <DialogHeader><DialogTitle>{q?.heading ?? (paid ? `Spend ${cost} with ${q!.pays}?` : q?.mb ? `Download ${size(q.mb)}?` : "Go ahead?")}</DialogTitle><DialogDescription>{ask?.title ? `${ask.title}. ` : ""}{q?.detail}</DialogDescription></DialogHeader>
-          {!!q?.items?.length && <ul className="max-h-[40vh] divide-y overflow-auto rounded-md border bg-well text-[13px]">{q.items.map((i, k) => <li key={k} className="flex items-baseline gap-3 px-3 py-2"><span className="min-w-0 flex-1 break-words">{i.scene && <b className="mr-2 font-medium">{i.scene}</b>}{i.title}{(i.from || i.licence) && <span className="block text-muted-foreground">{[i.from, i.licence].filter(Boolean).join(" · ")}</span>}</span>{i.mb != null && <span className="text-muted-foreground">{size(i.mb)}</span>}</li>)}</ul>}
+          {!!q?.off?.length && <section className="rounded-md border px-3 py-2.5 text-[13px]"><h3 className="font-medium">The planned pictures are off your target for screen time</h3><ul className="mt-1.5 space-y-1.5">{q.off.map((r) => <li key={r.kind}>{r.name}: {r.now}%, target {r.target}%<span className="line-clamp-2 text-muted-foreground max-sm:line-clamp-1">{r.why || "It gave no reason."}</span></li>)}</ul>
+            <p className="mt-2 text-muted-foreground">Going ahead accepts this. Or <Link href={`/film/${ask!.project}/agent/target`} onClick={() => setAsk(null)} className="underline underline-offset-2 hover:text-foreground">plan the pictures again</Link> first; the words stay as they are.</p></section>}
+          {!!q?.items?.length && <ul className={cn("divide-y overflow-auto rounded-md border bg-well text-[13px]", q.off?.length ? "max-h-[16vh]" : "max-h-[40vh]")}>{q.items.map((i, k) => <li key={k} className="flex items-baseline gap-3 px-3 py-2"><span className="min-w-0 flex-1 break-words">{i.scene && <b className="mr-2 font-medium">{i.scene}</b>}{i.title}{(i.from || i.licence) && <span className="block text-muted-foreground">{[i.from, i.licence].filter(Boolean).join(" · ")}</span>}</span>{i.mb != null && <span className="text-muted-foreground">{size(i.mb)}</span>}</li>)}</ul>}
           <DialogFooter><Button variant="ghost" disabled={sending} onClick={() => setAsk(null)}>Not now</Button>
             <Button disabled={sending} onClick={async () => { setSending(true); try { await start(ask!, q!.token); setAsk(null); } catch (e) { toast.error((e as Error).message); setAsk(null); } finally { setSending(false); } }}>{sending && <LoaderCircle className="animate-spin" />}{q?.yes ?? (paid ? `Spend ${q!.about ? "up to " : ""}${money(q!.usd!)}` : q?.mb ? `Download ${q.items ? many(q.items.length, "file") : ""}` : "Go ahead")}</Button></DialogFooter>
         </DialogContent>

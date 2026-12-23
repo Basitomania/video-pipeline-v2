@@ -13,7 +13,7 @@ import { IdeaError } from "./ideas.mjs";
 const MOST = 100, LISTS = 12;
 const file = (dir) => path.join(dir, "cache", "rising.json");
 
-function cells(text) {
+export function cells(text) {
   const t = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n"), first = t.split("\n").find((l) => /[,;\t]/.test(l)) ?? "", sep = first.includes("\t") ? "\t" : first.includes(",") ? "," : ";", rows = [[""]]; let quoted = false;
   for (let i = 0; i < t.length; i++) { const c = t[i], row = rows.at(-1);
     if (c === '"') { if (quoted && t[i + 1] === '"') { row[row.length - 1] += c; i++; } else quoted = !quoted; } else if (!quoted && c === sep) row.push(""); else if (!quoted && c === "\n") rows.push([""]); else row[row.length - 1] += c; }

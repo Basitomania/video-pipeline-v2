@@ -71,7 +71,8 @@ function speech(body) {
 function commons(url) {
   const q = url.searchParams.get("gsrsearch") ?? "", v = (value) => ({ value });
   note({ service: "commons", query: q });
-  if (/filetype:video/.test(q)) return json(process.env.SELFTEST_FILM === "late" && requestsOf("commons") > 3 ? { query: { pages: { 1: { title: "File:Canal at work, 1912.webm", imageinfo: [{ url: "https://upload.wikimedia.org/late.webm", descriptionurl: "https://commons.wikimedia.org/wiki/late", mime: "video/webm", size: 20971520, height: 480, duration: 40, extmetadata: { LicenseShortName: v("Public domain"), DateTimeOriginal: v("1912") } }] } } } } : process.env.SELFTEST_FILM ? { error: { code: "too-busy", info: "Search is currently too busy." } } : {}); // as Commons says it, in a good answer
+  if (/filetype:video/.test(q) && process.env.SELFTEST_FILM === "slow") return new Response("", { status: 429, headers: { "retry-after": "600" } });
+  if (/filetype:video/.test(q)) return json(process.env.SELFTEST_FILM === "late" && requestsOf("commons") > 3 ? { query: { pages: { 1: { title: "File:Canal at work, 1912.webm", imageinfo: [{ url: "https://upload.wikimedia.org/late.webm", descriptionurl: "https://commons.wikimedia.org/wiki/late", mime: "video/webm", size: 20971520, height: 480, duration: 40, extmetadata: { LicenseShortName: v("Public domain"), DateTimeOriginal: v("1912"), ImageDescription: v("Panama Canal, before its opening") } }] } } } } : process.env.SELFTEST_FILM ? { error: { code: "too-busy", info: "Search is currently too busy." } } : {}); // as Commons says it, in a good answer
   const page = (index, name, licence) => ({ index, title: `File:${name}.jpg`, imageinfo: [{ url: `https://upload.wikimedia.org/${encodeURIComponent(name)}.jpg`, thumburl: "", descriptionurl: `https://commons.wikimedia.org/wiki/${encodeURIComponent(name)}`,
     width: 1200, height: 900, size: 50000, mime: "image/jpeg", extmetadata: { LicenseShortName: v(licence), Artist: v("Test artist"), DateTimeOriginal: v("1903") } }] });
   return json({ query: { pages: { 1: page(1, `${q} best`, "CC BY-NC 4.0"), 2: page(2, q, "Public domain") } } });
@@ -82,7 +83,7 @@ function reels(url) {
   if (url.pathname.startsWith("/download/")) { note({ service: "download", file: url.pathname }); return new Response(fs.readFileSync(path.join(dir, "reel.mp4"))); }
   note({ service: "archive" }); const id = url.pathname.match(/^\/metadata\/(.+)/)?.[1];
   if (id) { const r = REELS.find((x) => x.identifier === id); return json({ metadata: { sound: r.sound, shotlist: r.shotlist }, files: [{ name: `${id}.mp4`, size: String(20 * 1048576), height: "480", length: String(r.length) }] }); }
-  return json(url.pathname === "/advancedsearch.php" ? { response: { docs: REELS } } : {});
+  return json(url.pathname === "/advancedsearch.php" ? { response: { docs: process.env.SELFTEST_FILM === "hold" ? [] : REELS } } : {});
 }
 
 // Europeana, as its records really come: one with everything; one without its size, which its host gives; one whose date is only

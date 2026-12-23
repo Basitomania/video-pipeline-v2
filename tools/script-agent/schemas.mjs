@@ -312,8 +312,7 @@ export const FilmRead = z.object({
 // The other text cards get a backdrop: a photo or page from another scene, shown darkened behind the card.
 // A few photo scenes get a footage query: tools/assets/footage.mjs then looks for real film (the photo is the fallback).
 // Some photo or card scenes become illustrative 3D reconstructions (remotion/src/shots/Scene3D.tsx).
-export const BoardPlan = z.object({
-  shots: z.array(z.object({
+const BoardShot = z.object({
     scene_id: z.string().describe("The text-card scene (title_card, data_card, quote_card or timeline) this board shot replaces"),
     add: z.array(z.object({
       id: z.string().describe("Short unique id for the item, e.g. 'hay', 'q-forever', 't-colon'"),
@@ -325,7 +324,9 @@ export const BoardPlan = z.object({
     view: z.enum(["new", "all"]).describe("'new': the camera stays on this shot's items; 'all': it pulls back to the whole board (only for a recap)"),
     why: z.string().describe("One sentence: why this moment belongs on the board"),
     fact_ids: z.array(z.string()).describe("The facts every word on the new items rests on"),
-  })),
+});
+export const BoardPlan = z.object({
+  shots: z.array(BoardShot),
   backdrops: z.array(z.object({
     scene_id: z.string().describe("A text-card scene not used for the board"),
     backdrop: z.string().describe("The id of an archive_photo or document scene whose picture shows what this card is about"),
@@ -351,12 +352,27 @@ export const TargetPlan = z.object({
     why: z.string().describe("One sentence"),
   })).describe("Strongest first; empty if none fit"),
   film: z.array(z.object({
-    scene_id: z.string().describe("A photo shot that real film could play instead of"),
+    scene_id: z.string().describe("A photo, card or page shot that real film could play instead of"),
     film: z.string().describe("The id of a film in <film>, when that list is given; else empty"),
     query: z.string().describe("2 to 6 words naming the filmed subject as an archive would catalogue it"),
     years: z.array(z.number()).describe("[from, to]: around the event"),
+    asset_needed: z.string().describe("When the shot is not a photo now: a real photo of the same subject, shown if the film cannot be used; else empty"),
+    asset_query: z.string().describe("With it: 2 to 6 search words for an archive; else empty"),
     why: z.string().describe("One sentence"),
   })).describe("Strongest first; empty if none fit"),
+  maps: z.array(z.object({
+    scene_id: z.string().describe("A shot about a place, a distance or a movement that becomes a map"),
+    label: z.string().describe("Short map title or empty"),
+    center: z.array(z.number()).describe("[longitude, latitude]"),
+    span: z.number().describe("Degrees of longitude across the frame: 4 for a city region, 15 for a country, 40 for a region, 120 for a continent pair"),
+    year: z.number().nullable().describe("The year the map shows; null for a present-day map"),
+    places: z.array(z.object({ name: z.string(), lon: z.number(), lat: z.number() })).describe("Only places the narration or its facts name, with accurate coordinates"),
+    arrows: z.array(z.object({ from: z.string(), to: z.string() })).describe("Movements the narration tells, between place names listed above"),
+    regions: z.array(z.object({ name: z.string(), lon: z.number(), lat: z.number() })).describe("Large labels for the states of that year, at their centre"),
+    fact_ids: z.array(z.string()).describe("The facts the map rests on"),
+    why: z.string().describe("One sentence"),
+  })).describe("Strongest first; empty if none fit"),
+  board: z.array(BoardShot).describe("Text cards that become evidence board shots, strongest first; empty if none fit"),
   reasons: z.array(z.object({ kind: z.enum(["3d", "photos", "maps", "documents", "board", "data", "footage", "quotes"]), why: z.string().describe("One plain sentence") })).describe("For each kind left well off its target: why"),
   ideas: z.array(z.object({
     scene_id: z.string().describe("The shot it would play in"),

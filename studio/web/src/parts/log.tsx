@@ -1,58 +1,47 @@
 import { cn } from "cn";
+import type { Row, Tone } from "@/lib/lines";
 
-// A tool's output, coloured by what each line says, so the eye finds the faults first. The tools print plain text for a
-// terminal; nothing here changes a word of it, and copying the log still gives the text as it was written.
-type Tone = "fail" | "warn" | "ok" | "maybe" | "fix" | null;
+// A tool's output, set out by what each line is (lib/lines.ts): the steps stand out, a warning or a fault more so, and
+// tags, times and calls stay in the background. Nothing here changes a word the tools wrote, except that the same call
+// several times in a row is one line with a count; copying the log gives the text as it was written.
+const EDGE: Record<NonNullable<Tone>, string> = { fail: "border-fail bg-fail/12", warn: "border-warn bg-warn/8", ok: "border-ok/60" };
+const WORD: Record<NonNullable<Tone>, string> = { fail: "text-fail", warn: "text-warn", ok: "text-ok" };
 
-// What a whole line is: the word a tool starts a finding with (the editor's FIX, answer, maybe; a check's ok, warn,
-// WRONG), else what it says.
-const LEAD = /^(\s*)(FIX|WRONG|FAIL|answer|warn:?|warning:|check warn:?|check|maybe|ok)(?=\s)/;
-const LEVEL: Record<string, Tone> = { FIX: "fail", WRONG: "fail", FAIL: "fail", answer: "warn", warn: "warn", "warn:": "warn", "warning:": "warn", "check warn": "warn", "check warn:": "warn", check: "warn", maybe: "maybe", ok: "ok" };
-export function toneOf(line: string): Tone {
-  const lead = LEAD.exec(line)?.[2]; if (lead) return LEVEL[lead];
-  if (/^\s*(→|->)\s/.test(line)) return "fix";
-  if (/\b(Error|failed|refused|Refused)\b|^Stopped before|^Not finished|could not be (read|made|found)|\(stopped:/.test(line)) return "fail";
-  if (/\bwarn(ing)?\b|stays locked/i.test(line)) return "warn";
-  if (/\bdone in \d|^All \d+ checks passed|^Nothing wrong|^Rendered |^Wrote |ready to publish/i.test(line)) return "ok";
-  return null;
+// The parts of a line worth picking out, in the order they are tried: a path, money, a shot, line, fact or note, a time
+// in the film. None has a colour: colour is for results.
+const PART = /(?<path>(?:\/Users\/|(?:\.\.\/)*(?:projects|out|remotion|tools|assets|studio)\/)[^\s'",)]+)|(?<money>~?\$\d[\d,]*(?:\.\d+)?)|(?<id>\b(?:C\d+-[SL]\d+[a-z]?|S\d+-L?\d+[a-z]?|S\d+|F\d+|N\d+)\b)|(?<clock>(?<![\w:.])\d{1,2}:\d{2}(?![\w:]))/g;
+const STYLE: Record<string, string> = { path: "text-muted-foreground", money: "font-medium text-foreground", id: "font-medium text-foreground", clock: "text-muted-foreground" };
+
+// Words marked where they stand: what you searched the log for, or what a piece of code looked for in a page.
+export function Marked({ text, words }: { text: string; words: string[] }) {
+  const w = words.filter(Boolean).sort((a, b) => b.length - a.length).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")); if (!w.length) return <>{text}</>;
+  return <>{text.split(new RegExp(`(${w.join("|")})`, "gi")).map((t, i) => (i % 2 ? <mark key={i} className="rounded-sm bg-primary/25 text-foreground">{t}</mark> : t))}</>;
 }
-
-const EDGE: Record<NonNullable<Tone>, string> = { fail: "border-fail", warn: "border-warn", ok: "border-ok/60", maybe: "border-live/60", fix: "border-transparent" };
-const WORD: Record<NonNullable<Tone>, string> = { fail: "text-fail", warn: "text-warn", ok: "text-ok", maybe: "text-live", fix: "text-muted-foreground" };
-
-// The parts of a line worth picking out, in the order they are tried: a path, a stage in brackets, money, a shot, line,
-// fact or note, a time in the film.
-const PART = /(?<path>(?:\/Users\/|(?:\.\.\/)*(?:projects|out|remotion|tools|assets|studio)\/)[^\s'",)]+)|(?<stage>\[[\w-]+\])|(?<money>~?\$\d[\d,]*(?:\.\d+)?)|(?<id>\b(?:C\d+-[SL]\d+[a-z]?|S\d+-L?\d+[a-z]?|S\d+|F\d+|N\d+)\b)|(?<clock>(?<![\w:.])\d{1,2}:\d{2}(?![\w:]))/g;
-const STYLE: Record<string, string> = { path: "text-muted-foreground", stage: "text-live", money: "font-semibold text-foreground", id: "text-live", clock: "text-muted-foreground" };
-
-function Found({ text, find }: { text: string; find: string }) {
-  if (!find) return <>{text}</>;
-  const low = text.toLowerCase(), f = find.toLowerCase(), out: React.ReactNode[] = []; let at = 0;
-  for (let i = low.indexOf(f); i >= 0; i = low.indexOf(f, i + f.length)) { out.push(text.slice(at, i), <mark key={i} className="rounded-sm bg-warn/30 text-inherit">{text.slice(i, i + f.length)}</mark>); at = i + f.length; }
-  out.push(text.slice(at)); return <>{out}</>;
-}
-
-function Parts({ text, find, plain }: { text: string; find: string; plain?: boolean }) {
-  if (plain) return <Found text={text} find={find} />;
-  const out: React.ReactNode[] = []; let at = 0;
+function Parts({ text, find }: { text: string; find: string }) {
+  const out: React.ReactNode[] = [], words = [find]; let at = 0;
   for (const m of text.matchAll(PART)) {
     const kind = Object.entries(m.groups!).find(([, v]) => v)![0];
-    out.push(<Found key={`t${at}`} text={text.slice(at, m.index)} find={find} />, <span key={`p${m.index}`} className={STYLE[kind]}><Found text={m[0]} find={find} /></span>); at = m.index! + m[0].length;
+    out.push(<Marked key={`t${at}`} text={text.slice(at, m.index)} words={words} />, <span key={`p${m.index}`} className={STYLE[kind]}><Marked text={m[0]} words={words} /></span>); at = m.index! + m[0].length;
   }
-  out.push(<Found key="end" text={text.slice(at)} find={find} />); return <>{out}</>;
+  out.push(<Marked key="end" text={text.slice(at)} words={words} />); return <>{out}</>;
 }
 
-// A finding and the fix under it wrap under their own words, not back at the edge: the tools line them up with spaces,
-// which a narrow window cannot keep.
-const HANG = { lead: { paddingLeft: "calc(10px + 2ch)", textIndent: "-2ch" }, fix: { paddingLeft: "calc(10px + 5ch)", textIndent: "-2ch" } };
-export function LogLine({ text, find = "" }: { text: string; find?: string }) {
-  const tone = toneOf(text), lead = LEAD.exec(text), label = !lead && /^([A-Z][\w ]{1,24}):(?=\s)/.exec(text);
+// A line that is too long goes on under its own words, not back at the edge: the tools line them up with spaces, which a
+// narrow window cannot keep.
+// The gap after a finding's word is the tools' own, so the words under each other start level; a wide one is made narrow.
+const gap = (r: Row) => { const n = /^\s*/.exec(r.raw.slice(r.indent + r.lead.length))![0].length; return " ".repeat(n > 3 ? 2 : n); };
+const hang = (n: number) => ({ paddingLeft: `calc(10px + ${Math.min(n, 6) + 2}ch)`, textIndent: "-2ch" });
+export function LogLine({ row: r, find = "" }: { row: Row; find?: string }) {
+  const plain = (t: string) => <Marked text={t} words={[find]} />, tag = r.tag && <span className="text-faint">{plain(r.tag)} </span>;
   return (
-    <div style={lead ? HANG.lead : tone === "fix" ? HANG.fix : undefined} className={cn("-ml-3 border-l-2 pl-[10px] break-words whitespace-pre-wrap", tone ? EDGE[tone] : "border-transparent", tone === "fail" && !lead && "text-fail", tone === "fix" && "text-muted-foreground")}>
-      {!text ? " " : lead ? <><span className={cn("font-semibold", WORD[tone!])}>{lead[2]}</span><Parts text={text.slice(lead[0].length).replace(/^\s{3,}/, "  ")} find={find} /></>
-        : tone === "fix" ? <><span className="text-live">→ </span><Parts text={text.replace(/^\s*(→|->)\s*/, "")} find={find} plain /></>
-        : label ? <><span className="font-semibold">{label[1]}:</span><Parts text={text.slice(label[0].length)} find={find} plain={tone === "fail"} /></>
-        : <Parts text={text} find={find} plain={tone === "fail"} />}
+    <div style={hang(r.indent)} className={cn("-ml-3 border-l-2 pr-2 break-words whitespace-pre-wrap", r.tone ? EDGE[r.tone] : "border-transparent", r.kind === "step" && "mt-2 font-semibold text-foreground first:mt-0", r.kind === "finding" && r.tone !== "ok" && "text-foreground", r.kind === "text" && r.tone && (r.tone === "fail" ? "text-fail" : "text-foreground"), ["fix", "command", "aside"].includes(r.kind) && "text-muted-foreground", r.kind === "finished" && "text-faint")}>
+      {r.kind === "blank" ? " " : r.kind === "finding" ? <><span className={cn("font-semibold", r.tone ? WORD[r.tone] : "text-muted-foreground")}>{plain(r.lead)}</span>{gap(r)}<Parts text={r.rest.replace(/\s{3,}/g, "  ")} find={find} /></>
+        : r.kind === "fix" ? <><span className="text-faint">→ </span>{plain(r.rest)}</>
+        : r.kind === "call" ? <>{tag}<span className={r.rest ? "text-muted-foreground" : "text-faint"}>{plain(r.lead)}</span>{r.rest && <> {plain(r.rest)}</>}{r.times > 1 && <span className="text-faint"> {r.times} times</span>}</>
+        : r.kind === "finished" ? <>{tag}<span className="text-body">{plain(r.lead)}</span>{plain(r.rest)}</>
+        : r.kind === "command" || r.kind === "aside" ? plain(r.lead ? `${r.lead} ${r.rest}` : r.rest)
+        : r.kind === "label" ? <><span className={r.indent ? "text-muted-foreground" : "font-medium text-foreground"}>{plain(r.lead)}</span> <Parts text={r.rest} find={find} /></>
+        : <>{tag}{r.kind === "step" || r.tone === "fail" ? plain(r.rest) : <Parts text={r.rest} find={find} />}</>}
     </div>
   );
 }

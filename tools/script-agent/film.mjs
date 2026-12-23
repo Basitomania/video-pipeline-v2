@@ -1,11 +1,14 @@
 // Real film, looked for before the shots are planned: what a camera could have seen of this story, what the archives have of
 // it, and what each reel really shows. Two requests with a free search between them; the rules are in
 // tools/lib/archive-film.mjs, which has the last word. Nothing is downloaded here.
-import { FIRST_FILM, commonsVideo, near, net, rank, searchFilm, settleFilm, sources, unfit, words } from "../lib/archive-film.mjs";
+import { FIRST_FILM, WAITS, askAgain, near, net, searchFilm, settleFilm, sources, unfit, words } from "../lib/archive-film.mjs";
 
 const system = "You are the archive producer of a narrated history channel whose name rests on showing the real thing. You know what cameras filmed and when, how archives catalogue it, and how often early 'news' film was acted out for the camera.";
 
-export async function findFilm({ topic, lines, facts, want, once = (_, make) => make() }) {
+// `once(name, make)` keeps what a step made, `put(name, value)` writes it anew. `again`: ask only the searches that got no
+// answer the last time, and have Claude read only what they bring; `was` is the film there is.
+const LATE = 6;
+export async function findFilm({ topic, lines, facts, want, once = (_, make) => make(), put = () => {}, again = false, was = [] }) {
   const [{ call }, { FilmSubjects, FilmRead }] = await Promise.all([import("./lib.mjs"), import("./schemas.mjs")]);
   const where = sources(), europe = where.includes("Europeana"), most = Math.min(12, Math.max(4, want * 2)), known = new Set(lines.map((l) => l.id));
   const asked = await once("subjects", async () => (await call({
@@ -34,22 +37,30 @@ ${JSON.stringify(facts.map(({ id, claim, when }) => ({ id, claim, when })))}
     .filter((s) => s.line_ids.length && s.queries.length && s.years && s.years[0] <= s.years[1]).slice(0, most).map((s, i) => ({ ...s, id: `T${i + 1}`, query: s.queries[0] }));
   if (!subjects.length) return { films: [], left_out: [], none: [], subjects: [], sources: where };
 
-  const found = await once("found", async () => {
-    const by = Object.fromEntries(subjects.map((s) => [s.id, new Map()])), again = []; net.lost = 0;
-    const put = (s, list) => { for (const c of list) if (!by[s.id].has(c.url)) by[s.id].set(c.url, c); };
-    for (const s of subjects) for (const q of s.queries) put(s, await searchFilm(q, s.years, { busy: () => again.push([s, q]) }));
-    if (again.length) console.log(`  Commons was too busy for ${again.length} of the searches; asking once more`);
-    for (const [s, q] of again) { const was = net.lost, found = await commonsVideo(q); if (net.lost === was) net.lost--; else net.lost = was; put(s, rank(q, s.years, found)); } // counted once, if at all
-    const out = {};
-    for (const s of subjects) {
-      out[s.id] = [...by[s.id].values()].filter((c) => near(c, s.queries)).sort((a, b) => b.score - a.score).slice(0, 12);
-      console.log(`  ${s.subject} (${s.years.join("-")}): ${out[s.id].length} found, ${out[s.id].filter((c) => !unfit(c, s.years)).length} with rights and a date that hold`);
-    }
-    return { by: out, lost: net.lost };
+  const best = (s, list) => list.filter((c) => near(c, s.queries)).sort((a, b) => b.score - a.score);
+  const tell = (s, list, more = "") => console.log(`  ${s.subject} (${s.years.join("-")}): ${list.length}${more} found, ${list.filter((c) => !unfit(c, s.years)).length} with rights and a date that hold`);
+  const asker = (by) => { const of = Object.fromEntries(subjects.map((s) => [s.id, s])); return (w, list) => { for (const c of list) by[w.subject].set(c.url, by[w.subject].get(c.url) ?? c); }; };
+  let fresh = false, found = await once("found", async () => {
+    fresh = true; const by = Object.fromEntries(subjects.map((s) => [s.id, new Map()])), take = asker(by), shut = {}, busy = []; Object.assign(net, { lost: 0, busy: 0, after: 0 });
+    for (const s of subjects) for (const q of s.queries) take({ subject: s.id }, await searchFilm(q, s.years, { shut, busy: (w) => busy.push({ subject: s.id, years: s.years, ...w }) }));
+    const refused = net.lost - net.busy, waiting = await askAgain(busy, take), out = {};
+    for (const s of subjects) { out[s.id] = best(s, [...by[s.id].values()]).slice(0, 12); tell(s, out[s.id]); }
+    return { by: out, waiting, lost: refused };
   });
-  if (found.lost) console.warn(`  ${found.lost} search${found.lost > 1 ? "es" : ""} got no answer from the archives, so there may be more film than this`);
-  const all = subjects.map((s) => ({ ...s, found: found.by[s.id] ?? [] })), fit = all.map((s) => ({ ...s, look: s.found.map((c, i) => ({ c, i })).filter(({ c }) => !unfit(c, s.years)) })).filter((s) => s.look.length);
-  const read = !fit.length ? [] : await once("read", async () => (await call({
+  // Kept before the searches were listed one by one: which of them got no answer is not known, so Commons is asked them all.
+  found.waiting ??= found.lost ? subjects.flatMap((s) => s.queries.map((query) => ({ subject: s.id, years: s.years, query, source: "Wikimedia Commons" }))) : [];
+  if (again && !fresh && found.waiting.length) {
+    const by = Object.fromEntries(subjects.map((s) => [s.id, new Map()])); Object.assign(net, { lost: 0, busy: 0, after: 0 });
+    const waiting = await askAgain(found.waiting, asker(by), [0, ...WAITS.slice(0, 3)]);
+    // New finds go after the old ones: a film is known to the reader by its place in this list.
+    for (const s of subjects) { const had = found.by[s.id] ??= [], more = best(s, [...by[s.id].values()].filter((c) => !had.some((h) => h.url === c.url))).slice(0, LATE).map((c) => ({ ...c, late: true })); had.push(...more); if (more.length) tell(s, more, " more"); }
+    found = { ...found, waiting, lost: 0 }; put("found", found);
+  }
+  const open = found.waiting.length + found.lost, count = (id) => found.waiting.filter((w) => w.subject === id).length;
+  if (open) console.warn(`  ${open} search${open > 1 ? "es" : ""} got no answer from the archives, so there may be more film than this`);
+  const all = subjects.map((s) => ({ ...s, found: found.by[s.id] ?? [], waiting: count(s.id) }));
+  const looks = (from) => all.map((s) => ({ ...s, look: s.found.map((c, i) => ({ c, i })).filter(({ c, i }) => i >= from(s) && !unfit(c, s.years)) })).filter((s) => s.look.length);
+  const ask = async (fit) => (await call({
     stage: "film-read", effort: "medium", schema: FilmRead, system,
     prompt: `For each subject below the archives gave these films. From the catalogue's own words, say what each one shows. You cannot see the film: what the record does not say, you do not know.
 
@@ -65,11 +76,16 @@ ${fit.map((s) => `<subject id="${s.id}" wanted="${s.subject.replace(/"/g, "'")}"
 ${s.line_ids.map((id) => lines.find((l) => l.id === id).text).join(" ")}
 ${JSON.stringify(s.look.map(({ c, i }) => ({ film: i, title: c.title, year: c.year, minutes: c.seconds ? +(c.seconds / 60).toFixed(1) : null, by: c.creator ?? c.artist ?? "", description: c.description, shot_list: c.shotlist ?? "" })))}
 </subject>`).join("\n\n")}`,
-  })).parsed.films);
+  })).parsed.films;
+  // Read once; after a second search only what came after.
+  const first = looks(() => 0); let made = false, read = first.length ? await once("read", () => { made = true; return ask(first); }) : [];
+  const later = made ? [] : looks((s) => found.shown?.[s.id] ?? (s.found.some((c) => c.late) ? s.found.findIndex((c) => c.late) : s.found.length));
+  if (later.length) { read = [...read, ...await ask(later)]; put("read", read); }
+  if (made || later.length) put("found", { ...found, shown: Object.fromEntries(all.map((s) => [s.id, s.found.length])) });
   // What never got as far as being read is left out for what is wrong with it.
-  const told = settleFilm(all, read), seen = new Set([...told.films.map((f) => f.film.url), ...told.left_out.map((x) => x.page)]);
+  const told = settleFilm(all, read, was), seen = new Set([...told.films.map((f) => f.film.url), ...told.left_out.map((x) => x.page)]);
   const early = all.flatMap((s) => s.found.filter((c) => unfit(c, s.years) && !seen.has(c.url) && !seen.has(c.page)).slice(0, 3).map((c) => ({ subject: s.subject, title: c.title, year: c.year, page: c.page, why: unfit(c, s.years) })));
-  return { ...told, left_out: [...told.left_out, ...early], subjects: all.map(({ id, subject, year, years, line_ids, queries, found: f }) => ({ id, subject, year, years, line_ids, queries, found: f.length })), sources: where, ...(found.lost ? { lost: found.lost } : {}) };
+  return { ...told, left_out: [...told.left_out, ...early], subjects: all.map(({ id, subject, year, years, line_ids, queries, waiting, found: f }) => ({ id, subject, year, years, line_ids, queries, found: f.length, ...(waiting ? { waiting } : {}) })), sources: where, ...(open ? { lost: open } : {}), ...(found.waiting.length ? { waiting: found.waiting.map(({ subject, query, source }) => ({ subject, query, source })) } : {}) };
 }
 
 // The found film as a planner sees it.

@@ -14,6 +14,7 @@ import crypto from "node:crypto";
 import { spawn, execFileSync } from "node:child_process";
 import { ACTIONS, REWRITES, REWRITES_SHORTS, ROOT, Refused, capture, films, ideaFor, ideasNow, mapsMissing, projectDir, setup, tool, voiceOf, waiting } from "./actions.mjs";
 import * as jobs from "./jobs.mjs";
+import { filmWait } from "../tools/lib/archive-film.mjs";
 import { EditError, addScene, cutFilm, editLine, editScene, editShort, filmOf as wholeFilm, filmStart, history, marksOf, ownPicture, pageFile, readLine, removeScene, rightNow, save, sayLineRight, sayRight, takeBackLineRight, takeBackRight, undo, visualsFor } from "../tools/lib/edit.mjs";
 import { IDEAS, IdeaError, keepWith, loadSettings, loadVideos, mark, saveSettings } from "../tools/lib/ideas.mjs";
 import { addRising, dropRising, loadRising } from "../tools/lib/rising.mjs";
@@ -30,6 +31,7 @@ import { SETS } from "../tools/render3d/clips.mjs";
 import { answerIdea } from "../tools/lib/target.mjs";
 import { agentOf } from "../tools/lib/agent.mjs";
 import { PublishError, markUploaded, onYouTube, takeDown, tick, uploadOf, useTitle } from "../tools/lib/published.mjs";
+import { ResultsError, dropResults, readExport, resultsOf as watchedOf, takeCurve, takeNumbers } from "../tools/lib/results.mjs";
 import { EditorError, answer as answerEditor, locksOf, reportOf, waitsFor, withVideo, workOf } from "../tools/lib/editor.mjs";
 import { EVALS, EvalError, KINDS as ERRORS, addMissed, evalsOf, loadSet, resultsOf, traceOf } from "../tools/lib/evals.mjs";
 import { requestOf, requestsOf } from "../tools/lib/requests.mjs";
@@ -236,7 +238,7 @@ const routes = [
   ["GET", "/api/past/:p", ({ p }) => { if (![IDEAS, EVALS].includes(p)) throw new Refused("A film has its own page for this"); const l = runsOf(readEvents(projectDir(p))); return { runs: rowsOf(l), spent: l.reduce((n, r) => n + r.cost, 0) }; }], // what is no film has its past runs too
   ["GET", "/api/evals/lines/:p", ({ p }) => J(path.join(must(p), "lines.json")).map(({ id, text }) => ({ id, text }))],
   ["POST", "/api/evals/missed", async (_, req) => { const { film, line, text, wrong, kind } = await json(req), r = addMissed(path.join(ROOT, "projects", EVALS), must(film), { line, text, wrong, kind }); send("changed", { project: EVALS }); return r; }],
-  ["GET", "/api/projects/:p", ({ p }) => { must(p); return state(p).then((s) => { const w = wrong(p, s), locks = locksOf(must(p)), up = onYouTube(must(p)); w.list = forLater(w.list, up); return { ...summary(p), ...s, wrong: w, locks, left: leftOf({ s, wrong: w, lock: locks.film, news: newsOf(must(p)), up }), online: up, looks: looksLeft(p), voiceReady: !!voiceOf(p).id }; }); }],
+  ["GET", "/api/projects/:p", ({ p }) => { must(p); return state(p).then((s) => { const w = wrong(p, s), locks = locksOf(must(p)), up = onYouTube(must(p)); w.list = forLater(w.list, up); return { ...summary(p), ...s, film_wait: filmWait(must(p)), wrong: w, locks, left: leftOf({ s, wrong: w, lock: locks.film, news: newsOf(must(p)), up }), online: up, looks: looksLeft(p), voiceReady: !!voiceOf(p).id }; }); }],
   ["POST", "/api/projects/:p/notes", async ({ p }, req) => { const { what, frame, text } = await json(req), n = addNote(must(p), { what, frame, text }); picture(p, n.id); return { id: n.id, shot: n.shot }; }],
   ["POST", "/api/projects/:p/notes/:id", async ({ p, id }, req) => { const { do: what, text } = await json(req); if (what === "fixed") throw new Refused("Look at it, then close the note"); answerNote(must(p), id, { do: what, text }); if (what === "still") picture(p, id); return { ok: true }; }],
   ["POST", "/api/projects/:p/settle", async ({ p }, req) => { const { text, back } = await json(req), w = wrong(p, await state(p)); if (!(back ? w.settled : w.list).some((x) => x.done && x.text === text)) throw new Refused("That is not on the list any more"); settle(must(p), text, !!back); return { ok: true }; }],
@@ -272,6 +274,11 @@ const routes = [
   // The upload is done by hand in YouTube Studio: these only write down how far you are, and where the video is.
   ["PUT", "/api/projects/:p/upload/:id", async ({ p, id }, req) => { tick(must(p), id, (await json(req)).done === true); return { ok: true }; }],
   ["POST", "/api/projects/:p/uploaded/:what", async ({ p, what }, req) => { const { url, title, day } = await json(req); markUploaded(must(p), what, { url, title, day }); return { ok: true }; }],
+  // How it is watched, from the files you download there. A table of numbers is about all your films, whichever page it is dropped on.
+  ["GET", "/api/projects/:p/results", ({ p }) => ({ videos: watchedOf(must(p)) })],
+  ["POST", "/api/projects/:p/results", async ({ p }, req) => { const { what, name, data, sure } = await json(req); must(p); if (typeof name !== "string" || typeof data !== "string") throw new Refused("Choose a file you downloaded from YouTube Studio");
+    const x = readExport(name, Buffer.from(data, "base64")); return x.kind === "curve" ? { kind: "curve", what: takeCurve(must(p), String(what), x, { sure: sure === true }) } : { kind: "numbers", took: takeNumbers(films().map(projectDir), x) }; }],
+  ["DELETE", "/api/projects/:p/results/:what", ({ p, what }) => { dropResults(must(p), what); return { ok: true }; }],
   ["DELETE", "/api/projects/:p/uploaded/:what", ({ p, what }) => { takeDown(must(p), what); return { ok: true }; }],
   ["GET", "/api/projects/:p/editor", ({ p }) => ({ film: workOf(must(p)), others: Object.fromEntries((has(path.join(projectDir(p), "shorts.json")) ? J(path.join(projectDir(p), "shorts.json")).shorts : []).map((s) => [s.id, workOf(must(p), s.id)])) })],
   ["GET", "/api/projects/:p/requests", ({ p }) => requestsOf(must(p))],
@@ -318,7 +325,7 @@ const server = http.createServer(async (req, res) => {
     if (name.startsWith("/assets/")) return sendFile(req, res, dist, name.slice(1), "public, max-age=31536000, immutable");
     return sendFile(req, res, dist, name === "/player.html" ? "player.html" : "index.html");
   } catch (e) {
-    if (e instanceof Refused || e instanceof EditError || e instanceof IdeaError || e instanceof NoteError || e instanceof LookError || e instanceof EditorError || e instanceof PublishError || e instanceof EvalError || e?.name === "NotApproved") return say(e.status ?? 400, { error: e.message });
+    if (e instanceof Refused || e instanceof EditError || e instanceof IdeaError || e instanceof NoteError || e instanceof LookError || e instanceof EditorError || e instanceof PublishError || e instanceof ResultsError || e instanceof EvalError || e?.name === "NotApproved") return say(e.status ?? 400, { error: e.message });
     console.error(e); say(500, { error: e.message ?? "Something went wrong" });
   }
 });

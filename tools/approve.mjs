@@ -21,6 +21,7 @@ import { execFileSync } from "node:child_process";
 import { ROOT, approve, approveDownloads, cutKey, filmWaiting, loadApprovals, mapsWaiting, picturesWaiting, postsWaiting, scriptKey, shortKey, state, withdraw } from "./lib/approvals.mjs";
 import { checkPlan, checkScript } from "./lib/checks.mjs";
 import { looksOf, looksWait, sayLook } from "./lib/looks.mjs";
+import { offTarget } from "./lib/target.mjs";
 
 const argv = process.argv.slice(2), opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; };
 const WHAT = ["script", "pictures", "film", "posts", "maps", "3d", "cut", "shorts", "downloads"], what = argv[0]?.startsWith("--") ? null : argv[0];
@@ -51,6 +52,7 @@ if (what === "script") {
   const lines = J(P("lines.json")), words = lines.reduce((n, l) => n + l.text.split(/\s+/).length, 0), key = scriptKey(project);
   const flagged = has(P("script.md")) ? fs.readFileSync(P("script.md"), "utf8").match(/which the fact-checker rewrote: (.*)/)?.[1] : null;
   console.log(`The script: ${lines.length} lines, ${words} words, about ${(words / 140).toFixed(1)} minutes.\nRead it: ${path.relative(process.cwd(), P("script.md"))}${flagged ? `\nRewritten by the fact-checker, so read these with care: ${flagged}` : ""}`);
+  const off = offTarget(project)?.rows; if (off) console.log(`\nThe pictures planned for it are off your target for screen time:\n${off.map((r) => `  ${r.name}: ${r.now}%, target ${r.target}%. ${r.why || "No reason was given."}`).join("\n")}\nTo plan them again first (paid): node tools/mix.mjs --project ${opt("--project")} says how. The words are not touched by that.`);
   problems(checkScript(project)); yes = () => approve(project, "script", { expected: key });
 } else if (what === "3d") {
   const only = opt("--only")?.split(",").map((x) => x.trim()), all = looksOf(project).filter((x) => !only || only.includes(x.id)), see = all.filter((x) => ["look", "redo"].includes(x.state)), blank = all.filter((x) => x.state === "draft");

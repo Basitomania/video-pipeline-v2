@@ -31,7 +31,7 @@ const jobs = run ? Object.entries(NEEDS).filter(([, l]) => l.every((f) => fs.exi
   const C = (...a) => path.join(copy, ...a); let from = ["--from", step];
   if (step === "scenes") { // asked for by name, it would look for film first: here that has been done, and only the shots are missing
     if (!fs.existsSync(C("archive-film.json"))) fs.writeFileSync(C("archive-film.json"), JSON.stringify({ films: [], left_out: [], none: [], subjects: [], skipped: "" }));
-    for (const c of fs.readdirSync(C("chapters"))) fs.rmSync(C("chapters", c, "scenes.json"), { force: true }); from = [];
+    for (const c of fs.readdirSync(C("chapters"))) for (const f of ["scenes.json", "scenes.first.json"]) fs.rmSync(C("chapters", c, f), { force: true }); from = [];
   }
   return [step, await start("run.mjs", ["--topic", run.topic, ...(run.angle ? ["--angle", run.angle] : []), "--minutes", String(run.minutes), "--out", copy, ...from, "--jobs", "99"])];
 }) : [];

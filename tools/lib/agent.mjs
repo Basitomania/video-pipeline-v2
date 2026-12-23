@@ -10,6 +10,7 @@ import { saySo } from "./story.mjs";
 import { givenFor, holds, loadChecks, verdictOf } from "./checked.mjs";
 import { KINDS } from "./mix.mjs";
 import { quotesOf } from "./pages.mjs";
+import { filmWait } from "./archive-film.mjs";
 import { ideasOf, mixOf } from "./target.mjs";
 
 const BAD = new Set(["overstated", "unsupported", "wrong"]);
@@ -32,7 +33,7 @@ const STEPS = [
   ["polish", "Write", "Polish", "Rewrites for the ear. Style edits tend to drop a careful word, so every changed line is fact-checked once more; one that fails loses the polish."],
   ["story", "Write", "Viewer check", "Somebody who has seen neither the outline nor the facts reads the script and says what they are still asking. Gaps that weaken the answer are looked up, written in and checked."],
   ["film", "Show", "Real film", "Looks in the archives for real film of the story before any shot is planned. A film counts as the event itself only if it was made then and its catalogue says so. Any other is period film, and the year is put on screen. Nothing is downloaded until you approve it."],
-  ["scenes", "Show", "Shot plan", "Plans a picture for every sentence: photos, pages, maps, cards, and the film that was found."],
+  ["scenes", "Show", "Shot plan", "Plans a picture for every sentence: photos, pages, maps, cards, and the film that was found. A chapter with far too much of one kind is planned once more, and the plan nearer to your target is kept."],
   ["continuity", "Show", "Read it through", "Reads the finished script as a whole: do the setups pay off, does anything repeat or contradict?"],
   ["board", "Show", "Special shots", "Turns some shots into the evidence board, 3D scenes and archive film, and puts pictures behind the cards."],
   ["target", "Show", "Screen time and 3D", "Measures the plan against your target for screen time, changes shots where the story allows it, and says why when it still misses. Then it names the moments the story would want in 3D, whether or not a set for them exists."],
@@ -123,7 +124,7 @@ export function agentOf(project, { dealt = () => false } = {}) {
   const steps = STEPS.map(([id, group, name, does], i) => {
     const of = chapters.length, n = parts[id] ? made(parts[id]) : null, state = R[id] ? (n !== null && n < of ? "part" : "done") : i < lastDone || !outline && has("script.json") ? "skipped" : "todo";
     // Only what still waits for you: what a check caught and put right is how it should go.
-    const look = id === "story" ? left.some((g) => !g.dealt) : id === "continuity" ? contNotes.some((x) => !x.dealt) : false;
+    const look = id === "film" ? !!filmWait(project) : id === "story" ? left.some((g) => !g.dealt) : id === "continuity" ? contNotes.some((x) => !x.dealt) : false;
     return { id, group, name, does, state, look, result: state === "part" ? `${n} of ${many(of, "chapter")}` : R[id] || (state === "skipped" ? (outline ? "Not used for this film" : "Not saved then") : "Not yet") };
   });
   const kinds = Object.entries(Object.groupBy(planned, (s) => s.visual)).map(([visual, l]) => ({ visual, n: l.length })).sort((a, b) => b.n - a.n);
@@ -135,7 +136,8 @@ export function agentOf(project, { dealt = () => false } = {}) {
     verdicts: Object.entries(Object.groupBy(all("check"), (v) => v.verdict)).map(([verdict, l]) => ({ verdict, n: l.length })), atSource: all("check").filter((v) => v.verified_at_source).length,
     story: story && { answered: story.read?.answered ?? null, understood: story.read?.answer ?? "", first: gapsThen, left, aside: story.aside ?? [] },
     shots: { planned: planned.length, now: scenes.length, kinds, hand: overrides?.scenes?.length ?? 0 }, continuity: contNotes,
-    film: film && { found: film.films.map((f) => ({ id: f.id, subject: f.subject, kind: f.kind, label: f.label, what: f.what, quote: f.quote, title: f.film.title, source: f.film.source, licence: f.film.licence, page: f.film.page, hand: !!f.film.by_hand, minutes: f.film.seconds ? +(f.film.seconds / 60).toFixed(1) : null, shots: plays(f) })), left: film.left_out, none: film.none, skipped: film.skipped ?? "", sources: film.sources ?? [], lost: film.lost ?? 0 },
+    film: film && { found: film.films.map((f) => ({ id: f.id, subject: f.subject, kind: f.kind, label: f.label, what: f.what, quote: f.quote, title: f.film.title, source: f.film.source, licence: f.film.licence, page: f.film.page, hand: !!f.film.by_hand, minutes: f.film.seconds ? +(f.film.seconds / 60).toFixed(1) : null, shots: plays(f) })), left: film.left_out, none: film.none, skipped: film.skipped ?? "", sources: film.sources ?? [], lost: film.lost ?? 0, waiting: (film.waiting ?? []).map((w) => ({ query: w.query, source: w.source, subject: (film.subjects ?? []).find((s) => s.id === w.subject)?.subject ?? "" })), paused: !!filmWait(project), late: film.films.filter((f) => f.film.late && !plays(f).length).length },
+    again: chapters.flatMap((c) => { const g = part[c.id].scenes?.again; return g ? [{ chapter: c.id, title: c.title, kept: g.kept, rows: g.over.map((o) => ({ kind: o.kind, aim: Math.round(o.aim), first: Math.round(o.now), second: Math.round(g.after.find((x) => x.kind === o.kind).now) })) }] : []; }),
     board: board && { pinned: (board.shots ?? []).map((s) => ({ shot: s.scene_id, why: s.why })), sets: (board.reconstructions ?? []).map((s) => ({ shot: s.scene_id, set: s.scene3d?.set, date: s.scene3d?.date ?? "" })), film: (board.footage ?? []).map((s) => ({ shot: s.scene_id, query: s.query })), behind: board.backdrops?.length ?? 0 },
     aim: aim && { rows: Object.entries(KINDS).map(([k, v]) => ({ kind: k, name: v.name, target: aim.target ? Math.round(aim.target[k]) : null, before: Math.round(aim.before[k]), after: Math.round(aim.after[k]), now: mixNow ? Math.round(mixNow[k]) : null })),
       changes: aim.changes.map((c) => ({ ...c, from: KINDS[c.from].name, to: KINDS[c.to].name, shot: scenes.find((s) => s.line_id === c.line_id && s.starts_at === c.starts_at)?.id ?? null })), left: aim.left.map((l) => ({ ...l, name: KINDS[l.kind].name })) }, ideas,

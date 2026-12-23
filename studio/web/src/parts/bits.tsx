@@ -5,9 +5,10 @@ import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import type { Level } from "@/lib/api";
 
-const TONE: Record<string, string> = { ok: "text-ok", warn: "text-warn", fail: "text-fail", info: "text-muted-foreground", live: "text-live", idle: "text-muted-foreground" };
-const ICON = { ok: Check, warn: AlertTriangle, fail: X, info: Info, live: LoaderCircle, idle: CircleDashed };
-// A state is always a word and a shape as well as a colour.
+const TONE: Record<string, string> = { ok: "text-ok", warn: "text-warn", fail: "text-fail", info: "text-muted-foreground", live: "text-live", idle: "text-muted-foreground", done: "text-muted-foreground" };
+const ICON = { ok: Check, warn: AlertTriangle, fail: X, info: Info, live: LoaderCircle, idle: CircleDashed, done: Check };
+// A state is always a word and a shape as well as a colour. "done" is for lists of runs, where nearly all of them are:
+// it stays quiet, so the one that failed is the one seen.
 export const State = ({ level, children, className }: { level: keyof typeof ICON; children: ReactNode; className?: string }) => {
   const I = ICON[level]; return <span className={cn("inline-flex items-center gap-1.5 text-[13px] font-medium whitespace-nowrap", TONE[level], className)}><I className={cn("size-3.5 shrink-0", level === "live" && "animate-spin")} strokeWidth={2.25} />{children}</span>;
 };

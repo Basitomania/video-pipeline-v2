@@ -31,6 +31,7 @@ The menu lists a film's pages in the order the work goes: Make, Review, Release.
 - Release
   - **Publish**: what has to be right before the upload, then YouTube's own upload screens step by step with what to paste at each, and "Mark as uploaded"; locked until the editor has seen the film (see "5. The editor's check").
   - **Shorts**: one row for each, where it stands (words, your yes, voice, video, editor) and the one next step; hear it with the free test voice, change its words, approve, record, and pick up its file and caption.
+  - **Results**: how the film and its Shorts are watched, line by line, once they are up (see "6. Package for upload").
 - For every film
   - **Trending**: what people are watching on YouTube this week or this month, and which searches are rising (see "0. Ideas").
   - **Ideas**: what to make next (see "0. Ideas").
@@ -286,6 +287,20 @@ target for film, the other kinds take the time. A story that ends before 1895 is
 before this stage existed is left alone unless you ask (`--from film`, which plans its pictures again). The Library of
 Congress refuses automated searches, so its own site is not searched.
 
+**A busy archive is not an empty one.** Wikimedia Commons often has no time for a search. After two searches without an answer it is
+left alone while the other archives are asked, and then asked again with longer and longer pauses, for about five minutes
+(`ARCHIVE_WAITS="15,30,60,90,105"`, in seconds). An archive that says it is asked too much is left alone at once. What still has no answer is kept in `archive-film.json` (`waiting`) and is
+never reported as "nothing found". If a subject without any film is among it, and there is room for more film, the run stops before the shot plan:
+
+```bash
+node tools/script-agent/run.mjs --topic "..." --out projects/<slug>                             # the same command asks again, then goes on
+node tools/script-agent/run.mjs --topic "..." --out projects/<slug> --film-again                # only ask again (free; about $0.10 to read what is new)
+node tools/script-agent/run.mjs --topic "..." --out projects/<slug> --from scenes --go-on       # plan the shots without an answer
+```
+
+The Studio has the same choices on Overview and under Script agent, Real film. Film that turns up after the shots are planned changes nothing by
+itself: `--from target` looks for a place for it.
+
 **Europe's archives** are searched too once `EUROPEANA_API_KEY` is in `.env`. The key is free: make an account on europeana.eu and
 request a Personal key under [Manage API keys](https://www.europeana.eu/account/api-keys). A Personal key is for one person's own,
 non-production use; for a service or work at scale, Europeana asks for a Project key. Only film marked public domain, CC0, CC BY or CC BY-SA is
@@ -308,14 +323,19 @@ node tools/mix.mjs --default --set balanced                               # for 
 node tools/script-agent/run.mjs --topic "..." --mix "corvid, quotes=5"    # or straight away, for a new video
 ```
 
-The default, `balanced`, aims for 8% archive film where it exists. Kinds: `3d` (Blender sets and city aerials), `photos`, `maps`, `documents`, `board`, `data`, `footage`, `quotes`.
+The default, `balanced`, aims for 8% archive film. **Real film is wanted wherever it exists:** when
+the search finds more than the target needs, film may take up to twice its share, out of the other kinds, and when it finds
+less, the others take its place. That is room, not a duty: what film does not use goes back to the others. A share you name yourself (`footage=5`) is never raised. Kinds: `3d` (Blender sets and city aerials), `photos`, `maps`, `documents`, `board`, `data`, `footage`, `quotes`.
 It is an aim, not a quota: the planner is told never to choose a picture that does not show what is being said.
 
-**The plan is held to it.** After the board, 3D and film are planned, the `target` stage measures the plan and looks at
-every shot once more for what is missing: a page, map or card can become a 3D scene, a card or page a photo, a photo film
-(one request, about $0.35, estimated). The rules are in `tools/lib/target.mjs`: pictures go only from a kind there is too
+**The plan is held to it, twice.** Each chapter is measured as soon as its shots are planned. One that is far over on pages, maps
+or cards (more than 8 percent, and at least two shots) is planned once more, and the plan nearer to the target is kept, unless it
+lost a film or a page that is read out (another request, $0.50 for a long chapter, only when needed). After the board, 3D and film are
+planned, the `target` stage measures the whole plan and looks at every shot once more for what is missing: 3D, photos, maps, board
+shots, and any film that has no place yet (one request, about $0.35, estimated). The rules are in `tools/lib/target.mjs`: pictures go only from a kind there is too
 much of to one there is too little of, a shot you changed by hand stays, a page stays while it is being read out, and no 3D view is shown twice. What still
-misses by 5 percent or more is listed with the reason. A film planned before this stage existed is left alone unless you
+misses by 5 percent or more is listed with the reason, and shown to you before the voice is recorded: approving the script or
+recording for the first time says how far off the pictures are, so that you can accept it or have them planned again. A film planned before this stage existed is left alone unless you
 ask for it (`--from target`).
 
 **3D the story asks for.** The same request names the moments that would be strongest in 3D if anything could be built,
@@ -731,6 +751,11 @@ Nothing is uploaded.
   From then on, what is still open about that video is no longer counted as work: Corrections keeps it under "For a new upload", with every note as it was, and
   taking the mark off puts it back.
   Kept in `projects/<slug>/published.json` (`tools/lib/published.mjs`). Nothing talks to YouTube.
+- **How it is watched** (the Results page). Drop two downloads from YouTube Studio's Advanced mode there, as the .zip they came in: the report "Audience retention" of one video, and the
+  table under "Content", which is about all your videos at once and is shared out to the films they belong to. The page puts the viewing curve on the words that were heard at each moment, and lists the
+  lines that lost more people than the lines around them, with what the script check had said about each. It knows a video by the link you gave when you marked it as uploaded, and a curve by the title in the name of its file. With few
+  views it says how much one viewer moves the curve, and calls nothing a finding that is less than two of them. The lines are kept with the curve in `projects/<slug>/results.json` (`tools/lib/results.mjs`), so it
+  is still read against the film that is up when you change it later. Nothing talks to YouTube.
 - **The words** are in `projects/<slug>/upload.json`, written by the script agent's `package` stage (a few cents; for
   an existing project: `run.mjs ... --from package`). Every title and thumbnail names the facts it rests on. Edit it by
   hand and run the command again.

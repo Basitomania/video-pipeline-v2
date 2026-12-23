@@ -6,7 +6,9 @@
 @custom-variant dark (&:is(.dark *));
 
 /* Neutral charcoal, as in a grading room: coloured surroundings would change how the film's own frames look.
-   Gold is the film's accent, and here only means "this one" or "do this". */
+   Gold is the film's accent, and here only means "this one" or "do this".
+   Text has four strengths: foreground for what to read first, body for reading, muted for what supports it, faint for
+   tags, times and counts. Green, orange and red are results (passed, look at this, failed) and blue is only "running now". */
 :root {
   --radius: 0.5rem;
   --background: oklch(0.185 0.003 80); --foreground: oklch(0.94 0.006 85);
@@ -15,6 +17,7 @@
   --primary: oklch(0.885 0.165 98); --primary-foreground: oklch(0.2 0.03 95);
   --secondary: oklch(0.285 0.005 80); --secondary-foreground: var(--foreground);
   --muted: oklch(0.262 0.004 80); --muted-foreground: oklch(0.735 0.009 85);
+  --body: oklch(0.85 0.007 85); --faint: oklch(0.635 0.008 85);
   --accent: oklch(0.29 0.006 80); --accent-foreground: var(--foreground);
   --destructive: oklch(0.68 0.19 28); --destructive-foreground: oklch(0.98 0.01 30);
   --border: oklch(0.315 0.005 80); --input: oklch(0.36 0.006 80); --ring: oklch(0.885 0.165 98);
@@ -29,7 +32,7 @@
   --color-secondary: var(--secondary); --color-secondary-foreground: var(--secondary-foreground); --color-muted: var(--muted); --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent); --color-accent-foreground: var(--accent-foreground); --color-destructive: var(--destructive); --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border); --color-input: var(--input); --color-ring: var(--ring);
-  --color-rail: var(--rail); --color-well: var(--well); --color-ok: var(--ok); --color-warn: var(--warn); --color-fail: var(--fail); --color-live: var(--live);
+  --color-rail: var(--rail); --color-well: var(--well); --color-body: var(--body); --color-faint: var(--faint); --color-ok: var(--ok); --color-warn: var(--warn); --color-fail: var(--fail); --color-live: var(--live);
 }
 @layer base {
   * { @apply border-border outline-ring/50; }

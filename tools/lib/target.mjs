@@ -3,14 +3,16 @@
 //   - a change goes from a kind of picture the film has enough of to one it has too little of, never past either target
 //   - a shot you changed by hand is yours, and stays
 //   - a page stays while its words are being read out, and a picture stays that another shot borrows
+// Before that, each chapter's own plan is measured (tooMany): one with far too many pages, maps or cards is planned once more,
+// and the plan that is nearer to the target is kept (nearer).
 // A 3D idea may be anything the story wants, whether or not a set exists. It changes nothing until somebody builds it:
 // you say which you want (ideas3d.json), and `node tools/render3d/wanted.mjs` lists those of every film.
 //
-//   target.json    { target, before, after, changes, dropped, left, ideas, board }
+//   target.json    { asked, target, before, after, changes, dropped, left, ideas, board }
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { KINDS, fromScenes, kindOf, sceneSeconds } from "./mix.mjs";
+import { KINDS, fromScenes, kindOf, loadMix, sceneSeconds } from "./mix.mjs";
 
 const J = (f) => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : null);
 const bare = (s) => String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, "").split(/\s+/).filter(Boolean);
@@ -40,22 +42,45 @@ export function readOut(quote, text) {
 // Pictures another shot needs: behind a card, on the desk in a 3D scene, pinned to the board.
 export const borrowed = (scenes) => new Set(scenes.flatMap((s) => [s.backdrop, s.scene3d?.paper, ...(s.board?.add ?? []).map((i) => i.from)]).filter(Boolean));
 
-// Which of the proposed changes may be made. `changes`: [{ scene_id, to: "3d"|"footage"|"photos", why, ... }], best first.
-// `fits(change)` has the last word (a 3D view that was already shown); it is asked only when the shares allow the change.
+// ---------------------------------------------------------------- one chapter's plan
+// A chapter plans some kinds itself. 3D, the board and film are taken out of its photos and cards later, so those count
+// towards them here.
+const PLANNED = { pages: ["documents"], maps: ["maps"], cards: ["data", "quotes", "board"], photos: ["photos", "3d", "footage"] };
+const OVER = 8;    // percent a chapter may be over before it is planned again, if that is at least two shots
+const together = (shares, kinds) => kinds.reduce((n, k) => n + shares[k], 0);
+export const planned = (scenes, lines, target) => { const now = mixOf(scenes, lines); return Object.entries(PLANNED).map(([kind, of]) => ({ kind, now: together(now, of), aim: together(target, of) })); };
+// What there is far too much of: [{ kind, now, aim, shots }], shots being how many too many. Photos are never too many.
+export function tooMany(scenes, lines, target) {
+  return planned(scenes, lines, target).filter((g) => g.kind !== "photos").map((g) => ({ ...g, shots: Math.round(((g.now - g.aim) / 100) * scenes.length) })).filter((g) => g.now - g.aim > OVER && g.shots >= 2);
+}
+// Is the second plan the better one? Nearer to the target, with no film lost, no page that is read out gone, and not
+// reached by letting pictures stand longer.
+export function nearer(first, second, lines, target) {
+  const off = (l) => planned(l, lines, target).reduce((n, g) => n + Math.abs(g.now - g.aim), 0), films = (l) => l.filter((s) => s.footage_film).length, text = Object.fromEntries(lines.map((l) => [l.id, l.text]));
+  const read = (l) => new Set(l.filter((s) => s.visual === "document" && readOut(s.quote, text[s.line_id])).map((s) => s.line_id)), kept = read(second);
+  return second.length >= first.length * 0.75 && films(second) >= films(first) && [...read(first)].every((id) => kept.has(id)) && off(second) < off(first) - 1;
+}
+
+// ---------------------------------------------------------------- the whole film's plan
+// Which of the proposed changes may be made. `changes`: [{ scene_id, to: a kind, why, ... }], best first; `pins`: the photo
+// shots a board shot shows. `fits(change)` has the last word (a 3D view that was already shown); it is asked only when the
+// shares allow the change.
+const TEXT = new Set(["title_card", "data_card", "quote_card", "timeline"]);
 export function settle(changes, { scenes, lines, target, yours = new Set(), fits = () => "" }) {
   const now = counted(scenes).map((s) => ({ ...s })), secs = sceneSeconds(now, lines), total = secs.reduce((a, b) => a + b, 0) || 1;
   const kept = [], dropped = [], lent = borrowed(scenes), line = Object.fromEntries(lines.map((l) => [l.id, l.text]));
   const share = (k) => now.reduce((n, s, i) => n + (kindOf(s.visual) === k ? secs[i] : 0), 0) * 100 / total;
-  const AS = { "3d": "scene3d", footage: "footage", photos: "archive_photo" };
+  const AS = { "3d": "scene3d", footage: "footage", photos: "archive_photo", maps: "map", board: "board" }, photo = (id) => ["archive_photo", "footage"].includes(now.find((s) => s.id === id)?.visual);
   for (const c of changes) {
     const i = now.findIndex((s) => s.id === c.scene_id), s = now[i], from = s && kindOf(s.visual), size = (secs[i] ?? 0) * 100 / total, name = (k) => KINDS[k].name.toLowerCase();
     const why = !s ? "there is no such shot" : kept.some((k) => k.scene_id === s.id) ? "it was changed already" : yours.has(s.id) ? "you changed this shot yourself" : !from || s.visual === "board" ? "it is on the evidence board" : from === c.to ? "it is that kind already"
-      : c.to === "footage" && s.visual !== "archive_photo" ? "film needs a photo to fall back on"
+      : c.to === "footage" && s.visual !== "archive_photo" && !c.asset_needed ? "film needs a photo to fall back on"
+      : c.to === "board" && !TEXT.has(s.visual) ? "only a card goes on the evidence board" : c.pins?.some((id) => !photo(id)) ? "a photo it pins up is not in the film"
       : share(c.to) > target[c.to] - 1 ? `the target for ${name(c.to)} is met already` : share(c.to) + size > target[c.to] + SLACK ? `it would go past the target for ${name(c.to)}`
       : share(from) - size < target[from] - SLACK ? `it would fall under the target for ${name(from)}`
-      : c.to !== "footage" && lent.has(s.id) ? "another shot uses its picture" : s.visual === "document" && readOut(s.quote, line[s.line_id]) ? "the narrator reads that page out" : fits(c);
+      : !(c.to === "footage" && s.visual === "archive_photo") && lent.has(s.id) ? "another shot uses its picture" : s.visual === "document" && readOut(s.quote, line[s.line_id]) ? "the narrator reads that page out" : fits(c);
     if (why) { dropped.push({ scene_id: c.scene_id, to: c.to, why }); continue; }
-    kept.push({ ...c, from }); s.visual = AS[c.to];
+    kept.push({ ...c, from }); s.visual = AS[c.to]; for (const id of c.pins ?? []) lent.add(id);
   }
   return { kept, dropped };
 }
@@ -63,6 +88,21 @@ export function settle(changes, { scenes, lines, target, yours = new Set(), fits
 // What still misses the target by more than a little, with the reason given for it.
 export const misses = (target, shares, reasons = []) => Object.keys(KINDS).filter((k) => Math.abs(shares[k] - target[k]) >= OFF)
   .map((k) => ({ kind: k, target: Math.round(target[k]), now: Math.round(shares[k]), why: reasons.find((r) => r.kind === k)?.why?.trim() || "" }));
+
+// The target a film is held to: as fitted to its length and the film that was found, or as set, when it was set anew since.
+const asked = (m) => ({ preset: m.preset, set: m.set });
+export function targetOf(project, mix = loadMix(project)) {
+  const t = J(path.join(project, "target.json"));
+  return !mix ? null : t?.target && t.asked && JSON.stringify(t.asked) === JSON.stringify(asked(mix)) ? t.target : mix.shares;
+}
+export const askedOf = (mix) => (mix ? asked(mix) : null);
+// The plan as it is now against that target, for before the voice is recorded: { rows: [{ kind, name, target, now, why }] },
+// furthest off first, or null when nothing misses by much, or no target is set.
+export function offTarget(project) {
+  const target = targetOf(project), scenes = J(path.join(project, "scenes.json"))?.scenes, lines = J(path.join(project, "lines.json")); if (!target || !scenes?.length || !lines?.length) return null;
+  const rows = misses(target, mixOf(scenes, lines), J(path.join(project, "target.json"))?.left).map((m) => ({ ...m, name: KINDS[m.kind].name })).sort((a, b) => Math.abs(b.now - b.target) - Math.abs(a.now - a.target));
+  return rows.length ? { rows } : null;
+}
 
 // The board plan with the changes of the target step in it, for assemble() (overrides.mjs).
 export const withTarget = (board, t) => (t?.board ? { ...board, ...t.board } : board);

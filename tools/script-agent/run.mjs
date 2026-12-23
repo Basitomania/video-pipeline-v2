@@ -7,7 +7,7 @@
 //   -> polish for the ear + re-check
 //   then over the whole script: a first-time viewer says what is missing, and it is put in (story.mjs)
 //   then real film of the story is looked for in the archives, so that the shots can be planned around what exists (film.mjs)
-//   then for every chapter: sentence-level scene plan
+//   then for every chapter: sentence-level scene plan; one far over the target mix is planned once more, and the nearer kept
 //   then over the whole script: continuity check -> evidence board plan -> the plan held to the target mix, and 3D ideas
 //   (target.mjs) -> check of everything written on screen
 //   -> titles, thumbnails and description
@@ -30,6 +30,8 @@
 //                    See tools/mix.mjs.
 //   [--max-usd 25]   stop before a request that would pass this (default: the top of the estimate). Run the same command
 //                    again, without --from, to go on: nothing that was paid for is paid for twice
+//   [--film-again]   only ask the archives again what they gave no answer to, and stop
+//   [--go-on]        plan the shots although some film searches got no answer
 //   [--estimate]     print the expected cost and stop
 import fs from "node:fs";
 import path from "node:path";
@@ -45,8 +47,8 @@ import { applyFixes } from "../lib/onscreen.mjs";
 import { checkOnScreen } from "./onscreen.mjs";
 import { askTarget } from "./target.mjs";
 import { findFilm, filmList } from "./film.mjs";
-import { FIRST_FILM, chapterOf, filmFields, fitFilm, lastYear, spare, uses } from "../lib/archive-film.mjs";
-import { counted, misses, mixOf, settle, withTarget } from "../lib/target.mjs";
+import { FIRST_FILM, chapterOf, filmFields, filmMost, filmPlaced, fitFilm, lastYear, spare, uses } from "../lib/archive-film.mjs";
+import { askedOf, counted, misses, mixOf, nearer, planned, settle, tooMany, withTarget } from "../lib/target.mjs";
 import { checkOutline, checkStory, tell } from "./story.mjs";
 import { mended, roomFor, saySo } from "../lib/story.mjs";
 import { checkScript } from "../lib/checks.mjs";
@@ -68,7 +70,7 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) =>
   return acc;
 }, []));
 if (!args.topic) {
-  console.error('usage: run.mjs --topic "..." [--angle "..."] [--minutes 35] [--out dir] [--from stage] [--mix "3d=30, photos=20"] [--no-gaps] [--no-story] [--jobs 3] [--max-usd 25] [--estimate]');
+  console.error('usage: run.mjs --topic "..." [--angle "..."] [--minutes 35] [--out dir] [--from stage] [--mix "3d=30, photos=20"] [--no-gaps] [--no-story] [--jobs 3] [--max-usd 25] [--film-again | --go-on] [--estimate]');
   process.exit(1);
 }
 const minutes = Number(args.minutes ?? 3);
@@ -79,6 +81,8 @@ const from = args.from ? STAGES.indexOf(args.from) : STAGES.length;
 const asks = args.from !== "report"; // "report" calls no model
 if (from < 0) throw new Error(`--from must be one of ${STAGES.join(", ")}`);
 const JOBS = Number(args.jobs ?? 3);
+// Only the film searches that got no answer are asked again: free, but for reading what they bring.
+const filmAgain = "film-again" in args; if (filmAgain && (args.from || "go-on" in args)) { console.error("--film-again goes alone"); process.exit(1); }
 let maxUsd = null;
 if ("max-usd" in args) try { maxUsd = parseLimit(args["max-usd"]); } catch (e) { console.error(e.message); process.exit(1); }
 let askedMix = null; // a bad mix stops here, before anything is spent
@@ -100,18 +104,27 @@ function cityCount(m) { return Math.round(budget.chapters * citiesPerChapter(m) 
 
 // What it should cost, in dollars: [low, high].
 function estimate() {
+  if (filmAgain) return [0, 0.2]; // reading what is new: $0.11 for the eight films of a first search
   // Calibrated on measured runs (Dec 2026): research ~$1.7 at 12 searches/10 fetches, scaling with
   // the tool budget; per chapter of ~500 words: write ~$0.4, check ~$0.8, revise+recheck ~$0.35,
-  // polish+check ~$0.6, scenes ~$0.3, on-screen check ~$0.15 (estimated); gap research ~$0.5 per chapter that needs it. Board plan: about $0.3
+  // polish+check ~$0.6, scenes ~$0.35 (and $0.2 for the chapters planned twice), on-screen check ~$0.4; gap research ~$0.5 per chapter that needs it. Board plan: about $0.3
   // (estimated, not yet measured).
+  // From the pictures on: only their stages, by the words the script really has (measured on a 9-minute film: scenes $0.89,
+  // one chapter planned twice $0.50, film $0.20, continuity $0.08, board $0.25, target $0.32, on-screen check $1).
+  if (args.from && from >= STAGES.indexOf("film")) {
+    const script = path.join(out, "lines.json"), n = (fs.existsSync(script) ? JSON.parse(fs.readFileSync(script, "utf8")).reduce((s, l) => s + l.text.split(/\s+/).length, 0) : budget.words) / 500;
+    const usd = { film: 0.2, scenes: 0.55 * n + (from > STAGES.indexOf("film") && !fs.existsSync(path.join(out, "archive-film.json")) ? 0.2 : 0) /* film is looked for first */, continuity: 0.1, board: 0.3, target: 0.35, onscreen: 0.4 * n, package: 0.15 }, mid = STAGES.slice(from).reduce((n, s) => n + (usd[s] ?? 0), 0);
+    return [Math.max(0.1, +(mid * 0.7).toFixed(1)), Math.max(0.5, +(mid * 1.5).toFixed(1))];
+  }
   const research = 0.6 + 0.06 * budget.searches + 0.06 * budget.fetches;
   const perChapter = 2.6 * (budget.words / budget.chapters / 500);
   const story = args["no-story"] ? 0 : 1.2 + 0.35 * Math.min(4, budget.chapters); // outline check, two readings, research, the chapters it changes (estimated)
-  const mid = story + research + 0.6 /* facts */ + 0.5 /* outline */ + 0.65 /* board, target */ + 0.25 /* film: two requests, $0.20 measured on a 10-minute film */ + budget.chapters * (perChapter + (args["no-gaps"] ? 0 : 0.3));
+  const mid = story + research + 0.6 /* facts */ + 0.5 /* outline */ + 0.65 /* board, target */ + 0.25 /* film: two requests, $0.20 measured on a 10-minute film */ + budget.chapters * (perChapter + 0.15 + 0.25 * (budget.words / budget.chapters / 500) + (args["no-gaps"] ? 0 : 0.3));
   return [Math.max(1, Math.round(mid * 0.75)), Math.ceil(mid * 1.35)];
 }
 if (args.estimate) {
   const [low, high] = estimate();
+  if (filmAgain) { console.log(`Estimated cost: about $0 to $${high}`); process.exit(0); }
   console.log(`${minutes}-minute video: ~${budget.words} words in ~${budget.chapters} chapters, up to ${budget.searches} searches and ${budget.fetches + budget.chapters * budget.checkFetches} fetches.`);
   console.log(`Estimated cost: about $${low} to $${high}`);
   const wanted = askedMix ?? loadMix(out);
@@ -124,8 +137,9 @@ const before = fs.existsSync(path.join(out, "run.json")) ? JSON.parse(fs.readFil
 if (before && !args.from) for (const [what, was, now] of [["topic", before.topic, args.topic], ["length in minutes", before.minutes, minutes]]) if (was != null && was !== now) {
   console.error(`${path.relative(process.cwd(), out)} already holds a film with another ${what} (${was}, not ${now}). To go on with it, use that; to start it again, add --from research; or choose another --out.`); process.exit(1);
 }
+if (filmAgain && !["archive-film.json", "archive-film/subjects.json", "archive-film/found.json"].every((f) => fs.existsSync(path.join(out, f)))) { console.error("No film was looked for yet, so there is nothing to ask again"); process.exit(1); }
 fs.mkdirSync(out, { recursive: true });
-const log = startRun(out, "script", { tool: "script-agent" });
+const log = startRun(out, "script", { tool: filmAgain ? "film-again" : "script-agent" });
 if (askedMix) saveMix(out, askedMix);
 // "report" only puts saved results together: any request it would make is stopped before it is sent.
 if (args.from === "report") maxUsd = 0;
@@ -173,7 +187,7 @@ let edits = capture(out);
 // without --from, and no stage reads a chapter from the version before.
 if (args.from && asks) {
   const made = { research: ["research.md", "citations.json"], facts: ["facts.base.json", "posts.json"], outline: ["outline.draft.json", "outline.base.json", "outline.json"], gaps: ["gaps.done", "*/gaps.json"], write: ["*/draft.json"],
-    check: ["*/check.json", "*/check-report.md"], revise: ["*/revised.json", "*/recheck.json"], polish: ["*/polished.json", "*/polish-check.json"], story: ["story.json", "story/view.json", "story/first.json", "story/research.json", "story/view-again.json", "*/story.json", "*/story-check.json"], film: ["archive-film.json", "archive-film/subjects.json", "archive-film/found.json", "archive-film/read.json"], scenes: ["*/scenes.json"], continuity: ["continuity.json"], board: ["board.json"], target: ["target.json"],
+    check: ["*/check.json", "*/check-report.md"], revise: ["*/revised.json", "*/recheck.json"], polish: ["*/polished.json", "*/polish-check.json"], story: ["story.json", "story/view.json", "story/first.json", "story/research.json", "story/view-again.json", "*/story.json", "*/story-check.json"], film: ["archive-film.json", "archive-film/subjects.json", "archive-film/found.json", "archive-film/read.json"], scenes: ["*/scenes.json", "*/scenes.first.json"], continuity: ["continuity.json"], board: ["board.json"], target: ["target.json"],
     onscreen: args.from === "onscreen" ? ["onscreen.json"] : [], package: ["upload.json"] };
   const ids = has("chapters") ? fs.readdirSync(file("chapters")).filter((d) => fs.statSync(file(`chapters/${d}`)).isDirectory()) : [];
   const aside = `stages.before-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}`;
@@ -647,30 +661,42 @@ ${JSON.stringify(writerFacts)}
 // Looked for when the pictures are about to be planned. A film whose shots were planned before this step existed is left as
 // it is, unless it is asked for (--from film, or --from scenes).
 const spoken = chapters.flatMap((c) => finalLines(c)), spokenSeconds = spoken.reduce((n, l) => n + words(l.text), 0) * 60 / 140;
-if (asks && !has("archive-film.json") && (from <= STAGES.indexOf("scenes") || !chapters.some((c) => has(cdir(c, "scenes.json"))))) {
-  const last = lastYear([...spoken.map((l) => l.text), ...facts.facts.map((f) => f.when ?? "")]), share = mix?.shares.footage ?? 5;
+const shotless = !chapters.some((c) => has(cdir(c, "scenes.json"))), searched = has("archive-film.json") ? load("archive-film.json") : null; // no shot is planned yet: film can still shape the plan
+// A run that stopped for want of an answer asks once more before it goes on; "--go-on" does without.
+const askMore = !!searched?.waiting?.length && !("go-on" in args) && (filmAgain || (asks && shotless));
+if (asks && (askMore || (!searched && !filmAgain && (from <= STAGES.indexOf("scenes") || shotless)))) {
+  const last = lastYear([...spoken.map((l) => l.text), ...facts.facts.map((f) => f.when ?? "")]), share = mix ? filmMost(mix) : 5; // the most it may come to, if that much is found
   const skip = share <= 0 ? "The target for archive film is 0%." : last && last < FIRST_FILM ? `The story ends in ${last}, before there was film.` : "";
   if (skip) { console.log(`Film: none looked for. ${skip}`); save("archive-film.json", { films: [], left_out: [], none: [], subjects: [], skipped: skip }); }
   else {
     console.log("Film");
     const once = async (name, make) => { const f = `archive-film/${name}.json`; if (!has(f)) save(f, await make()); return load(f); };
-    const r = await findFilm({ topic: args.topic, lines: spoken, facts: writerFacts.facts, want: Math.ceil((share / 100) * spokenSeconds / 7), once });
-    save("archive-film.json", r);
+    const r = await findFilm({ topic: args.topic, lines: spoken, facts: writerFacts.facts, want: Math.ceil((share / 100) * spokenSeconds / 7), once, put: (name, v) => save(`archive-film/${name}.json`, v), again: askMore, was: searched?.films ?? [] });
+    save("archive-film.json", { ...r, ...(searched?.went_on ? { went_on: true } : {}) });
     for (const f of r.films) console.log(`  ${f.id} ${f.label}: ${f.film.title.slice(0, 70)} (${f.film.licence})`);
     for (const n of r.none) console.log(`  ${n.subject}: ${n.why}`);
+    if (askMore) { const more = r.films.filter((f) => !searched.films.some((x) => x.id === f.id)); console.log(more.length ? `  New: ${more.map((f) => `${f.id} ${f.label}`).join("; ")}` : "  Nothing new to use"); }
   }
+}
+if (filmAgain) { if (!askMore) console.log("Every search has its answer: there is nothing to ask again"); process.exit(0); }
+// Shots are planned around the film there is. With a subject still in doubt, and room left for film, that is yours to decide:
+// ask again later, or go on without it.
+if (asks && shotless && has("archive-film.json")) {
+  const f = load("archive-film.json"), open = f.none.filter((n) => n.waiting), room = !mix || f.films.reduce((n, x) => n + x.shots, 0) * 700 / Math.max(1, spokenSeconds) < filmMost(mix);
+  if ("go-on" in args) { if (f.waiting?.length) console.log(`Going on without an answer to ${f.waiting.length} film search${f.waiting.length > 1 ? "es" : ""}`); save("archive-film.json", { ...f, went_on: true }); }
+  else if (open.length && room && !f.went_on) throw Object.assign(new Error(`Stopped before the shot plan: the archives gave no answer about ${open.map((n) => n.subject).join("; ")}.\nThe same command asks again and goes on, now or later. To plan the shots without them, add --go-on.`), { name: "Waiting" });
 }
 const films = has("archive-film.json") ? load("archive-film.json").films : null; // null: planned before film was looked for first
 if (mix && films) mix = fitFilm(mix, films, spokenSeconds);
 const filmsFor = Object.groupBy(films ?? [], (f) => chapterOf(f, spoken) ?? "none");
+const NAMED = { pages: "document pages", maps: "maps", cards: "cards, timelines and charts", photos: "photos, 3D and film" }; // what a chapter plans, in words (tools/lib/target.mjs)
 
 // ---------------------------------------------------------------- 10. sentence-level scene plan (parallel)
 await pool(chapters, JOBS, async (c) => {
   if (runStage("scenes", cdir(c, "scenes.json"))) {
     console.log(`Scenes ${c.id}`);
-    const lines = finalLines(c);
-    const r = await call({
-      stage: `scenes-${c.id}`,
+    const lines = finalLines(c), plan = async (first) => validateScenes(c, lines, (await call({
+      stage: `scenes-${c.id}${first ? "-again" : ""}`,
       effort: "medium",
       schema: ChapterScenes,
       system: "You are the visual director for a narrated documentary channel. The look: code-drawn maps, illustrative 3D city aerials, timelines and cards, real archive photos, and real document pages with the quoted line highlighted. No presenter on camera, no AI-generated images of real events or people.",
@@ -683,7 +709,7 @@ The rule that matters most: whatever is on screen must show what the narrator is
 - A scene should last about 4 to 12 seconds of speech (10 to 30 words). Split longer stretches.
 - Never more than three document pages in a row: put a face, a map, a card or a scene between them. Words on screen need time: about three words a second, and a shot of 4 seconds carries at most 10.
 - archive_photo: a real photo of the named person, place or event from the time; give asset_needed and asset_query (2 to 6 words that would find it in Wikimedia Commons or the Library of Congress).
-${filmsFor[c.id]?.length ? `- archive_footage: real film, found in the archives for this chapter and listed in <film>. It is the strongest proof the channel has, so use each one where the narration talks about what it shows, once, or as often as "shots" allows; keep the scene within 4 to 12 seconds. Give film (its id), and asset_needed and asset_query for a photo of the same subject, which is shown if the film cannot be used. A film of kind "event" may play over that event. One of kind "period" was not filmed there and then: use it only over words about the place, the work or the time in general, never over words that say "this is what happened", and never write in on_screen_text that it shows the event; a label with what it really shows and its year is put on screen by itself. Leave out a film that fits none of the words.
+${filmsFor[c.id]?.length ? `- archive_footage: real film, found in the archives for this chapter and listed in <film>. It is the strongest proof the channel has, so use every one of them where the narration talks about what it shows, ahead of a photo, a card or a map of the same thing: once, or as often as "shots" allows; keep the scene within 4 to 12 seconds. Give film (its id), and asset_needed and asset_query for a photo of the same subject, which is shown if the film cannot be used. A film of kind "event" may play over that event. One of kind "period" was not filmed there and then: use it only over words about the place, the work or the time in general, never over words that say "this is what happened", and never write in on_screen_text that it shows the event; a label with what it really shows and its year is put on screen by itself. Leave out a film that fits none of the words.
 ` : ""}- document: a real page; give asset_needed with the document's exact title in quotes and its year (e.g. 'Russia and Persia', American Journal of International Law, 1912), asset_query (title words and year), and quote (the exact words to highlight, copied from a fact's evidence: at least 6 consecutive words, distinctive enough to find the right page in a long volume). Nothing else on screen says what page it is, so the first item of on_screen_text names it as short as it can be told apart, with its year (e.g. 'Treaty of Versailles, 1919').
 - map: give map.center [lon, lat], map.span, the places with coordinates, arrows for movements, and a short label. Use accurate coordinates.
   For a map of the past, set map.year. Modern borders are hidden on period maps, so do not rely on them: label the states of that year with map.regions, and draw a border, treaty line, front or route with map.lines only when a cited fact describes it (for example a treaty line running through towns the treaty names). Every line needs its fact_ids; never draw a border from general knowledge.
@@ -709,9 +735,18 @@ ${JSON.stringify(posts.map(({ id, author, platform, date, text, fact_ids }) => (
 
 <film>
 ${filmList(filmsFor[c.id])}
-</film>` : ""}`,
-    });
-    save(cdir(c, "scenes.json"), { scenes: validateScenes(c, lines, r.parsed.scenes) });
+</film>` : ""}${first ? onceMore(first, lines) : ""}`,
+    })).parsed.scenes);
+    // The first plan is kept as soon as it is there: a run that stops before the second one does not pay for it again.
+    if (!has(cdir(c, "scenes.first.json"))) save(cdir(c, "scenes.first.json"), { scenes: await plan() });
+    const first = load(cdir(c, "scenes.first.json")).scenes, over = mix ? tooMany(first, lines, mix.shares) : []; let scenes = first, again = null;
+    if (over.length) {
+      const says = over.map((g) => `${NAMED[g.kind]} ${Math.round(g.now)}%, aim ${Math.round(g.aim)}%`).join("; "), second = await plan(first), better = nearer(first, second, lines, mix.shares);
+      if (better) scenes = second;
+      again = { over, kept: better ? "second" : "first", before: planned(first, lines, mix.shares), after: planned(second, lines, mix.shares) };
+      console.log(`  ${c.id} was far off the target (${says}), so it was planned once more. ${better ? `Now ${over.map((g) => `${NAMED[g.kind]} ${Math.round(again.after.find((x) => x.kind === g.kind).now)}%`).join("; ")}` : "The second plan was no better, so the first stays"}`);
+    }
+    save(cdir(c, "scenes.json"), { scenes, ...(again ? { again } : {}) });
   }
 });
 
@@ -760,6 +795,22 @@ Plan this chapter so the whole can reach it:
 - 3D needs moments of action, so give every one an archive_photo scene of its own: a signing, a vote, ships sent, a crowd, troops marching in, a departure, or anything else the story turns on (a dig, a train, a fire, a machine at work), even when no photo of it is likely. Do this instead of folding it into a map or a card. City aerials count as 3D.` : ""}
 The mix is an aim, not a quota. What the narrator is saying comes first: never choose a picture that does not show it, invent a document, or cut a scene short to hit a number.
 `;
+}
+// The second request for a chapter's pictures: the same, with the first plan and what is wrong with it.
+function onceMore(first, lines) {
+  const secs = sceneSeconds(first, lines);
+  return `
+
+<first_plan>
+${JSON.stringify(first.map(({ chapter: _, footage_film, footage_query: __, footage_years: ___, ...s }, i) => ({ ...s, seconds: Math.round(secs[i]), ...(footage_film ? { visual: "archive_footage", film: footage_film } : {}) })))}
+</first_plan>
+
+That is your first plan for this chapter. Measured in screen time, it has far too much of something: ${tooMany(first, lines, mix.shares).map((g) => `${NAMED[g.kind]} take ${Math.round(g.now)}%, and should take about ${Math.round(g.aim)}% (about ${g.shots} shots too many)`).join("; ")}. All of it: ${planned(first, lines, mix.shares).map((g) => `${NAMED[g.kind]} ${Math.round(g.now)}% of about ${Math.round(g.aim)}%`).join(", ")}.
+Plan the whole chapter once more, nearer to the target:
+- Keep unchanged every scene that is the best picture for its words, every page the narrator reads out, and every film.
+- Look at each of the others of the kinds there are too many of. Ask what a viewer would want to see at that moment: the person, the place, the thing, the movement. Where one of the other kinds shows that as well, use it.
+- Do not reach the target by letting a picture stand longer, or with a picture that does not show what is said. If the story truly needs what is there, leave it.
+Give all scenes of the chapter again, in order, not only the changed ones.`;
 }
 // Every scene must start on words that are really in its line; repair what is not.
 function validateScenes(c, lines, scenes) {
@@ -946,16 +997,24 @@ const boardPlan = has("board.json") ? load("board.json") : { shots: [], backdrop
 if (asks && chapterScenes.length && (from <= STAGES.indexOf("target") || boardPlan.due) && !has("target.json")) {
   console.log("Target");
   // As the film stands with your own changes on it. A shot you changed is yours: it is counted, and left alone.
-  const withYours = (plan) => applyEdits(plan, all, structuredClone(edits)).scenes, plain0 = assemble(chapterScenes, boardPlan), now = withYours(plain0), before = mixOf(now, all), target = mix?.shares ?? null;
+  const withYours = (plan) => applyEdits(plan, all, structuredClone(edits)).scenes, plain0 = assemble(chapterScenes, boardPlan), now = withYours(plain0), before = mixOf(now, all);
+  const target = mix ? { ...filmPlaced(mix, before.footage).shares, footage: mix.shares.footage } : null; // film may still take all its room; the others aim for what it leaves
   const asPlanned = Object.fromEntries(plain0.map((s) => [s.id, JSON.stringify(s)])), yours = new Set(now.filter((s) => asPlanned[s.id] !== JSON.stringify(s)).map((s) => s.id));
   const r = await askTarget({ scenes: now, lines: all, facts: writerFacts.facts, outline, target, yours, films: films && spare(films, now) });
   const secs = sceneSeconds(now, all), startAt = {}; let clock = 0; now.forEach((s, i) => { startAt[s.id] = clock; clock += secs[i]; });
   const facts_ = (ids) => (ids ?? []).filter((id) => factById[id]), why = Object.fromEntries(r.staged.map((x) => [x.scene_id, x.why]));
   let sets = now.filter((s) => s.visual === "scene3d" && s.scene3d).map((s) => ({ scene_id: s.id, scene3d: s.scene3d, at: startAt[s.id] })); const added = [];
   const staged = validateReconstructions(r.staged, now.filter((s) => s.visual !== "scene3d"), boardPlan.shots ?? [], boardPlan.footage ?? [], Infinity, true).map((x) => ({ ...x, to: "3d", why: why[x.scene_id] || "3D shows it better." }));
-  const film = validateFootage(r.film, now, Infinity).map((x) => ({ ...x, to: "footage", why: r.film.find((f) => f.scene_id === x.scene_id).why }));
+  const film = validateFootage(r.film, now, Infinity, true).map((x) => ({ ...x, to: "footage", why: r.film.find((f) => f.scene_id === x.scene_id).why }));
+  const maps = validateMaps(r.maps ?? []).map((x) => ({ ...x, to: "maps" }));
+  // New board shots go among the ones there are, so their items need names of their own.
+  const named = new Set(now.flatMap((s) => (s.board?.add ?? []).map((i) => i.id))), own = (b) => { const to = Object.fromEntries(b.add.filter((i) => named.has(i.id)).map((i) => [i.id, `${b.scene_id}-${i.id}`])); return { ...b, view: "new", add: b.add.map((i) => ({ ...i, id: to[i.id] ?? i.id })), links: b.links.map((l) => ({ a: to[l.a] ?? l.a, b: to[l.b] ?? l.b })) }; };
+  const plainLinks = (b) => ({ ...b, links: b.links.map((l) => (Array.isArray(l) ? { a: l[0], b: l[1] } : l)) }), withBoard = (more) => validateBoard([...(boardPlan.shots ?? []).map(plainLinks), ...more.map(plainLinks)], chapterScenes, Infinity), isNew = new Set((r.board ?? []).map((b) => b.scene_id).filter((id) => !(boardPlan.shots ?? []).some((b) => b.scene_id === id)));
+  const pinned = !isNew.size ? [] : withBoard((r.board ?? []).filter((b) => isNew.has(b.scene_id)).map(own)).filter((b) => isNew.has(b.scene_id)).map((b) => ({ ...b, pins: b.add.map((i) => i.from).filter(Boolean), to: "board" }));
   const photos = r.photos.filter((x) => x.asset_needed.trim() && x.asset_query.trim()).map((x) => ({ ...x, fact_ids: facts_(x.fact_ids), to: "photos" }));
-  const { kept, dropped } = target ? settle([...staged, ...film, ...photos], { scenes: now, lines: all, target, yours, fits: (c) => {
+  // Real film first, then whatever the plan lacks most.
+  const lack = (l) => (l.length ? target[l[0].to] - before[l[0].to] : 0), offers = target ? [...film, ...[staged, maps, pinned, photos].sort((a, b) => lack(b) - lack(a)).flat()] : [];
+  const { kept, dropped } = target ? settle(offers, { scenes: now, lines: all, target, yours, fits: (c) => {
     if (c.to !== "3d") return "";
     // Every scene that was there keeps its place; the new one needs a view of its own.
     const at = startAt[c.scene_id], views = Object.keys(SETS[c.scene3d.set].views), others = (list) => JSON.stringify(list.filter((x) => x.scene_id !== c.scene_id)), was = others(assignViews(sets)); let said = "";
@@ -966,17 +1025,17 @@ if (asks && chapterScenes.length && (from <= STAGES.indexOf("target") || boardPl
     }
     return said || "no view of that set is left";
   } }) : { kept: [], dropped: [] };
-  const plain = ({ to, from: _, ...x }) => x, of = (k) => kept.filter((c) => c.to === k).map(plain);
-  const board = { reconstructions: [...(boardPlan.reconstructions ?? []), ...added], footage: [...(boardPlan.footage ?? []), ...of("footage")], photos: of("photos") }, staged3d = new Set(kept.filter((c) => c.to !== "footage").map((c) => c.scene_id));
+  const plain = ({ to, from: _, pins: __, ...x }) => x, of = (k) => kept.filter((c) => c.to === k).map(plain);
+  const board = { reconstructions: [...(boardPlan.reconstructions ?? []), ...added], footage: [...(boardPlan.footage ?? []), ...of("footage")], photos: of("photos"), maps: of("maps"), ...(kept.some((c) => c.to === "board") ? { shots: withBoard(of("board")) } : {}) }, staged3d = new Set(kept.map((c) => c.scene_id));
   board.backdrops = (boardPlan.backdrops ?? []).filter((b) => !staged3d.has(b.scene_id));
   const planned = withYours(assemble(chapterScenes, withTarget(boardPlan, { board }))), after = mixOf(planned, all), byId = Object.fromEntries(planned.map((s) => [s.id, s]));
   const ideas = r.ideas.filter((x) => byId[x.scene_id] && x.title.trim() && x.shows.trim()).map(({ scene_id, fact_ids, ...x }) => ({ scene_id, line_id: byId[scene_id].line_id, starts_at: byId[scene_id].starts_at, ...x, fact_ids: facts_(fact_ids) }));
-  const left = target ? misses(target, after, r.reasons) : [];
+  const aim = mix ? filmPlaced(mix, after.footage).shares : null, left = aim ? misses(aim, after, r.reasons) : [];
   for (const c of kept) console.log(`  ${c.scene_id}: ${KINDS[c.from].name.toLowerCase()} to ${KINDS[c.to].name.toLowerCase()} (${c.why})`);
   for (const d of dropped) console.log(`  ${d.scene_id} stays as it is: ${d.why}`);
   for (const l of left) console.log(`  still off: ${KINDS[l.kind].name} ${l.now}%, target ${l.target}%. ${l.why || "No reason was given."}`);
   if (ideas.length) console.log(`  3D the story asks for: ${ideas.map((i) => i.title).join("; ")}`);
-  save("target.json", { target, before, after, changes: kept.map(({ scene_id, to, from: was, why: w }) => ({ scene_id, line_id: byId[scene_id].line_id, starts_at: byId[scene_id].starts_at, from: was, to, why: w })), dropped, left, ideas, board });
+  save("target.json", { asked: askedOf(mix), target: aim, before, after, changes: kept.map(({ scene_id, to, from: was, why: w }) => ({ scene_id, line_id: byId[scene_id].line_id, starts_at: byId[scene_id].starts_at, from: was, to, why: w })), dropped, left, ideas, board });
 }
 
 // A set staged decades from the year in its own stamp would be an anachronism: gas lamps in 1980, a steamer in 1700.
@@ -1021,14 +1080,16 @@ function validateReconstructions(list, scenes, shots, footage, cap, any = false)
 
 // Film only for photo scenes, only from years film existed (1895 on), with a short query, under the cap. When the archives
 // were searched first, only what was found, and no film more often than it has parts to show.
-function validateFootage(list, scenes, cap) {
+// `any`: a card or page may become film too, when it brings a photo to fall back on (the target step).
+function validateFootage(list, scenes, cap, any = false) {
   const byId = Object.fromEntries(scenes.map((s) => [s.id, s])), out = [];
   for (const f of list) {
     if (films) {
       const it = films.find((x) => x.id === f.film), sc = byId[f.scene_id];
-      const why = sc?.visual !== "archive_photo" ? "not a photo scene" : sc.footage_query || out.some((o) => o.scene_id === f.scene_id) ? "it plays film already" : !it ? `there is no film "${f.film ?? ""}"`
+      const photo = any && sc && sc.visual !== "archive_photo" && f.asset_needed?.trim() && f.asset_query?.trim() ? { asset_needed: f.asset_needed.trim(), asset_query: f.asset_query.trim() } : null;
+      const why = sc?.visual !== "archive_photo" && !photo ? "not a photo scene" : sc.footage_query || out.some((o) => o.scene_id === f.scene_id) ? "it plays film already" : !it ? `there is no film "${f.film ?? ""}"`
         : uses(scenes, it.id) + out.filter((o) => o.film === it.id).length >= it.shots ? `${it.id} is used already` : out.length >= cap ? `over the cap of ${cap}` : "";
-      if (why) console.warn(`  footage: ${f.scene_id} dropped (${why})`); else out.push({ scene_id: f.scene_id, film: it.id, query: it.query, years: it.years });
+      if (why) console.warn(`  footage: ${f.scene_id} dropped (${why})`); else out.push({ scene_id: f.scene_id, film: it.id, query: it.query, years: it.years, ...photo });
       continue;
     }
     const q = String(f.query ?? "").trim(), n = q.split(/\s+/).filter(Boolean).length;
@@ -1041,6 +1102,16 @@ function validateFootage(list, scenes, cap) {
     out.push({ scene_id: f.scene_id, query: q, ...(years ? { years } : {}) });
   }
   return out;
+}
+
+// A map from the target step: real coordinates, arrows between places that are on it, and never a border or a front.
+function validateMaps(list) {
+  const on = (p) => Number.isFinite(p.lon) && Number.isFinite(p.lat) && Math.abs(p.lon) <= 180 && Math.abs(p.lat) <= 85;
+  return list.flatMap((x) => {
+    const places = x.places.filter((p) => p.name.trim() && on(p)), regions = x.regions.filter((p) => p.name.trim() && on(p)), has_ = new Set(places.map((p) => p.name)), [lon, lat] = x.center;
+    if (!on({ lon, lat }) || !(x.span > 0 && x.span <= 360) || !(places.length || regions.length)) { console.warn(`  map: ${x.scene_id} dropped (no place on it, or no real coordinates)`); return []; }
+    return [{ scene_id: x.scene_id, why: x.why, fact_ids: x.fact_ids.filter((id) => factById[id]), map: { center: [lon, lat], span: x.span, places, arrows: x.arrows.filter((a) => a.from !== a.to && has_.has(a.from) && has_.has(a.to)), label: x.label.trim(), year: x.year, regions, lines: [], fills: [] } }];
+  });
 }
 
 // A backdrop goes only on a text card that stayed a card, and must be a photo or page scene that exists.

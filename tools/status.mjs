@@ -30,6 +30,7 @@ import { continuityNotes } from "./lib/agent.mjs";
 import { filmOf } from "./lib/editor.mjs";
 import { onStreets, streetShots } from "./maps/city.mjs";
 import { KINDS, loadMix, fromTimeline, fromScenes } from "./lib/mix.mjs";
+import { targetOf } from "./lib/target.mjs";
 
 const argv = process.argv.slice(2), opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; };
 if (!opt("--project")) { console.error("usage: status.mjs --project projects/<p> [--open] [--recheck]"); process.exit(1); }
@@ -110,6 +111,7 @@ const SIDE = [
     needed: () => (tl?.clips ?? []).filter(onStreets).length || streetShots(scenes).length,
     files: () => ((tl?.clips ?? []).some(onStreets) ? [tlFile] : []) },
   { id: "news", name: "News check", parent: "Script", tools: ["news"], how: `node tools/script-agent/news.mjs --project projects/${slug}`, needed: () => 0, files: () => [] },
+  { id: "film-again", name: "Film search again", parent: "Script", tools: ["film-again"], how: `node tools/script-agent/run.mjs --topic … --out projects/${slug} --film-again`, needed: () => 0, files: () => [] },
   { id: "editor", name: "Editor's check", parent: "Render", tools: ["editor"], how: `node tools/script-agent/editor.mjs --project projects/${slug}`, needed: () => 0, files: () => [] },
 ];
 const sideTool = new Set(SIDE.flatMap((x) => x.tools));
@@ -229,7 +231,7 @@ const chapterRows = (tl?.chapters ?? []).map((ch) => {
     unfinished3d: mine.filter((s) => (tl.blender?.[s.id] ?? "final") !== "final").map((s) => s.id), preview: exists(preview) ? path.relative(runsDir, preview) : null };
 });
 let mix = null, mixError = "";
-try { mix = loadMix(project); } catch (e) { mixError = e.message; todo.push({ level: "fail", text: `Visual mix: ${e.message}` }); }
+try { mix = loadMix(project); if (mix) mix = { ...mix, shares: targetOf(project, mix) }; } catch (e) { mixError = e.message; todo.push({ level: "fail", text: `Visual mix: ${e.message}` }); }
 const mixNow = tl ? fromTimeline(tl) : scenes.length ? fromScenes(scenes, lines) : null;
 
 // ---------------------------------------------------------------- posts to approve, and the upload package

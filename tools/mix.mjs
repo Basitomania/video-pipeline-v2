@@ -15,6 +15,7 @@ import path from "node:path";
 import { KINDS, PRESETS, parseMix, saveMix, loadMix, mixFile, mixTable, fromTimeline, fromScenes } from "./lib/mix.mjs";
 import { ROOT } from "./lib/checks.mjs";
 import { cover, coverLine } from "./lib/coverage.mjs";
+import { targetOf } from "./lib/target.mjs";
 
 const argv = process.argv.slice(2), opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; };
 const project = opt("--project") ? path.resolve(opt("--project")) : null, isDefault = argv.includes("--default");
@@ -28,7 +29,7 @@ try {
   if (argv.includes("--set")) { saveMix(where, parseMix(opt("--set") ?? "")); console.log(`Saved ${path.relative(ROOT, mixFile(where))}`); }
   if (argv.includes("--clear")) { fs.rmSync(mixFile(where), { force: true }); console.log(`Removed ${path.relative(ROOT, mixFile(where))}`); }
 
-  const target = loadMix(project ?? ROOT), J = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
+  const set = loadMix(project ?? ROOT), target = set && project ? { ...set, shares: targetOf(project, set) } : set, J = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
   let now = null, source = "";
   if (project) {
     const tl = path.join(ROOT, "remotion", "public", path.basename(project), "timeline.json"), sc = path.join(project, "scenes.json"), ln = path.join(project, "lines.json");
@@ -41,7 +42,7 @@ try {
   if (project && target && now) {
     const rel = path.relative(ROOT, project), topic = fs.existsSync(path.join(project, "run.json")) ? J(path.join(project, "run.json")) : {};
     const cmd = (from) => `node tools/script-agent/run.mjs --topic ${JSON.stringify(topic.topic ?? "...")} --minutes ${topic.minutes ?? 35} --out ${rel} --from ${from}`;
-    console.log(`\nTo re-plan the pictures towards it (paid; your own changes go back on top):\n  all pictures:               ${cmd("scenes")}\n  only 3D, board and film:    ${cmd("board")}`);
+    console.log(`\nTo re-plan the pictures towards it (paid; your own changes go back on top):\n  all pictures:               ${cmd("scenes")}\n  only 3D, board and film:    ${cmd("board")}\n  one more try at the target: ${cmd("target")}`);
     if (target.shares["3d"] - now.shares["3d"] > 5) console.log(`\n${coverLine(cover(target.shares["3d"], now.seconds), now.seconds / 60)}\nA set is used only where it fits the moment, so the story decides how much of that it can take.`);
   }
 } catch (e) { console.error(e.message); process.exit(1); }

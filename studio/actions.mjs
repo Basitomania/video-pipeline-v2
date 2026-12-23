@@ -12,6 +12,7 @@ import { looksWait } from "../tools/lib/looks.mjs";
 import { behind, fileOf } from "../tools/lib/editor.mjs";
 import { EVALS } from "../tools/lib/evals.mjs";
 import { openNotes } from "../tools/lib/notes.mjs";
+import { offTarget } from "../tools/lib/target.mjs";
 
 export const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const run = promisify(execFile), J = (f) => JSON.parse(fs.readFileSync(f, "utf8")), has = (f) => fs.existsSync(f);
@@ -36,6 +37,7 @@ export function setup() {
 }
 
 // The narrator: this project's, else the one used last elsewhere, else the one in .env. With its settings, so kept lines are reused.
+const voiced = (slug) => { const f = path.join(projectDir(slug), "audio", "captions.json"); return has(f) && J(f).engine === "elevenlabs"; };
 export function voiceOf(slug) {
   const cap = (s) => path.join(projectDir(s), "audio", "captions.json");
   const real = (f) => { if (!has(f)) return null; const c = J(f); return c.engine === "elevenlabs" ? { id: c.voice, settings: c.settings } : null; };
@@ -89,7 +91,7 @@ const again = (what, many) => ({ heading: `Render ${many ? "them" : "it"} again?
 const done = (project, what) => { const f = fileOf(project, what); return !!f && !behind(project, what, f); };
 const shortVersions = (slug, p) => shortDirs(slug, p).map((x) => shortKey(x.dir));
 const approveShorts = (slug, p, q) => shortDirs(slug, p).forEach((x, i) => approve(x.dir, "short", { by: "studio", expected: q.version[i] }));
-export const STAGES = ["facts", "outline", "gaps", "write", "check", "revise", "polish", "story", "scenes", "continuity", "board", "onscreen", "package", "report"];
+export const STAGES = ["facts", "outline", "gaps", "write", "check", "revise", "polish", "story", "film", "scenes", "continuity", "board", "target", "onscreen", "package", "report"];
 const shortsOnly = (p) => { const l = ids(p.shorts, SHORT, "Short"); return l.length ? ["--only", l.join(",")] : []; };
 const nextFilm = (slug) => { const dir = path.join(ROOT, "out"), n = has(dir) ? Math.max(0, ...fs.readdirSync(dir).map((f) => +(f.match(/^(\d+)-/)?.[1] ?? 0))) : 0; return path.join("out", `${String(n + 1).padStart(2, "0")}-${slug}.mp4`); };
 function scriptArgs(slug, p) {
@@ -97,7 +99,8 @@ function scriptArgs(slug, p) {
   if (topic.length < 8 || topic.length > 400 || topic.startsWith("--") || angle.startsWith("--") || angle.length > 600) throw new Refused("Describe the topic in a sentence, 8 to 400 characters");
   if (!(minutes >= 2 && minutes <= 60)) throw new Refused("Length: 2 to 60 minutes");
   if (p.from && !STAGES.includes(p.from)) throw new Refused("The script agent has no such stage");
-  return ["--topic", topic, ...(angle ? ["--angle", angle] : []), "--minutes", String(minutes), "--out", rel(slug), ...(p.from ? ["--from", p.from] : [])];
+  if (p.go_on === true && p.from !== "scenes") throw new Refused("Going on without an answer starts at the shot plan");
+  return ["--topic", topic, ...(angle ? ["--angle", angle] : []), "--minutes", String(minutes), "--out", rel(slug), ...(p.from ? ["--from", p.from] : []), ...(p.go_on === true ? ["--go-on"] : [])];
 }
 const evalArgs = (p) => { const n = Number(p.repeat ?? 1); if (!/^[\w-]{1,80}$/.test(p.set ?? "") || p.set.startsWith("-")) throw new Refused("That is not a set"); if (!(Number.isInteger(n) && n >= 1 && n <= 5)) throw new Refused("1 to 5 times"); return ["--set", p.set, "--repeat", String(n)]; };
 const editArgs = (slug, p) => { const what = p.what ?? "film"; if (what !== "film" && what !== "draft" && !shortDirs(slug, { shorts: what }).length) throw new Refused("There is no such Short"); return ["--what", what, ...(p.again === true ? ["--again"] : [])]; };
@@ -127,9 +130,12 @@ export const ACTIONS = {
   "show-requests": { label: () => "Rebuild the requests", args: (s) => tool("script-agent/requests.mjs", "--project", rel(s)) },
   "check-story": { label: () => "Check the story", args: (s) => tool("script-agent/story.mjs", "--project", rel(s)),
     quote: async (s) => { needClaude(); const t = await capture(tool("script-agent/story.mjs", "--project", rel(s), "--estimate")); return { usd: lastNumber(t), about: true, pays: "Claude", detail: "Claude reads the script as somebody who sees the film for the first time, then compares what they missed with your facts. No line is changed: what is missing is listed on Corrections." }; } },
-  script: { label: (p) => (p.from ? `Rewrite from “${p.from}”` : "Research and write the script"), args: (s, p) => tool("script-agent/run.mjs", ...scriptArgs(s, p)),
+  // The film searches that got no answer, asked again. Only what they bring is read, so it mostly costs nothing.
+  "ask-archives": { label: () => "Ask the archives again", args: (s) => tool("script-agent/run.mjs", ...scriptArgs(s, {}), "--film-again"),
+    quote: async (s) => { needClaude(); const f = path.join(projectDir(s), "archive-film.json"); if (!has(f) || !J(f).lost) throw new Refused("Every search has its answer"); return { usd: lastNumber(await capture(tool("script-agent/run.mjs", ...scriptArgs(s, {}), "--film-again", "--estimate"))), about: true, pays: "Claude", detail: "Searching is free. Claude reads only what is new, about $0.10; nothing new costs nothing. It can take a few minutes, because it waits for a busy archive." }; } },
+  script: { label: (p) => (p.go_on === true ? "Plan the shots without an answer" : p.from ? `Rewrite from “${p.from}”` : "Research and write the script"), args: (s, p) => tool("script-agent/run.mjs", ...scriptArgs(s, p)),
     quote: async (s, p) => { if (p.from === "report") return null; needClaude();
-      const text = await capture(tool("script-agent/run.mjs", ...scriptArgs(s, p), "--estimate")); return { usd: lastNumber(text), about: true, pays: "Claude", detail: text.trim().split("\n").filter((l) => !/^Estimated/.test(l)).join(" ") + (p.from ? " Starting part-way costs less than this. Your own changes go back on top." : "") + " It stops before a request that would pass this amount." }; } },
+      const text = await capture(tool("script-agent/run.mjs", ...scriptArgs(s, p), "--estimate")); return { usd: lastNumber(text), about: true, pays: "Claude", detail: text.trim().split("\n").filter((l) => !/^Estimated/.test(l) && !(p.from && STAGES.indexOf(p.from) >= STAGES.indexOf("film") && /-minute video:/.test(l))).join(" ") + (!p.from ? "" : `${STAGES.indexOf(p.from) < STAGES.indexOf("film") ? " Starting part-way costs less than this." : " The words stay as they are."} Your own changes go back on top.`) + " It stops before a request that would pass this amount." }; } },
   "check-screen": { label: (p) => (p.again === true ? "Fact-check everything on screen again" : "Fact-check what is on screen"), args: (s, p) => tool("script-agent/onscreen.mjs", "--project", rel(s), ...(p.again === true ? ["--again"] : [])),
     quote: async (s, p) => { needClaude(); const t = await capture(tool("script-agent/onscreen.mjs", "--project", rel(s), ...(p.again === true ? ["--again"] : []), "--estimate")), usd = lastNumber(t); if (!Number.isFinite(usd)) throw new Refused("Everything on screen has been checked as it now stands"); return { usd, about: true, pays: "Claude", detail: `${t.split(" to read")[0]}: names, dates, numbers, labels and borders, read against the facts. Nothing is changed.` }; } },
   "check-lines": { label: (p) => (p.only ? `Fact-check ${p.only}` : "Fact-check the lines nobody has checked"), args: (s, p) => tool("script-agent/lines.mjs", "--project", rel(s), ...onlyLine(p)),
@@ -148,7 +154,9 @@ export const ACTIONS = {
   voice: { label: (p) => (p.again ? `Record ${p.again} again` : "Record the narration"), args: (s, p) => { needVoice(); return tool("voice/run.mjs", "--project", rel(s), ...voiceArgs(s), ...againArgs(p)); },
     quote: async (s, p) => { needVoice(); const q = JSON.parse(await capture(tool("voice/run.mjs", "--project", rel(s), "--dry-run", "--json", ...voiceArgs(s), ...againArgs(p)))); if (!q.voice) throw new Refused("No narrator chosen yet. Add ELEVENLABS_VOICE_ID=... to .env");
       try { requireChecked(projectDir(s), q.fresh); } catch (e) { if (e.name !== "NotApproved") throw e; throw new Refused(`${e.message.split("\n")[0]} Fact-check them first: Corrections, Check now.`); }
-      return q.chars ? { usd: q.usd, pays: "ElevenLabs", detail: p.again ? `${p.again} in the same words, for another reading. The recording it has now is kept, and you can go back to it for free.${q.todo.length > 1 ? ` Lines that changed since they were recorded are recorded too: ${q.todo.filter((id) => id !== p.again).join(", ")}.` : ""} This approves the script as it reads now.` : `${q.todo.length} of ${q.lines} lines, ${q.chars.toLocaleString("en")} characters. The other lines are already recorded. This approves the script as it reads now.`, items: q.todo.map((id) => ({ title: id })), version: scriptKey(projectDir(s)) } : null; },
+      return q.chars ? { usd: q.usd, pays: "ElevenLabs", detail: p.again ? `${p.again} in the same words, for another reading. The recording it has now is kept, and you can go back to it for free.${q.todo.length > 1 ? ` Lines that changed since they were recorded are recorded too: ${q.todo.filter((id) => id !== p.again).join(", ")}.` : ""} This approves the script as it reads now.` : `${q.todo.length} of ${q.lines} lines, ${q.chars.toLocaleString("en")} characters. The other lines are already recorded. This approves the script as it reads now.`, items: q.todo.map((id) => ({ title: id })), version: scriptKey(projectDir(s)),
+        // Shown once, before the film has a voice: after that the pictures are found and the question is late.
+        ...(!p.again && !voiced(s) && offTarget(projectDir(s)) ? { off: offTarget(projectDir(s)).rows } : {}) } : null; },
     approve: (s, p, q) => approve(projectDir(s), "script", { by: "studio", expected: q.version }) },
   take: { label: (p) => `Use the earlier recording of ${p.line}`, args: (s, p) => { const [l] = ids(p.line, LINE, "line"), n = Number(p.n); if (!l || !Number.isInteger(n) || n < 1) throw new Refused("Choose a recording"); return tool("voice/run.mjs", "--project", rel(s), ...voiceArgs(s), "--take", `${l}:${n}`); } },
   "test-voice": { label: () => "Try it with the free test voice", args: (s) => { if (has(path.join(projectDir(s), "audio", "captions.json")) && J(path.join(projectDir(s), "audio", "captions.json")).engine === "elevenlabs") throw new Refused("This film already has its real voice, and the test voice would replace it"); return tool("voice/run.mjs", "--project", rel(s), "--mock", "--voice", "mock"); } },
@@ -182,4 +190,4 @@ export const ACTIONS = {
 const shortCount = (p) => { const n = Number(p.count ?? 3); if (!(n >= 1 && n <= 5)) throw new Refused("1 to 5 Shorts"); return n; };
 // These write the script or its pictures, so editing by hand waits until they are done.
 export const REWRITES_SHORTS = new Set(["write-shorts", "story-shorts"]);
-export const REWRITES = new Set(["script", "get-pictures", "get-film", "get-posts", "find-pictures", "find-film"]);
+export const REWRITES = new Set(["script", "ask-archives", "get-pictures", "get-film", "get-posts", "find-pictures", "find-film"]);

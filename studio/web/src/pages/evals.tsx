@@ -13,6 +13,7 @@ import { EVALS, api, refresh, useEvalCalls, useEvalLines, useEvals, useJobs, typ
 import { ago, many, money, nice, starter } from "@/lib/format";
 import { Empty, Loading, Oops, Page, State, Tab } from "@/parts/bits";
 import { Part, Sources } from "@/parts/calls";
+import { Prompt } from "@/parts/prompt";
 import { RunButton } from "@/parts/run";
 
 // How good the fact-checker is: lines with known errors among lines that are right, and what it made of them. It is about the
@@ -40,7 +41,7 @@ function Words({ id, words, than }: { id: string; words: Record<string, string>;
   const lines = (x?: string) => (x ? (words[x] ?? "").split("\n").map((l) => l.trim()).filter(Boolean) : []), now = lines(id), old = lines(than), added = now.filter((l) => !old.includes(l)), gone = old.filter((l) => !now.includes(l)), moved = !!than && than !== id;
   if (!now.length) return <p className="text-muted-foreground">These instructions were not kept.</p>;
   return <>{moved && <div className="mb-4 space-y-2">{added.map((l, i) => <p key={`a${i}`} className="border-l-2 border-ok pl-3 text-[13px] break-words"><span className="text-ok">New:</span> {l}</p>)}{gone.map((l, i) => <p key={`g${i}`} className="border-l-2 border-fail pl-3 text-[13px] break-words text-muted-foreground"><span className="text-fail">Gone:</span> {l}</p>)}</div>}
-    <details><summary className="cursor-pointer text-[13px] text-muted-foreground">All of them, as they were sent</summary><div className="mt-2 max-h-[30rem] overflow-auto rounded-md bg-well p-4 text-[13px] leading-relaxed break-words whitespace-pre-wrap">{words[id]}</div></details></>;
+    <details><summary className="cursor-pointer text-[13px] text-muted-foreground">All of them, as they were sent</summary><div className="mt-2 max-h-[30rem] overflow-auto rounded-md bg-well p-4"><Prompt text={words[id]} /></div></details></>;
 }
 
 function Result({ s, d }: { s: EvalSet; d: EvalsData }) {

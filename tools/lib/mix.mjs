@@ -25,8 +25,8 @@ export const KINDS = {
 export const PRESETS = {
   // Measured on "The REAL Reason the US Still Hasn't Defeated Iran's Regime" (reference/PANAMA-VS-CORVID.md).
   corvid: { "3d": 49, photos: 12, maps: 12, documents: 11, board: 8, data: 6, footage: 2, quotes: 0 },
-  // Real film is the strongest proof there is, so it is wanted wherever it exists; what the archives cannot give goes to the
-  // other kinds (fitFilm in archive-film.mjs).
+  // Real film is the strongest proof there is, so it is wanted wherever it exists: when more is found the target goes up, and
+  // what the archives cannot give goes to the other kinds (fitFilm in archive-film.mjs).
   balanced: { "3d": 25, photos: 17, maps: 15, documents: 14, board: 8, data: 9, footage: 8, quotes: 4 },
   documents: { "3d": 10, photos: 25, maps: 12, documents: 30, board: 10, data: 8, footage: 3, quotes: 2 },
 };

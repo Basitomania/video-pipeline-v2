@@ -79,7 +79,7 @@ export function startRun(project, stage, { tool = stage, argv = process.argv.sli
   process.on("exit", (code) => end(code === 0 ? "ok" : "failed", code ? { code } : {}));
   // A thrown error (or a rejected top-level await) is logged before the process dies.
   process.on("uncaughtException", (e) => {
-    if (["BudgetStop", "NotApproved"].includes(e?.name)) { write({ type: "error", msg: e.message }); orig.error(`\n${e.message}`); end(e.name === "NotApproved" ? "refused" : "failed", { code: 3 }); process.exit(3); } // a limit or a missing yes, not a fault
+    if (["BudgetStop", "NotApproved", "Waiting"].includes(e?.name)) { write({ type: "error", msg: e.message }); orig.error(`\n${e.message}`); end(e.name === "NotApproved" ? "refused" : "failed", { code: 3 }); process.exit(3); } // a limit or a missing yes, not a fault
     write({ type: "error", msg: String(e?.stack ?? e).slice(0, 2000) });
     orig.error(e);
     process.exit(1);

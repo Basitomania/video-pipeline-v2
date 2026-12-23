@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, Redirect, Route, Switch, useLocation, useParams } from "wouter";
-import { Box, Clapperboard, Download, FileText, Flag, Film, FlaskConical, Gauge, LayoutGrid, Lightbulb, LoaderCircle, Menu, MonitorPlay, Scissors, ScrollText, Smartphone, Square, TrendingUp, Upload, RefreshCw, WifiOff, Workflow } from "lucide-react";
+import { Box, ChartLine, Clapperboard, Download, FileText, Flag, Film, FlaskConical, Gauge, LayoutGrid, Lightbulb, LoaderCircle, Menu, MonitorPlay, Scissors, ScrollText, Smartphone, Square, TrendingUp, Upload, RefreshCw, WifiOff, Workflow } from "lucide-react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -19,6 +19,7 @@ import { Overview } from "@/pages/overview";
 import { Preview } from "@/pages/preview";
 import { Projects } from "@/pages/projects";
 import { Publish } from "@/pages/publish";
+import { Results } from "@/pages/results";
 import { Runs } from "@/pages/runs";
 import { Script } from "@/pages/script";
 import { Shorts } from "@/pages/shorts";
@@ -31,7 +32,7 @@ const GROUPS = [
   [null, [["", "Overview", Gauge]]],
   ["Make", [["agent", "Script agent", Workflow], ["script", "Script", FileText], ["downloads", "Downloads", Download], ["storyboard", "Storyboard", LayoutGrid]]],
   ["Review", [["3d", "3D shots", Box], ["preview", "Preview", MonitorPlay], ["editor", "Editor", Scissors], ["corrections", "Corrections", Flag]]],
-  ["Release", [["publish", "Publish", Upload], ["shorts", "Shorts", Smartphone]]],
+  ["Release", [["publish", "Publish", Upload], ["shorts", "Shorts", Smartphone], ["results", "Results", ChartLine]]],
 ] as const;
 const PAGES = GROUPS.flatMap(([, pages]) => [...pages]);
 
@@ -97,7 +98,7 @@ function ProjectPage() {
   if (!q.data) return <Loading />;
   const p: Project = q.data, props = { p, sel: sel ?? null };
   if (page === "preview") return <Preview {...props} />; // it draws the strip itself, with the playhead
-  const body = { "": <Overview {...props} />, agent: <ScriptAgent {...props} />, script: <Script {...props} />, storyboard: <Storyboard {...props} />, corrections: <Corrections {...props} />, downloads: <Downloads {...props} />, editor: <EditorPage {...props} />, shorts: <Shorts {...props} go={(id) => go(`/film/${slug}/shorts${id ? `/${id}` : ""}`)} />, "3d": <Three {...props} go={(id) => go(`/film/${slug}/3d/${id}`)} />, publish: <Publish {...props} /> }[page];
+  const body = { "": <Overview {...props} />, agent: <ScriptAgent {...props} />, script: <Script {...props} />, storyboard: <Storyboard {...props} />, corrections: <Corrections {...props} />, downloads: <Downloads {...props} />, editor: <EditorPage {...props} />, shorts: <Shorts {...props} go={(id) => go(`/film/${slug}/shorts${id ? `/${id}` : ""}`)} />, "3d": <Three {...props} go={(id) => go(`/film/${slug}/3d/${id}`)} />, publish: <Publish {...props} />, results: <Results {...props} /> }[page];
   if (!body) return <Redirect to={`/film/${slug}${page === "approvals" ? "/downloads" : ""}`} />; // what Downloads was called before
   return <><div className="min-h-0 flex-1 overflow-y-auto">{body}</div>{/* Its blocks are too thin to press in a narrow window. */}<div className="max-md:hidden"><Strip p={p} selected={page === "storyboard" ? sel : null} onPick={(id) => go(`/film/${slug}/storyboard/${id}`)} /></div></>;
 }
