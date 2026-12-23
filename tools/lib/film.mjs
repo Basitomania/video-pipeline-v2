@@ -14,6 +14,19 @@ export function cardsOf(project, asked) {
   return mode;
 }
 
-// A photo that is free to use without a credit shows none: it is listed with the film instead (tools/package.mjs). Anything else
-// keeps it, also when its licence is not clear. Pages, posts and archive film always say where they are from: that is evidence.
-export const mustCredit = (credit) => !/public domain|\bCC0\b|\bno (known )?(copyright )?restrictions\b|\bnot in copyright\b/i.test(credit ?? "") || /\bCC[ -]?BY|\bGFDL\b|attribution required|©/i.test(credit);
+// The one rule for credits in the picture. What may be used without one (public domain, CC0, a collection given for free use, drawn
+// for the film) shows none, whether it is a photo, a page or film: it is listed with the film instead (tools/package.mjs). What stays
+// is what has to be there: a licence that asks for it, an excerpt of someone's work, a post (who said it, and when), and anything
+// whose rights are not clear.
+const FREE = /(?<!\bnot )(?<!\bnot in the )\bpublic domain\b(?!,? says)|\bCC0\b|\bno (known )?(copyright )?restrictions\b|\bnot[ _]in[ _]copyright\b|\bgovernment work\b|\bPrelinger Archives\b|\bUS National Archives\b|\bdrawn for this film\b/i;
+const ASKS = /\bCC[ -]?BY|\bGFDL\b|attribution required|©|\bexcerpt\b|\bquoted\b|^post by\b/i;
+export const mustCredit = (credit) => !FREE.test(credit ?? "") || ASKS.test(credit);
+
+// What a page or a film is, from its credit: "A Book (1912), p. 27. Internet Archive, public domain" without
+// where it was found and its licence. For a shot that would otherwise not say what is on screen.
+const HOUSE = /[.,]\s+(?:via )?(?:Wikimedia Commons|Wikisource|Internet Archive|Prelinger Archives|US National Archives|Library of Congress|US Government Publishing Office)\b/i;
+export function nameOf(credit, most = 70) {
+  const t = String(credit ?? "").replace(/&amp;/g, "&").trim(), house = t.search(HOUSE), head = house > 0 ? t.slice(0, house) : t, free = head.search(FREE);
+  const name = (free < 0 ? head : head.slice(0, Math.max(0, head.lastIndexOf(". ", free)))).replace(/[\s.,;:]+$/, "");
+  return name.length <= most ? name : `${name.slice(0, most).replace(/[\s,;:.([]+\S*$/, "")}…`;
+}

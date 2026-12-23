@@ -57,6 +57,7 @@ For each film, best first within its subject:
 - shows: "event" only if the record says this is that very event, filmed at the time. "period" if it shows the same place, people or kind of thing in those years, but not that event. "staged" if it was or may have been acted: a fiction film, a re-enactment (battles of 1898 to 1905 were often acted in a studio or with models), a later documentary that only tells of it. "other" if it shows something else, or the record is too vague to tell.
 - quote: the words of the record that prove it, 2 to 12 consecutive words, copied exactly, in its own language, from its title, description or shot list. Leave it empty if there are none.
 - place: the name of the place where it was filmed, in up to 4 words of the record ("Gatun", "Culebra Cut"); else empty.
+- name: what is in the picture, for the label on screen that tells viewers what they are really looking at: 1 to 5 words that all stand in the record, without place or year ("canal locks", "street traffic"); else empty.
 - what: in English, one plain sentence on what is in the picture, and, when it is a long reel, which part of it we want.
 Beware of a date in the record that cannot be right (a ship, a building or a lock that did not exist yet): then say "other", and why in what. A film about the past made later is not film of the past.
 

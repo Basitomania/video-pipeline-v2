@@ -120,7 +120,7 @@ const made = [tl.clips.some((c) => c.scene3d || c.city) && "3D scenes are illust
 // As full as fits. Step by step: shorter titles; public-domain pictures as one line naming the collections (they need no
 // credit; a licence that does, like CC BY, is always spelled out); then the most used sources, with the whole list in
 // sources.txt for the first comment.
-const needsCredit = (c) => /\bCC[ -]?BY|attribution|GFDL|^post by|\bnot (in the )?public domain/i.test(c.what) || (c.own && mustCredit(c.what) && !/government work|for this film/i.test(c.what));
+const needsCredit = (c) => mustCredit(c.what); // the same rule as on screen
 const house = (u) => ({ "commons.wikimedia.org": "Wikimedia Commons", "en.wikisource.org": "Wikisource", "archive.org": "Internet Archive", "www.loc.gov": "Library of Congress" }[new URL(u).host] ?? new URL(u).host.replace(/^www\./, ""));
 const uses = (s) => facts.facts.filter((f) => f.source_ids.includes(s.id)).length;
 const block = (head, lines) => (lines.length ? `\n${head}\n${lines.join("\n")}\n` : "");

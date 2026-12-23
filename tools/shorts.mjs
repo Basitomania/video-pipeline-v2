@@ -23,6 +23,7 @@ import { PAGE_LOCK, saveLock } from "./lib/editor.mjs";
 import { mixAudio } from "./assemble/plan.mjs";
 import { LENGTH, checkShorts, fullScene, pageMarks, secondsOf, wordsOf } from "./lib/shorts.mjs";
 import { folderOf, postOf, voiceOf } from "./lib/shorts-now.mjs";
+import { mustCredit } from "./lib/film.mjs";
 import { lineKey } from "./lib/takes.mjs";
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) => {
@@ -69,7 +70,7 @@ function build(s) {
   const mine = {}, use = (id, as = id) => {
     const a = assets[id]; if (!a || mine[as]) return;
     const said = scenes.find((c) => c.id === as), line = s.lines.find((l) => l.id === said?.line_id)?.text ?? "";
-    mine[as] = { ...a, ...pageMarks(said, a, line, heard), ...(said?.credit ? { credit: said.credit } : {}) };   // a shorter credit of its own fits the upright frame
+    mine[as] = { ...a, ...pageMarks(said, a, line, heard), ...(said?.credit && mustCredit(a.credit) ? { credit: said.credit } : {}) };   // a shorter credit of its own fits the upright frame; one that is not shown stays whole
     for (const f of [...(a.images ?? []), ...(a.video ? [a.video] : [])]) if (has(F("assets", f))) link(F("assets", f), P("assets", f));
   };
   scenes.forEach((c) => {

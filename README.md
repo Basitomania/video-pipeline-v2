@@ -269,7 +269,7 @@ Then the rules in `tools/lib/archive-film.mjs` decide:
 | Date | the catalogue must give one that can be true: no sound in 1912, no ship that was not built yet, nothing coloured or sharpened by software. If its title names another year, the label gives both |
 | What it shows | the quote has to be in the record. Fiction and re-enactments are left out |
 | The event itself | only if it was made that year or the next |
-| Period film | anything else that fits: used only over general words, and the screen says so ("Period film, Panama, 1912") |
+| Period film | anything else that fits: used only over general words, and the screen says so with what it really shows ("Period film: canal locks, Gatun, 1912") |
 
 What was found, what was left out and why is in `archive-film.json` and in the Studio (Script agent, Real film). If the archives have less than the
 target for film, the other kinds take the time. A story that ends before 1895 is not searched for. A film whose shots were planned
@@ -367,7 +367,7 @@ sheet, and if needed set `"segment": [start, seconds]` on the scene in `footage.
 cut is checked for a title card or black leader in its first three seconds (the part most scenes show), with a
 warning to move the segment.
 The clip plays in place of the scene's photo, pillarboxed if it is 4:3, in black and white with grain and a slow
-push, slowed (to half speed at most) if it is shorter than the scene, and credited on screen and in `CREDITS.md`.
+push, slowed (to half speed at most) if it is shorter than the scene, tagged with what it shows, and credited in `CREDITS.md`.
 News footage from broadcasters is not searched: it is copyrighted, and using it is a fair-use call to make by hand.
 Two shots of one reel show different parts of it. Every download still waits for your approval, and every cut for a check
 of its contact sheet: the catalogue says what is in a reel, not at which minute.
@@ -454,9 +454,11 @@ YouTube points at the cards. `--chapter-cards skip-first` keeps the cold open go
 the first shot; `--chapter-cards none` goes back to a banner over the chapter's first shot. To keep a choice for a film, put it in
 `projects/<slug>/film.json`: `{ "chapter_cards": "opening" }`. YouTube's chapter list is the same either way.
 
-**Credits on screen.** A photo whose licence asks for no credit (public domain, CC0) shows none; it is in the package's
-`sources.txt`. One that asks for it, or whose licence is not clear, always does. Pages, posts, archive film and street maps always
-say where they are from (`tools/lib/film.mjs`).
+**Credits on screen.** One rule for photos, pages and film (`mustCredit` in `tools/lib/film.mjs`): what is free to use without a
+credit (public domain, CC0, a collection given for free use, drawn for the film) shows none and is listed with the video instead,
+in full in the package's `sources.txt`. On screen stay the credits that have to be there: a licence that asks for one (CC BY), a
+short excerpt of someone's work, a social post (who and when), anything whose rights are not clear, and the makers of the maps.
+What is on screen is still always named: a page by its label (its own title if it has none), film by a tag with what it really shows.
 
 **Country fills.** A map's `fills` wash countries in red (the subject) or gold (a second party) as the narrator
 names them: `{ "countries": ["Panama"], "label": "", "color": "red", "say": "declared independence", "fact_ids": ["F17"] }`.
@@ -749,7 +751,7 @@ A Short is not cut out of the film. Each tells one small story of its own in 30 
 - **The words and pictures** are in `projects/<slug>/shorts.json`, from the script agent (one call writes, a second checks
   every line against the facts) or by hand. A scene with `"from": "C1-S3"` takes that film scene whole: its photo, page,
   map, film or 3D set; whatever the Short's scene says itself wins, so change the Short and not the film. `"picture"` shows a picture the film never does:
-  its name in the film's `assets/assets.json`, with a `"visual"`. `"credit"` puts a shorter credit on a page or photo. `--list` flags a number or quotation that the cited facts do not hold.
+  its name in the film's `assets/assets.json`, with a `"visual"`. `"credit"` puts a shorter credit on a page or photo that needs one. `--list` flags a number or quotation that the cited facts do not hold.
 - **In the Studio** the Shorts page does all of this. Say there what the film is called on YouTube: every caption sends people to it by that name
   (`title_used` in `upload.json`). An edit is refused when the tool would refuse it, noted in `edits.jsonl`, and can be undone. Only a line that changed is paid for again.
   Where a Short stands is worked out in `tools/lib/shorts-now.mjs`.

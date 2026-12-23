@@ -6,7 +6,7 @@
 //            free in the United States; an uploader's own word for it is not enough
 //   date     the catalogue has to give one, and one that can be true (no sound in 1912)
 //   subject  a film is of the event only if it was made that year or the next; any other is period film, and says so on
-//            screen. What it shows has to be in the catalogue's own words.
+//            screen, with what it really shows. What it shows has to be in the catalogue's own words.
 import { MAX_FILM_MB } from "./approvals.mjs";
 import { keyOf } from "./keys.mjs";
 
@@ -220,6 +220,12 @@ export function unfit(c, years) {
   return "";
 }
 
+// "Period film: canal locks, Gatun, 1912". Said in the catalogue's own words; a name it does not use is left out.
+function labelOf(c, r, place, when) {
+  const said = bare(r.name).split(" ").filter(Boolean), name = said.length && said.length <= 6 && said.every((w) => record(c).includes(` ${w} `)) ? r.name.trim() : "", twice = (x) => name && ` ${bare(name)} `.includes(` ${bare(x)} `);
+  return `Period film${name ? ": " : ", "}${[name, twice(place) ? "" : place, twice(when) ? "" : when].filter(Boolean).join(", ")}`;
+}
+
 const EACH = 2;                  // films kept for one subject
 const LONG = 120, TIMES = 3;     // a reel this long (seconds) can give this many shots, each from another part
 // `subjects`: [{ id, subject, year (of the event, or null), years: [from, to], line_ids, found: [film] }]; `read`: what the
@@ -241,7 +247,7 @@ export function settleFilm(subjects, read) {
       if (n >= EACH) { no(c, "two better ones were found"); continue; }
       const place = named(r.place.trim()) && record(c).includes(` ${bare(r.place)} `) ? r.place.trim() : "", when = made.length > 1 ? `${made[0]} to ${made.at(-1)}` : `${c.year}`;
       n++;
-      films.push({ id: `A${films.length + 1}`, subject: s.subject, line_ids: [...s.line_ids], kind, year: c.year, place, label: kind === "event" ? `Filmed in ${c.year}` : `Period film, ${[place, when].filter(Boolean).join(", ")}`,
+      films.push({ id: `A${films.length + 1}`, subject: s.subject, line_ids: [...s.line_ids], kind, year: c.year, place, label: kind === "event" ? `Filmed in ${c.year}` : labelOf(c, r, place, when),
         what: r.what.trim(), quote: r.quote.trim(), query: s.query, years: s.years, shots: (c.seconds ?? 0) >= LONG ? TIMES : 1, film: c });
     }
     if (!n) none.push({ subject: s.subject, why: s.found.length ? "nothing that was found could be used" : "the archives have nothing on it" });

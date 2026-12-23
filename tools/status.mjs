@@ -352,7 +352,7 @@ ${sceneRows.map(({ s, c, a, line, source, notes, level }) => `<tr class="${level
 <td><b>${esc(s.id)}</b><br><span class="dim">${c ? `${mmss(c.from / tl.fps)} · ${(c.frames / tl.fps).toFixed(1)} s` : "not on screen"}</span></td>
 <td>${thumbs[s.id] ? `<img loading="lazy" src="${esc(thumbs[s.id])}">` : '<span class="dim">no frame</span>'}</td>
 <td>${c && c.visual !== s.visual ? `<span class="dim">${esc(s.visual)} →</span><br>${esc(c.visual)}` : esc(s.visual)}</td>
-<td class="src">${esc(source)}${(c ? c.credit : a.credit) ? `<br><span class="dim">${esc(c ? c.credit : a.credit)}</span>` : ""}</td>
+<td class="src">${esc(source)}${(c?.credit || a.credit) ? `<br><span class="dim">${esc(c?.credit || a.credit)}${c && !c.credit ? " (not on screen)" : ""}</span>` : ""}</td>
 <td class="line"><span class="dim">${esc(s.line_id)}</span> ${esc((line?.text ?? "").slice(0, 140))}${(line?.text ?? "").length > 140 ? "…" : ""}</td>
 <td>${notes.length ? `<ul class="notes">${notes.map((n) => `<li class="${n.level}">${esc(n.text)} <span class="dim">(${esc(n.tool)})</span></li>`).join("")}</ul>` : ""}</td></tr>`).join("")}
 </tbody></table>

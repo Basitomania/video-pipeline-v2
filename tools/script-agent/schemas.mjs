@@ -302,6 +302,7 @@ export const FilmRead = z.object({
     shows: z.enum(["event", "period", "staged", "other"]),
     quote: z.string().describe("2 to 12 consecutive words copied exactly from the record that prove it; else empty"),
     place: z.string().describe("Where it was filmed, in the record's words; else empty"),
+    name: z.string().describe("What is in the picture, 1 to 5 words of the record, for its label on screen; else empty"),
     what: z.string().describe("One plain sentence: what is in the picture, or what is wrong with it"),
   })).describe("Every film, best first within its subject"),
 });

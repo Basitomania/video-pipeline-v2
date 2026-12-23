@@ -15,7 +15,7 @@ import { createBoard, addToBoard, boardPhoto } from "./board.mjs";
 import { clipFor } from "../render3d/clips.mjs";
 import { startRun } from "../lib/runlog.mjs";
 import { checkPlan } from "../lib/checks.mjs";
-import { cardsOf, mustCredit } from "../lib/film.mjs";
+import { cardsOf, mustCredit, nameOf } from "../lib/film.mjs";
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 // The audio mixer taken from the explainer-video kit (MIT; see tools/audio/vendor/README.md).
@@ -431,7 +431,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       const name = `${c.sc.id}.footage.mp4`;
       fs.copyFileSync(path.join(assetDir, a.video), path.join(pub, name));
       const seconds = +execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path.join(pub, name)]).toString().trim();
-      footage = { file: name, seconds, ...(a.film_label ? { label: a.film_label } : {}) }; // "Period film, Panama, 1906"
+      const tag = a.film_label || (mustCredit(a.credit) ? "" : nameOf(a.credit)); // film always says what it is: "Period film: canal locks, Gatun, 1912"
+      footage = { file: name, seconds, ...(tag ? { label: tag } : {}) };
       visual = "footage";
     }
     if (visual === "board") {
@@ -484,11 +485,14 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     } else if (visual === "map") {
       console.warn(`  ${c.sc.id}: map without coordinates; shown as a title card`);
     }
+    // An org chart shows no photo, so it carries no photo credit (nor a leftover backdrop).
+    const made = org ? "" : scene3dCredit ?? (a.credit || backdropCredit), credit = mustCredit(made) ? made : "";
+    // A page whose credit is left out and that has no label of its own says what it is.
+    const words = c.sc.on_screen_text ?? [], nameless = visual === "document" && images.length && !credit && !words.some((w) => !/^["“]/.test(w.trim())) && nameOf(made);
     out.push({
       id: c.sc.id, visual, from: c.f0, frames: c.f1 - c.f0, city, board: boardShot,
-      text: c.sc.on_screen_text ?? [], ...(a.post && images[0] && pageIsDark(path.join(assetDir, images[0].file)) ? { dark: true } : {}), ...spokenYears(visual, c, timeSay), asset: c.sc.asset_needed ?? "", images, label: a.label ?? "",
-      // An org chart shows no photo, so it carries no photo credit (nor a leftover backdrop).
-      credit: ((t) => (["document", "footage"].includes(visual) || mustCredit(t) ? t : ""))(org ? "" : scene3dCredit ?? (a.credit || backdropCredit)), backdrop: org ? null : backdrop,
+      text: nameless ? [...words, nameless] : words, ...(a.post && images[0] && pageIsDark(path.join(assetDir, images[0].file)) ? { dark: true } : {}), ...spokenYears(visual, c, timeSay), asset: c.sc.asset_needed ?? "", images, label: a.label ?? "",
+      credit, backdrop: org ? null : backdrop,
       highlights: timeHighlights(a.highlights, c) ?? [], chapter: c.chapter ?? null, map, video: null, footage, post: a.post ?? null, scene3d,
       quote: c.sc.quote ?? "", org,
       planned: c.sc.visual,

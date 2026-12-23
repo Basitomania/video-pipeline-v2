@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { loadApprovals, state as yesTo } from "./approvals.mjs";
 import { behind, fileOf, reportOf } from "./editor.mjs";
+import { mustCredit } from "./film.mjs";
 import { playing, readNotes } from "./notes.mjs";
 import { checkShorts, fullScene, secondsOf, wordsOf } from "./shorts.mjs";
 import { onStreets } from "../maps/city.mjs";
@@ -24,7 +25,7 @@ export const titleOf = (project) => { const f = path.join(project, "upload.json"
 // What the licences and the platforms ask for, from what is on screen and playing.
 function creditsOf(project, id) {
   const { tl, dir } = playing(project, id), mus = path.join(dir, "music", "CREDITS.txt"); if (!tl) return [];
-  return [...new Set(tl.clips.map((c) => c.credit).filter((c) => /\bCC[ -]?BY|attribution|^post by/i.test(c ?? "")))].concat(
+  return [...new Set(tl.clips.map((c) => c.credit).filter((c) => c && mustCredit(c)))].concat(
     tl.clips.some(onStreets) ? ["City buildings: © OpenStreetMap contributors (ODbL)"] : [], tl.clips.some((c) => c.map?.terrain) ? ["Elevation: Mapzen / AWS Terrain Tiles"] : [], has(mus) ? fs.readFileSync(mus, "utf8").split("\n").filter((l) => l.trim() && !/attribution not required/i.test(l)) : []);
 }
 export function postOf(project, s) { const c = creditsOf(project, s.id); return [s.caption, "", `Full story: "${titleOf(project)}", on the channel.`, ...(c.length ? ["", ...c] : []), "", (s.hashtags ?? []).join(" ")].join("\n").trim(); }
