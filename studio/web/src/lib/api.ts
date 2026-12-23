@@ -102,14 +102,19 @@ export type Short = { id: string; title: string; why: string; caption: string; h
   voice: "real" | "test" | "old" | "none"; seconds: number; guessed: boolean; yes: string; at: number | null; elsewhere: boolean; fresh: boolean; preview: boolean; steps: { id: string; name: string; level: "ok" | "warn" | "fail" | "idle"; text: string }[]; next: "fix" | "try" | "record" | "render" | "check" | "answer" | "ready"; post: string; editor: Edited; up?: Up | null; file: string };
 export type ShortsData = { title: string; titles: string[]; chosen: boolean; words: boolean; ready: boolean; shorts: Short[] };
 export type Job = { id: string; project: string; action: string; label: string; params: Record<string, unknown>; state: "queued" | "running" | "done" | "failed" | "stopped"; approved: { usd: number | null; mb: number | null; about: boolean } | null; queuedAt: string; startedAt?: string; endedAt?: string; progress: { done: number; of: number } | null; error?: string; by?: "claude" | "terminal"; cost?: number }; // `by`: who started it, when that was not the Studio
-export type Quote = { free?: boolean; token?: string; heading?: string; yes?: string; usd?: number; mb?: number; about?: boolean; pays?: string; detail?: string; off?: { kind: string; name: string; target: number; now: number; why: string }[]; items?: { scene?: string; title: string; from?: string; licence?: string; mb?: number | null }[] };
+export type Quote = { stop?: string; free?: boolean; token?: string; heading?: string; yes?: string; usd?: number; mb?: number; about?: boolean; pays?: string; detail?: string; off?: { kind: string; name: string; target: number; now: number; why: string }[]; items?: { scene?: string; title: string; from?: string; licence?: string; mb?: number | null }[] };
 export type Edit = { n: number; t: string; kind: "line" | "scene" | "short"; id: string; undoes?: number; before: any; after: any };
 
+// Opened from a phone, and not on the Mac itself.
+export const onPhone = !["localhost", "127.0.0.1"].includes(location.hostname);
+export type Way = { url: string; qr: string[] | null } | null;
+export type Phones = { here: "phone"; name: string; paid: boolean } | { here: "mac"; on: boolean; listening: boolean; problem: string | null; code: { value: string; until: number } | null; ways: { name: Way; number: Way; tail: Way }; phones: { id: string; name: string; at: number; seen: number; paid: boolean }[] };
 export class ApiError extends Error { constructor(message: string, public status: number) { super(message); } }
 export async function api<T>(url: string, method = "GET", data?: unknown): Promise<T> {
   const raw = data instanceof Blob;
   const r = await fetch(`/api${url}`, { method, headers: { ...(method === "GET" ? {} : { "x-studio": "1" }), ...(raw ? { "content-type": data.type } : data !== undefined ? { "content-type": "application/json" } : {}) }, body: raw ? data : data !== undefined ? JSON.stringify(data) : undefined })
-    .catch(() => { throw new ApiError("The Studio is not answering. Is it still running in the terminal?", 0); });
+    .catch(() => { throw new ApiError(onPhone ? "The Mac is not answering. Is it awake, and on the same Wi-Fi?" : "The Studio is not answering. Is it still running in the terminal?", 0); });
+  if (r.status === 401 && onPhone) location.replace("/pair"); // taken off the list on the Mac
   const body = await r.json().catch(() => null), gone = r.status === 404 && body?.error === "Not found"; // a button this older program has never heard of
   if (gone || r.headers.get("x-studio-outdated")) setOutdated();
   if (gone) throw new ApiError("The Studio was updated while it was open. Restart it to use this: press Ctrl-C in its terminal, then run npm run studio.", 404);
@@ -121,6 +126,7 @@ const setOutdated = () => { if (!outdated) { outdated = true; outWatch.forEach((
 export const useOutdated = () => useSyncExternalStore((w) => { outWatch.add(w); return () => outWatch.delete(w); }, () => outdated);
 export const qc = new QueryClient({ defaultOptions: { queries: { retry: 1, staleTime: 30_000, refetchOnWindowFocus: false } } });
 const q = <T,>(key: unknown[], url: string, on = true) => useQuery<T, ApiError>({ queryKey: key, queryFn: () => api<T>(url), enabled: on });
+export const usePhones = () => q<Phones>(["phone"], "/phone");
 export const useProjects = () => q<{ projects: Summary[]; setup: Setup }>(["projects"], "/projects");
 export const IDEAS = "_ideas"; // where the ideas are kept, beside the films
 export const EVALS = "_evals"; // and the evals
@@ -174,6 +180,7 @@ export function useLive() {
       if (j.endedAt && !was?.endedAt) onJobEnd.forEach((f) => f(j));
     });
     es.addEventListener("log", (e) => { const l = JSON.parse((e as MessageEvent).data); logs.forEach((f) => f(l)); });
+    es.addEventListener("phone", () => void qc.invalidateQueries({ queryKey: ["phone"] }));
     es.addEventListener("changed", (e) => void refresh(JSON.parse((e as MessageEvent).data).project));
     return () => es.close();
   }, []);

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { AlertTriangle, Check, Circle, CircleDashed, Copy, Info, LoaderCircle, X } from "lucide-react";
 import { useState } from "react";
+import { toast } from "sonner";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import type { Level } from "@/lib/api";
@@ -34,8 +35,13 @@ export const Empty = ({ title, children, action }: { title: string; children?: R
 export const Oops = ({ error, retry }: { error: Error; retry?: () => void }) => (
   <div className="m-8"><Empty title="This could not be loaded" action={retry && <Button variant="outline" onClick={retry}>Try again</Button>}>{error.message}</Empty></div>
 );
+// A page that is not on this Mac or encrypted, as on a phone, may not use the clipboard directly: then the older way.
+async function copy(text: string) {
+  if (navigator.clipboard) return navigator.clipboard.writeText(text);
+  const a = document.createElement("textarea"); a.value = text; a.readOnly = true; a.style.cssText = "position:fixed;top:0;opacity:0;font-size:16px"; document.body.append(a); a.select(); const ok = document.execCommand("copy"); a.remove(); if (!ok) throw new Error("It could not be copied here. Press and hold the text instead");
+}
 export function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {
   const [done, set] = useState(false);
-  return <Button variant="ghost" size="xs" className="text-muted-foreground" onClick={async () => { await navigator.clipboard.writeText(text); set(true); setTimeout(() => set(false), 1500); }}>{done ? <Check /> : <Copy />}{done ? "Copied" : label}</Button>;
+  return <Button variant="ghost" size="xs" className="text-muted-foreground" onClick={async () => { try { await copy(text); } catch (e) { return void toast.error((e as Error).message); } set(true); setTimeout(() => set(false), 1500); }}>{done ? <Check /> : <Copy />}{done ? "Copied" : label}</Button>;
 }
 export const Loading = () => <div className="p-8" aria-busy="true" aria-label="Loading"><div className="h-7 w-64 animate-pulse rounded bg-muted" /><div className="mt-8 grid gap-3">{[0, 1, 2, 3, 4].map((i) => <div key={i} className="h-14 animate-pulse rounded-lg bg-muted/60" />)}</div></div>;

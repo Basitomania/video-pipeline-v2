@@ -1,10 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, Redirect, Route, Switch, useLocation, useParams } from "wouter";
-import { Box, ChartLine, Clapperboard, Download, FileText, Flag, Film, FlaskConical, Gauge, LayoutGrid, Lightbulb, LoaderCircle, Menu, MonitorPlay, Scissors, ScrollText, Smartphone, Square, TrendingUp, Upload, RefreshCw, WifiOff, Workflow } from "lucide-react";
+import { Box, ChartLine, Clapperboard, Download, FileText, Flag, Film, FlaskConical, Gauge, LayoutGrid, Lightbulb, LoaderCircle, Menu, MonitorPlay, QrCode, Scissors, ScrollText, Smartphone, Square, TrendingUp, Upload, RefreshCw, WifiOff, Workflow } from "lucide-react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
-import { api, openNow, useApprovals, useJobs, useLive, useOnline, useOutdated, useProject, type Job, type Project } from "@/lib/api";
+import { api, onPhone, openNow, useApprovals, useJobs, useLive, useOnline, useOutdated, useProject, type Job, type Project } from "@/lib/api";
 import { Loading, Oops } from "@/parts/bits";
 import { place, starter } from "@/lib/format";
 import { RunProvider } from "@/parts/run";
@@ -16,6 +16,7 @@ import { EditorPage } from "@/pages/editor";
 import { Evals } from "@/pages/evals";
 import { Ideas } from "@/pages/ideas";
 import { Overview } from "@/pages/overview";
+import { Phone } from "@/pages/phone";
 import { Preview } from "@/pages/preview";
 import { Projects } from "@/pages/projects";
 import { Publish } from "@/pages/publish";
@@ -65,6 +66,7 @@ function Links({ slug }: { slug?: string }) {
       <Item to="/" on={at === "/"} icon={Film}>Films</Item><Item to="/trending" on={at.startsWith("/trending")} icon={TrendingUp}>Trending</Item><Item to="/ideas" on={at.startsWith("/ideas")} icon={Lightbulb}>Ideas</Item><Item to="/runs" on={at.startsWith("/runs")} icon={ScrollText} count={busy}>Runs</Item><Item to="/evals" on={at.startsWith("/evals")} icon={FlaskConical}>Evals</Item>
       {slug && <><div className="truncate px-2.5 pt-5 pb-1.5 text-[13px] font-medium" title={slug}>{slug}</div><ProjectItems slug={slug} page={page} /></>}
     </div>
+    {!onPhone && <div className="px-2 pb-2"><Item to="/phone" on={at === "/phone"} icon={QrCode}>On your phone</Item></div>}
     <Dock />
   </>;
 }
@@ -108,10 +110,10 @@ export function App() {
   return (
     <RunProvider><div className="flex h-full max-md:flex-col"><Rail slug={slug} />
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {!online && <div role="alert" className="flex items-center gap-2 bg-warn px-4 py-1.5 text-[13px] font-medium text-background"><WifiOff className="size-4" />The Studio has stopped. Start it again with npm run studio. Running jobs carry on.</div>}
+        {!online && <div role="alert" className="flex items-center gap-2 bg-warn px-4 py-1.5 text-[13px] font-medium text-background"><WifiOff className="size-4" />{onPhone ? "The Mac is not answering. Is it awake, with the Studio running, and on the same Wi-Fi?" : "The Studio has stopped. Start it again with npm run studio. Running jobs carry on."}</div>}
         {online && outdated && <div role="status" className="flex items-center gap-2 bg-warn px-4 py-1.5 text-[13px] font-medium text-background"><RefreshCw className="size-4" />The Studio was updated. Restart it to use the new version: press Ctrl-C in its terminal, then run npm run studio.</div>}
         <Switch>
-          <Route path="/"><div className="overflow-y-auto"><Projects /></div></Route><Route path="/trending/:what?"><div className="overflow-y-auto"><TrendingPage /></div></Route><Route path="/ideas/:id?"><Ideas /></Route><Route path="/runs/:id?"><Runs /></Route><Route path="/evals/:set?"><div className="overflow-y-auto"><Evals /></div></Route>
+          <Route path="/"><div className="overflow-y-auto"><Projects /></div></Route><Route path="/trending/:what?"><div className="overflow-y-auto"><TrendingPage /></div></Route><Route path="/ideas/:id?"><Ideas /></Route><Route path="/runs/:id?"><Runs /></Route><Route path="/phone"><div className="overflow-y-auto"><Phone /></div></Route><Route path="/evals/:set?"><div className="overflow-y-auto"><Evals /></div></Route>
           <Route path="/film/:slug/:page?/:sel?"><ProjectPage /></Route><Route><Redirect to="/" /></Route>
         </Switch>
       </main></div></RunProvider>

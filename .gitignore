@@ -57,6 +57,8 @@ tools/maps/terrain/
 
 # The Studio's built page
 studio/dist/
+# and the phones paired with it
+studio/.phones.json*
 
 # Films are not part of the engine (they have a private repository of their own)
 /projects/

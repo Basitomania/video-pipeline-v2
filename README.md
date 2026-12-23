@@ -62,7 +62,11 @@ The menu lists a film's pages in the order the work goes: Make, Review, Release.
 - **Leaving a shot or line you have changed** without saving it asks first, whichever way you leave (`studio/web/src/lib/leave.ts`).
 - **Edits** (`tools/lib/edit.mjs`) are saved to every file that holds the words, so `--from report` keeps a changed line, and
   noted in `projects/<slug>/edits.jsonl`, so each can be undone.
-- It answers only to this Mac, and never shows or sends a key. `npm run test:studio -- --project _some-copy` checks
+- **On your phone.** Turn it on under "On your phone" (or start with `--phone`), press "Add a phone" and point the phone's camera at the code. The Studio then also listens on this Mac's own
+  Wi-Fi or cable address, and on Tailscale's if you use it (the way to reach it away from home, encrypted); never on another VPN's. A code is good for one phone, five minutes and five tries, and an
+  unpaired phone sees nothing but the page to pair on. A phone sees what paid work costs but cannot start it until you allow that phone on the Mac. Finder buttons work on the Mac only. On plain Wi-Fi nothing is
+  encrypted, so use it on a network you trust. It is off again when the Studio is closed; the paired phones are remembered (`studio/phone.mjs`, `studio/.phones.json`, never in Git). The Mac has to be awake.
+- Otherwise it answers only to this Mac, and it never shows or sends a key. `npm run test:studio -- --project _some-copy` checks
   that, on a copy of a project, while the Studio runs.
 
 ## 0. Ideas (Claude API, about $1–2 a search)

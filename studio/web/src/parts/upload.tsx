@@ -7,16 +7,17 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { api, refresh, type Project, type Publish, type SearchNow, type Up, type UploadStep } from "@/lib/api";
+import { api, onPhone, refresh, type Project, type Publish, type SearchNow, type Up, type UploadStep } from "@/lib/api";
 import { size } from "@/lib/format";
 import { CopyButton, Notes, State } from "@/parts/bits";
 import { RunButton } from "@/parts/run";
 
 // The upload, in the order YouTube Studio asks for things. You do it there by hand: this holds what to paste, and how far you are.
 const call = async (slug: string, url: string, method: string, body: unknown, done?: string) => { try { await api(`/projects/${slug}${url}`, method, body); await refresh(slug); if (done) toast.success(done); return true; } catch (e) { toast.error((e as Error).message); return false; } };
-const Reveal = ({ file, label = "Show in Finder" }: { file: string; label?: string }) => <Button variant="outline" size="xs" onClick={async () => { try { await api("/reveal", "POST", { file }); } catch (e) { toast.error((e as Error).message); } }}><FolderOpen />{label}</Button>;
+// Finder opens on the Mac, so a phone does not offer it.
+const Reveal = ({ file, label = "Show in Finder" }: { file: string; label?: string }) => onPhone ? null : <Button variant="outline" size="xs" onClick={async () => { try { await api("/reveal", "POST", { file }); } catch (e) { toast.error((e as Error).message); } }}><FolderOpen />{label}</Button>;
 // The file for YouTube: the render under its title. It is given the name of this moment when you press it.
-export const UploadFile = ({ slug, what, label = "Show in Finder" }: { slug: string; what: string; label?: string }) => <Button variant="outline" size="xs" onClick={() => void call(slug, `/upload-file/${what}`, "POST", {})}><FolderOpen />{label}</Button>;
+export const UploadFile = ({ slug, what, label = "Show in Finder" }: { slug: string; what: string; label?: string }) => onPhone ? null : <Button variant="outline" size="xs" onClick={() => void call(slug, `/upload-file/${what}`, "POST", {})}><FolderOpen />{label}</Button>;
 // Nothing to copy or to pick up while Publish is locked; the server refuses to hand the files out as well.
 const Copy = ({ on, ...rest }: { on: boolean } & ComponentProps<typeof CopyButton>) => (on ? <CopyButton {...rest} /> : null);
 const dayName = (d: string) => new Date(`${d}T12:00`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });

@@ -11,6 +11,7 @@
 //   npm run test:blender        also renders a small Blender draft
 //   npm test -- --update        the pictures changed on purpose: look at out/selftest/shots.jpg, then keep them as expected
 //   npm test -- --keep          keep the temporary project, to look around in it
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -233,6 +234,18 @@ async function parts() {
   const own = (x) => { try { se.setSearch(film, x); return ""; } catch (e) { return e instanceof se.SearchError ? "refused" : String(e); } }, look = () => { const n = se.searchNow(film, seen); return [n.phrase, n.mine, n.seen, n.titles, n.hook, n.ideas.map((i) => i.q)]; };
   is("the script agent's phrase counts until you choose one, and comes back when you take yours away", [look(), own("Arland  canal"), look(), own("a < b"), own("one two three four five six seven"), own(""), look()[0]], [["arland treaty", false, null, [-1], false, ["arland canal", "arland history", "arland war"]], "", ["Arland canal", true, "a top search, 100 out of 100", [0], false, ["arland history", "arland war"]], "refused", "refused", "", "arland treaty"]);
   is("a title makes a file name that every system takes", ["Who Sold It? The Canal: A Story", "A/B: \"Yes\" ...", "  ", "é".repeat(150)].map((x) => named.uploadName(x, "film")).map((x) => (x.length > 90 ? Buffer.byteLength(x) <= 200 : x)), ["Who Sold It The Canal - A Story", "A B - 'Yes'", "film", true]);
+  // The Studio on a phone: who gets in, and by what address.
+  { const { phones, addressesOf, PhoneError } = await import(path.join(root, "studio/phone.mjs")), { qr } = await import(path.join(root, "studio/qr.mjs")), v4 = (address, internal = false) => ({ family: "IPv4", address, internal }), v6 = (address) => ({ family: "IPv6", address, internal: false });
+    is("only the Mac's own network and Tailscale are opened, not a VPN, a virtual machine or the open internet", addressesOf({ lo0: [v4("127.0.0.1", true)], en0: [v4("192.168.1.9"), v6("fe80::1")], en7: [v4("8.8.4.4")], bridge100: [v4("192.168.64.1")], utun3: [v4("10.0.5.4")], utun4: [v4("100.64.0.1")], utun5: [v4("100.90.1.2"), v6("fd7a:115c:a1e0::5")] }), [{ address: "192.168.1.9", tail: false }, { address: "100.90.1.2", tail: true }]);
+    const print = (t) => crypto.createHash("sha256").update(qr(t).map((r) => r.map(Number).join("")).join("\n")).digest("hex").slice(0, 12); is("the QR codes are the ones a camera has read back", ["http://a.b:1", "http://my-mac.local:4600/pair#ABCD2345"].map(print), ["5175fbf7faad", "5f6964fc6960"]);
+    const list = path.join(tmp, "phones.json"), p = phones({ file: list, port: 0, at: "127.0.0.1:0", handler: () => {} }), no = (fn) => { try { return fn() ?? "done"; } catch (e) { return e instanceof PhoneError ? e.status : String(e); } }, code = () => p.now().code?.value, key = (c) => c.split(";")[0];
+    is("while it is off nobody gets in and no code is made", [p.now().on, no(() => p.newCode()), no(() => p.pair("ABCD2345")), p.knows("127.0.0.1:0")], [false, 400, 403, false]);
+    p.turn(true); p.newCode(); const first = code(), cookie = p.pair(`${first.slice(0, 4).toLowerCase()} ${first.slice(4)}`, "", "Mozilla/5.0 (iPhone; x)"), mine = key(cookie);
+    is("the code lets one phone in, which may not spend money", [p.who(mine)?.name, p.who(mine)?.paid, /HttpOnly; SameSite=Lax/.test(cookie), no(() => p.pair(first))], ["iPhone", false, true, 403]);
+    is("its key is not written down, and another key opens nothing", [fs.readFileSync(list, "utf8").includes(mine.split("=")[1]), p.who("studio_phone=x"), p.who("")], [false, null, null]); is("the list is for you alone to read", fs.statSync(list).mode & 0o77, 0);
+    p.newCode(); const right = code(), tries = [1, 2, 3, 4, 5].map(() => no(() => p.pair("WRONG234"))); is("five wrong codes, and the right one is worth nothing either", [tries, code(), no(() => p.pair(right))], [[403, 403, 403, 403, 403], undefined, 403]);
+    const { id } = p.now().phones[0]; p.allow(id, true); is("you allow it to spend, and pairing it again keeps that and adds no second phone", [p.who(mine).paid, (() => { p.newCode(); const again = key(p.pair(code(), mine, "iPhone")); return [p.who(again).paid, p.who(mine), p.now().phones.length]; })()], [true, [true, null, 1]]);
+    p.remove(id); is("a phone taken off the list is out", [p.now().phones.length, no(() => p.allow(id, true))], [0, 400]); p.newCode(); const last = key(p.pair(code(), "", "")); p.turn(false); is("and turned off, all of them are", [p.who(last), p.now().phones.length], [null, 1]); }
   const pack = (lines, tags = []) => checkWords({ titles: ["The Treaty No Arlander Signed", "b", "c"].map((text) => ({ text })), tags, thumbnails: ["A", "B", "C"].map((id, i) => ({ id, layout: "scene", lines: i ? ["Yes"] : lines })) }).map((p) => p.name);
   is("thumbnail words that repeat their title or read slowly are noticed; a long name is not", [pack(["15 days old"]), pack(["No treaty"]), pack(["'In perpetuity'"]), pack(["Afghanistan"], ["Afghanistan"])], [[], ["Thumbnail A"], ["Thumbnail A"], []]);
   }

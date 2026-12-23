@@ -2,11 +2,11 @@
 // The Studio: a control app for the pipeline, on this Mac only.
 //
 //   npm run studio                  builds the app if its code changed, then opens http://localhost:4600
-//   npm run studio -- --port 4700   another port;  --no-open  do not open the browser
+//   npm run studio -- --port 4700   another port;  --no-open  do not open the browser;  --phone  open to your paired phones at once
 //
 // It runs the same tools as the command line (actions.mjs lists them) and reads and writes the same project files, so both
 // can be used on one project. Nothing paid and no download starts without a quote you approved on screen: the server
-// itself checks that, not only the page. It answers only to this Mac.
+// itself checks that, not only the page. It answers only to this Mac, and to phones you paired with it (phone.mjs) while you let it.
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -14,6 +14,7 @@ import crypto from "node:crypto";
 import { spawn, execFileSync } from "node:child_process";
 import { ACTIONS, REWRITES, REWRITES_SHORTS, ROOT, Refused, capture, films, ideaFor, ideasNow, mapsMissing, projectDir, setup, tool, voiceOf, waiting } from "./actions.mjs";
 import * as jobs from "./jobs.mjs";
+import { PAIR_PAGE, PhoneError, phones } from "./phone.mjs";
 import { filmWait } from "../tools/lib/archive-film.mjs";
 import { EditError, addScene, cutFilm, editLine, editScene, editShort, filmOf as wholeFilm, filmStart, history, marksOf, ownPicture, pageFile, readLine, removeScene, rightNow, save, sayLineRight, sayRight, takeBackLineRight, takeBackRight, undo, visualsFor } from "../tools/lib/edit.mjs";
 import { IDEAS, IdeaError, keepWith, loadSettings, loadVideos, mark, saveSettings } from "../tools/lib/ideas.mjs";
@@ -100,9 +101,11 @@ async function quote(slug, action, params) {
   if (q.usd !== undefined && !Number.isFinite(q.usd)) throw new Refused("The cost could not be worked out, so this was not offered");
   return q;
 }
-async function start({ project, action, params = {}, token }) {
+const NO_MONEY = "This phone may not spend money. You can allow it on the Mac, in the Studio under “On your phone”", spends = (q) => q?.usd !== undefined;
+async function start({ project, action, params = {}, token }, phone) {
   place(project, action);
   const idea = action === "script" ? ideaFor(params) : null, q = await quote(project, action, params);
+  if (spends(q) && phone && !phone.paid) throw Object.assign(new Refused(NO_MONEY), { status: 403 });
   if (q) {
     const t = quotes.get(token); quotes.delete(token);
     if (!t || t.until < Date.now() || t.sum !== same([project, action, params, q])) throw Object.assign(new Refused(t ? "This changed since you approved it. Have another look." : "This needs your approval first"), { status: 409 });
@@ -214,7 +217,7 @@ const outdated = () => { if (!seen.old && Date.now() - seen.at > 5000) seen = { 
 
 // ---------------------------------------------------------------- the API
 const body = (req, max = 1e6) => new Promise((ok, no) => { const b = []; let n = 0; req.on("data", (d) => { n += d.length; if (n > max) { no(new Refused(`That is too large (over ${Math.round(max / 1e6)} MB)`)); req.destroy(); } else b.push(d); }); req.on("end", () => ok(Buffer.concat(b))); req.on("error", no); });
-const json = async (req) => { const t = (await body(req)).toString("utf8"); try { return t ? JSON.parse(t) : {}; } catch { throw new Refused("That request could not be read"); } };
+const json = async (req, max) => { const t = (await body(req, max)).toString("utf8"); try { return t ? JSON.parse(t) : {}; } catch { throw new Refused("That request could not be read"); } };
 // The words can be changed while a render runs (it has its own copy), but not while a tool is writing them.
 const editable = (slug) => { must(slug); const j = jobs.busy(slug); if (j && REWRITES.has(j.action)) throw Object.assign(new Refused(`Wait until “${j.label}” is done: it is writing these files`), { status: 409 }); };
 // A new recording moves every shot after it, so the preview follows by itself.
@@ -225,6 +228,11 @@ const replan = (slug) => (has(path.join(projectDir(slug), "audio", "captions.jso
 const pulls = {};
 function trending(period) { if (!Object.hasOwn(PERIODS, period)) throw new Refused("A week or a month"); const settings = loadSettings(ideasDir), { youtube, claude } = setup(); return { read: loadTrending(ideasDir, period, settings), calls: callsFor(settings), settings, setup: { youtube, claude } }; }
 const routes = [
+  // Your phones. Only the Mac lets them in and says what they may do.
+  ["GET", "/api/phone", (_, req) => (req.phone ? { here: "phone", name: req.phone.name, paid: req.phone.paid } : phone.now())],
+  ["POST", "/api/phone", async (_, req) => { const { do: what } = await json(req); if (what === "code") phone.newCode(); else if (["on", "off"].includes(what)) phone.turn(what === "on"); else throw new Refused("On, off or a code"); return { ok: true }; }],
+  ["PUT", "/api/phone/:id", async ({ id }, req) => { phone.allow(id, (await json(req)).paid); return { ok: true }; }],
+  ["DELETE", "/api/phone/:id", ({ id }) => { phone.remove(id); return { ok: true }; }],
   ["GET", "/api/projects", () => ({ projects: films().map(summary).sort((a, b) => b.at - a.at), setup: setup() })],
   ["GET", "/api/ideas", () => { const v = loadVideos(ideasDir), rivals = {}; for (const s of v) for (const [id, l] of Object.entries(s.rivals)) rivals[id] = l.map((x) => s.videos.find((y) => y.id === x)).filter(Boolean).map((y) => ({ ...y, read: s.at })); return { ...ideasNow(), rivals, settings: loadSettings(ideasDir), setup: setup(), films: films() }; }],
   ["GET", "/api/trending/:period", ({ period }) => trending(period)],
@@ -299,9 +307,9 @@ const routes = [
   }],
   // The file for YouTube, under the title it has at this moment. Like any file for the upload, it waits for the editor.
   ["POST", "/api/projects/:p/upload-file/:what", ({ p, what }) => { const r = reportOf(must(p), what); if (!r.open) throw Object.assign(new Refused(`Not ready to publish: ${r.why}`), { status: 423 }); const f = nameForUpload(must(p), what); if (!f) throw new Refused("It is not rendered yet"); spawn("open", ["-R", f], { stdio: "ignore" }); return { ok: true }; }],
-  ["POST", "/api/quote", async (_, req) => { const { project, action, params = {} } = await json(req); place(project, action); const q = await quote(project, action, params); if (!q) return { free: true }; const token = crypto.randomUUID(); quotes.set(token, { sum: same([project, action, params, q]), until: Date.now() + 15 * 60000 }); return { ...q, token }; }],
+  ["POST", "/api/quote", async (_, req) => { const { project, action, params = {} } = await json(req); place(project, action); const q = await quote(project, action, params); if (!q) return { free: true }; if (spends(q) && req.phone && !req.phone.paid) return { ...q, stop: `${NO_MONEY}.` }; const token = crypto.randomUUID(); quotes.set(token, { sum: same([project, action, params, q]), until: Date.now() + 15 * 60000 }); return { ...q, token }; }],
   ["GET", "/api/jobs", () => jobs.list().slice(0, 200)],
-  ["POST", "/api/jobs", async (_, req) => start(await json(req))],
+  ["POST", "/api/jobs", async (_, req) => start(await json(req), req.phone)],
   ["GET", "/api/jobs/:id/log", ({ id }, _, url) => { const j = jobs.get(id); if (!j) throw new Refused("That job is gone"); return jobs.readLog(j, Number(url.searchParams.get("from") ?? 0)); }],
   ["POST", "/api/jobs/:id/stop", ({ id }) => { const j = jobs.stop(id); if (!j) throw new Refused("That job is gone"); return j; }],
   ["POST", "/api/reveal", async (_, req) => { const { file } = await json(req), f = path.resolve(ROOT, String(file)); if (!f.startsWith(path.join(ROOT, "out") + path.sep) || !has(f)) throw new Refused("That file is not there");
@@ -313,15 +321,26 @@ const routes = [
 // A preview update takes its folder apart for a second. Something read from it in that moment is asked for again.
 const whole = async (method, ask) => { for (let i = 0; ; i++) try { return await ask(); } catch (e) { if (i > 7 || method !== "GET" || !(e?.gone || (e?.code === "ENOENT" && String(e.path).startsWith(PREVIEWS)))) throw e; await pause(300); } };
 const LOCAL = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
-const server = http.createServer(async (req, res) => {
+// What only the Mac may do: let phones in, and open a folder in Finder.
+const ON_MAC = (method, name) => (name.startsWith("/api/phone") && method !== "GET") || name === "/api/reveal" || /^\/api\/projects\/[^/]+\/upload-file\//.test(name);
+const handle = (outside) => async (req, res) => {
   const say = (status, x) => { if (!res.headersSent) res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", ...(outdated() ? { "x-studio-outdated": "1" } : {}) }); res.end(JSON.stringify(x ?? null)); };
   try {
     res.setHeader("x-content-type-options", "nosniff"); res.setHeader("referrer-policy", "no-referrer"); res.setHeader("x-frame-options", "SAMEORIGIN");
     // Another website open in this browser must not be able to reach the Studio, by name or by address.
-    if (!LOCAL.has(req.headers.host)) return say(403, { error: "The Studio only answers on this Mac" });
+    const ours = (host) => (outside ? phone.knows(host) : LOCAL.has(host));
+    if (!ours(req.headers.host)) return say(403, { error: "The Studio only answers on this Mac" });
     const url = new URL(req.url, `http://${req.headers.host}`), name = decodeURIComponent(url.pathname);
-    if (req.method !== "GET" && req.method !== "HEAD" && (req.headers["x-studio"] !== "1" || (req.headers.origin && !LOCAL.has(req.headers.origin.replace(/^http:\/\//, ""))))) return say(403, { error: "That request did not come from the Studio" });
-    if (name === "/api/events") { res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" }); res.write("retry: 1500\n\n"); open.add(res); req.on("close", () => open.delete(res)); return; }
+    if (req.method !== "GET" && req.method !== "HEAD" && (req.headers["x-studio"] !== "1" || (req.headers.origin && !ours(req.headers.origin.replace(/^http:\/\//, ""))))) return say(403, { error: "That request did not come from the Studio" });
+    // From outside, nothing but the page to pair on until the phone shows its key.
+    if (outside) {
+      if (name === "/pair" && req.method === "GET") { res.writeHead(200, { "content-type": TYPES[".html"], "cache-control": "no-store" }); return void res.end(PAIR_PAGE); }
+      if (name === "/pair" && req.method === "POST") { const key = phone.pair((await json(req, 1000))?.code, req.headers.cookie, req.headers["user-agent"]); res.setHeader("set-cookie", key); return say(200, { ok: true }); }
+      req.phone = phone.who(req.headers.cookie);
+      if (!req.phone) { if (/^\/(api|media|assets)\//.test(name)) return say(401, { error: "This phone is not paired with the Studio" }); return void res.writeHead(302, { location: "/pair", "cache-control": "no-store" }).end(); }
+      if (ON_MAC(req.method, name)) return say(403, { error: "That can only be done on the Mac" });
+    }
+    if (name === "/api/events") { res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" }); res.write("retry: 1500\n\n"); res.phone = req.phone?.id; open.add(res); req.on("close", () => open.delete(res)); return; }
     if (name.startsWith("/api/")) {
       for (const r of routes) { const m = r.m === req.method && name.match(r.re); if (m) return say(200, await whole(req.method, () => r.fn(m.groups ?? {}, req, url))); }
       return say(404, { error: "Not found" });
@@ -335,10 +354,13 @@ const server = http.createServer(async (req, res) => {
     if (name.startsWith("/assets/")) return sendFile(req, res, dist, name.slice(1), "public, max-age=31536000, immutable");
     return sendFile(req, res, dist, name === "/player.html" ? "player.html" : "index.html");
   } catch (e) {
-    if (e instanceof Refused || e instanceof EditError || e instanceof IdeaError || e instanceof NoteError || e instanceof LookError || e instanceof EditorError || e instanceof PublishError || e instanceof SearchError || e instanceof ResultsError || e instanceof EvalError || e?.name === "NotApproved") return say(e.status ?? 400, { error: e.message });
+    if (e instanceof Refused || e instanceof EditError || e instanceof IdeaError || e instanceof NoteError || e instanceof LookError || e instanceof EditorError || e instanceof PublishError || e instanceof SearchError || e instanceof ResultsError || e instanceof EvalError || e instanceof PhoneError || e?.name === "NotApproved") return say(e.status ?? 400, { error: e.message });
     console.error(e); say(500, { error: e.message ?? "Something went wrong" });
   }
-});
+};
+// $STUDIO_PHONE_AT and $STUDIO_PHONES are for the tests: another door, and another list of phones.
+const phone = phones({ file: process.env.STUDIO_PHONES ?? path.join(here, ".phones.json"), port: PORT, at: process.env.STUDIO_PHONE_AT, handler: handle(true), changed: () => send("phone", {}), gone: (id) => { for (const r of open) if (r.phone === id) r.end(); } });
+const server = http.createServer(handle(false));
 jobs.restore();
 server.on("error", (e) => { console.error(e.code === "EADDRINUSE" ? `Port ${PORT} is taken. The Studio may already be open at http://localhost:${PORT}; or use --port.` : e.message); process.exit(1); });
-server.listen(PORT, "127.0.0.1", () => { console.log(`Studio: http://localhost:${PORT}   (Ctrl-C closes it; a running job carries on)`); if (!argv.includes("--no-open") && process.platform === "darwin") spawn("open", [`http://localhost:${PORT}`], { stdio: "ignore" }); });
+server.listen(PORT, "127.0.0.1", () => { console.log(`Studio: http://localhost:${PORT}   (Ctrl-C closes it; a running job carries on)`); if (argv.includes("--phone")) { phone.turn(true); const { name, number } = phone.now().ways; console.log(`On your phone: ${(name ?? number)?.url ?? "no network found"}   (pair a phone first, in the Studio under “On your phone”)`); } if (!argv.includes("--no-open") && process.platform === "darwin") spawn("open", [`http://localhost:${PORT}`], { stdio: "ignore" }); });
