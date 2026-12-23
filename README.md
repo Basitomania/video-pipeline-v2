@@ -32,6 +32,7 @@ The menu lists a film's pages in the order the work goes: Make, Review, Release.
   - **Publish**: what has to be right before the upload, then YouTube's own upload screens step by step with what to paste at each, and "Mark as uploaded"; locked until the editor has seen the film (see "5. The editor's check").
   - **Shorts**: one row for each, where it stands (words, your yes, voice, video, editor) and the one next step; hear it with the free test voice, change its words, approve, record, and pick up its file and caption.
 - For every film
+  - **Trending**: what people are watching on YouTube this week or this month, and which searches are rising (see "0. Ideas").
   - **Ideas**: what to make next (see "0. Ideas").
   - **Runs**: live logs, stop, run again. A run started in a terminal or by Claude is shown while it goes too, with its output and what it has
     cost; it is stopped where it was started. While an eval runs that way, the Studio does not start the same set again.
@@ -88,6 +89,15 @@ spent on a script until you approve it. A search that stops after it was paid fo
 Ideas page. It shows what is being watched and who has told the story already. YouTube has no general trending list, so this
 looks in your niche. Its rules are kept: no score is worked out from its numbers, and what it returns is deleted after 30
 days (next time the tool or the Ideas page is opened) and stays out of Git (`projects/_ideas/cache/`). What each search wrote down is kept there too, in `searches/`, also for 30 days. The ideas are in `projects/_ideas/`, with your films.
+
+**Trending** in the Studio shows the most watched new videos of the last 7 or 30 days: in YouTube's News and politics and Education categories, for each of your
+searches, and from the channels you follow. YouTube closed its own Trending page in July 2025, and the list it still gives to programs is music, films and games, so this
+asks its search for the most watched (`tools/lib/trending.mjs`). Shorts, streams still running, and videos YouTube says are not in English are left out. It is read again when
+you open the page and the last reading is over 12 hours old, or when you press Refresh; a reading takes two of your 100 free searches a day for each search and category.
+**Rising searches**, on the same page, shows what people type into YouTube and what grows fastest. YouTube gives programs no such list, and Google Trends, which has it, asks
+programs not to read its page. So you download the CSV there (Explore, set to YouTube Search) and drop it on the page (`tools/lib/rising.mjs`). Each subject keeps its last list.
+
+**Find its history** takes a title or a search to Ideas, where you can change the words and see the cost first. The same rules hold: no score of our own, and deleted after 30 days.
 
 ### Is it still true?
 

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, useLocation, useParams } from "wouter";
+import { Link, useLocation, useParams, useSearchParams } from "wouter";
 import { ArrowRight, Bookmark, Check, ExternalLink, EyeOff, Minus, RotateCcw, Settings2, X } from "lucide-react";
 import { cn } from "cn";
 import { toast } from "sonner";
@@ -29,7 +29,7 @@ export const Sources = ({ list }: { list: Source[] }) => list.length ? <p classN
 
 // Two ways in: from the news, or from a piece of history you already like.
 function Search({ d }: { d: IdeasData }) {
-  const [from, setFrom] = useState<"news" | "history">("news"), [text, setText] = useState(""), [tube, setTube] = useState(true), t = text.trim(), news = from === "news";
+  const [from, setFrom] = useState<"news" | "history">("news"), [given] = useSearchParams(), about = given.get("about") ?? "", [text, setText] = useState(about.slice(0, 300)), [tube, setTube] = useState(true), t = text.trim(), news = from === "news";
   const { data: jobs } = useJobs(), busy = jobs?.find((j) => j.action === "find-ideas" && ["queued", "running"].includes(j.state));
   const params = news ? { ...(t ? { about: t } : {}), ...(d.setup.youtube && !tube ? { youtube: false } : {}) } : { topic: t }, bad = news ? t.length > 0 && t.length < 3 : t.length < 3;
   return (
@@ -44,14 +44,14 @@ function Search({ d }: { d: IdeasData }) {
   );
 }
 
-// What to look at on YouTube.
-function Watch({ d }: { d: IdeasData }) {
+// What to look at on YouTube, for the ideas and for Trending.
+export function Watch({ d }: { d: { settings: IdeasData["settings"]; setup: { youtube: boolean } } }) {
   const [open, setOpen] = useState(false), [searches, setS] = useState(""), [channels, setC] = useState("");
   useEffect(() => { if (open) { setS(d.settings.searches.join("\n")); setC(d.settings.channels.join("\n")); } }, [open]); // eslint-disable-line
   const list = (s: string) => s.split("\n").map((x) => x.trim()).filter(Boolean);
   return (
-    <Dialog open={open} onOpenChange={setOpen}><DialogTrigger asChild><Button variant="ghost" size="sm"><Settings2 />{d.setup.youtube ? "What to look at" : "Add YouTube"}</Button></DialogTrigger><DialogContent className="sm:max-w-[520px]"><DialogHeader><DialogTitle>What to look at on YouTube</DialogTitle><DialogDescription>The most watched videos of the last 90 days for each search, and the latest from each channel. It is free.</DialogDescription></DialogHeader>
-      {!d.setup.youtube && <Notes list={[{ level: "warn", text: "There is no YouTube key yet, so ideas come from the news alone. Create a free key for “YouTube Data API v3” in Google Cloud and add YOUTUBE_API_KEY=... to the .env file in video-pipeline-v2." }]} />}
+    <Dialog open={open} onOpenChange={setOpen}><DialogTrigger asChild><Button variant="ghost" size="sm"><Settings2 />{d.setup.youtube ? "What to look at" : "Add YouTube"}</Button></DialogTrigger><DialogContent className="sm:max-w-[520px]"><DialogHeader><DialogTitle>What to look at on YouTube</DialogTitle><DialogDescription>The most watched videos for each search, and the latest from each channel. Trending shows them, and Ideas looks at the last 90 days of them. It is free.</DialogDescription></DialogHeader>
+      {!d.setup.youtube && <Notes list={[{ level: "warn", text: "There is no YouTube key yet, so Trending is empty and ideas come from the news alone. Create a free key for “YouTube Data API v3” in Google Cloud and add YOUTUBE_API_KEY=... to the .env file in video-pipeline-v2." }]} />}
       <div className="grid gap-4"><div className="grid gap-1.5"><Label htmlFor="searches">Searches, one on each line</Label><Textarea id="searches" rows={5} value={searches} onChange={(e) => setS(e.target.value)} /></div><div className="grid gap-1.5"><Label htmlFor="channels">Channels, one on each line</Label><Textarea id="channels" rows={4} value={channels} onChange={(e) => setC(e.target.value)} placeholder="@channelname" /></div></div>
       <DialogFooter><Button onClick={async () => { try { await api("/ideas/settings", "PUT", { searches: list(searches), channels: list(channels) }); await refresh(IDEAS); setOpen(false); toast.success("Saved"); } catch (e) { toast.error((e as Error).message); } }}>Save</Button></DialogFooter></DialogContent></Dialog>
   );

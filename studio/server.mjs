@@ -16,6 +16,8 @@ import { ACTIONS, REWRITES, REWRITES_SHORTS, ROOT, Refused, capture, films, idea
 import * as jobs from "./jobs.mjs";
 import { EditError, addScene, cutFilm, editLine, editScene, editShort, filmOf as wholeFilm, filmStart, history, marksOf, ownPicture, pageFile, readLine, removeScene, rightNow, save, sayLineRight, sayRight, takeBackLineRight, takeBackRight, undo, visualsFor } from "../tools/lib/edit.mjs";
 import { IDEAS, IdeaError, keepWith, loadSettings, loadVideos, mark, saveSettings } from "../tools/lib/ideas.mjs";
+import { addRising, dropRising, loadRising } from "../tools/lib/rising.mjs";
+import { PERIODS, callsFor, loadTrending, readTrending } from "../tools/lib/trending.mjs";
 import { NoteError, addNote, answerNote, corrections, judge3d, keyOf, loadNotes, readNotes, remarks, settle } from "../tools/lib/notes.mjs";
 import { forLater, leftOf } from "../tools/lib/left.mjs";
 import { LookError, bestLook, looksOf, setBest } from "../tools/lib/looks.mjs";
@@ -215,9 +217,18 @@ const editable = (slug) => { must(slug); const j = jobs.busy(slug); if (j && REW
 // A new 3D clip has to be put in it, and those that worked count even when one of them failed.
 jobs.bus.on("job", (j) => { if ((["voice", "take"].includes(j.action) && j.state === "done") || (j.action === "three" && ["done", "failed"].includes(j.state))) setImmediate(() => replan(j.project)); });
 const replan = (slug) => (has(path.join(projectDir(slug), "audio", "captions.json")) ? jobs.add(slug, "plan", {}) : null); // a second of work, so the preview keeps up
+// What is watched on YouTube now, as it was last read. Only a press or an open page asks YouTube again.
+const pulls = {};
+function trending(period) { if (!Object.hasOwn(PERIODS, period)) throw new Refused("A week or a month"); const settings = loadSettings(ideasDir), { youtube, claude } = setup(); return { read: loadTrending(ideasDir, period, settings), calls: callsFor(settings), settings, setup: { youtube, claude } }; }
 const routes = [
   ["GET", "/api/projects", () => ({ projects: films().map(summary).sort((a, b) => b.at - a.at), setup: setup() })],
   ["GET", "/api/ideas", () => { const v = loadVideos(ideasDir), rivals = {}; for (const s of v) for (const [id, l] of Object.entries(s.rivals)) rivals[id] = l.map((x) => s.videos.find((y) => y.id === x)).filter(Boolean).map((y) => ({ ...y, read: s.at })); return { ...ideasNow(), rivals, settings: loadSettings(ideasDir), setup: setup(), films: films() }; }],
+  ["GET", "/api/trending/:period", ({ period }) => trending(period)],
+  ["POST", "/api/trending/:period", async ({ period }) => { trending(period); if (!setup().youtube) throw new Refused("There is no YouTube key yet. Add YOUTUBE_API_KEY=... to the .env file"); // one reading at a time, however many pages ask
+    pulls[period] ??= readTrending(ideasDir, period, loadSettings(ideasDir)).catch((e) => { throw new Refused(e.message); }).finally(() => { delete pulls[period]; }); await pulls[period]; return trending(period); }],
+  ["GET", "/api/rising", () => ({ lists: loadRising(ideasDir) })],
+  ["POST", "/api/rising", async (_, req) => addRising(ideasDir, await json(req))],
+  ["DELETE", "/api/rising/:id", ({ id }) => { dropRising(ideasDir, id); return { ok: true }; }],
   ["PUT", "/api/ideas/settings", async (_, req) => saveSettings(ideasDir, await json(req))],
   ["PUT", "/api/ideas/:id", async ({ id }, req) => { const { status } = await json(req); if (!["new", "saved", "dismissed"].includes(status)) throw new Refused("An idea can be saved, dismissed or put back"); mark(ideasDir, id, status); return { ok: true }; }],
   ["GET", "/api/evals", async () => ({ ...evalsOf(path.join(ROOT, "projects", EVALS)), now: JSON.parse(await capture(tool("evals/fact-check.mjs", "--words"))), kinds: ERRORS, films: films().filter((s) => !s.startsWith("_") && ["lines.json", "facts.json"].every((f) => has(path.join(projectDir(s), f)))) })],

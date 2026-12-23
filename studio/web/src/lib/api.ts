@@ -53,6 +53,8 @@ export type Idea = { id: string; found: string; status: "new" | "saved" | "dismi
 export type Rival = { id: string; title: string; channel: string; published: string; views: number | null; subscribers: number | null; minutes: number; read: string };
 export type IdeaSettings = { searches: string[]; channels: string[] };
 export type IdeasData = { ideas: Idea[]; searches: { id: string; at: string; kind: "news" | "history"; about: string; verdict: string; usd: number; found: string[] }[]; rivals: Record<string, Rival[]>; settings: IdeaSettings; setup: Setup; films: string[] };
+export type Trend = { id: string; title: string; channel: string; published: string; views: number | null; minutes: number; picture: string | null };
+export type Trending = { read: { at: string; fresh: boolean; missing: string[]; groups: { id: string; name: string; videos: Trend[] }[] } | null; calls: number; settings: IdeaSettings; setup: { youtube: boolean; claude: boolean } };
 export type ScriptData = { news: News; lines: Line[]; facts: Fact[]; sources: { id: string; title: string; url: string; publisher: string }[]; voice: "real" | "test" | null; audio: string | null; sceneLines: Record<string, string> } | null;
 export type Scene3D = { set: string; lon?: number | null; lat?: number | null; radius?: number; year?: number | null; glow?: boolean; flag?: string; view?: string; people?: boolean; crowd?: string; time?: string; style?: string; ship?: string; ships?: number; shot?: string; paper?: string; date?: string; place?: string; figure?: string; lines?: string[] };
 export type Box = [number, number, number, number];
@@ -118,6 +120,10 @@ export const useEvals = () => q<EvalsData>(["p", EVALS, "evals"], "/evals");
 export const useEvalCalls = (run: string) => q<{ whole: boolean; parts: EvalPart[] } | null>(["p", EVALS, "evalcalls", run], `/evals/calls/${run}`);
 export const useEvalLines = (film: string) => q<{ id: string; text: string }[]>(["p", film, "evallines"], `/evals/lines/${film}`, !!film);
 export const useIdeas = () => q<IdeasData>(["p", IDEAS, "ideas"], "/ideas");
+export type Search = { q: string; value: string };
+export type Searches = { id: string; about: string; rising?: { at: string; rows: Search[] }; top?: { at: string; rows: Search[] } };
+export const useRising = () => q<{ lists: Searches[] }>(["p", IDEAS, "rising"], "/rising");
+export const useTrending = (period: string) => q<Trending>(["p", IDEAS, "trending", period], `/trending/${period}`);
 // The page can be newer than the program that answers it, until that is restarted: it may not know about notes yet.
 const whole = (x: Project): Project => ({ ...x, wrong: x.wrong ?? { list: [], settled: [], closed: [] }, left: x.left ?? [] });
 export const useProject = (p: string) => useQuery<Project, ApiError>({ queryKey: ["p", p, "state"], queryFn: () => api<Project>(`/projects/${p}`), select: whole });

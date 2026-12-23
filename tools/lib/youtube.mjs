@@ -22,7 +22,7 @@ export function channelOf(text) {
 // "PT1H2M3S" -> seconds
 export const secondsOf = (d) => { const m = String(d ?? "").match(/^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/); return m ? (+m[1] || 0) * 86400 + (+m[2] || 0) * 3600 + (+m[3] || 0) * 60 + (+m[4] || 0) : 0; };
 
-async function ask(what, params, key) {
+export async function ask(what, params, key) {
   let res;
   try { res = await fetch(`${API}/${what}?${new URLSearchParams(params)}`, { headers: { "x-goog-api-key": key }, signal: AbortSignal.timeout(20000) }); }
   catch (e) { throw new Error(`YouTube could not be reached (${e.name === "TimeoutError" ? "no answer in 20 s" : "no connection"})`); }
@@ -33,7 +33,14 @@ async function ask(what, params, key) {
   if (/accessNotConfigured|SERVICE_DISABLED/i.test(reason)) throw new Error("The key's Google project does not have “YouTube Data API v3” switched on");
   throw Object.assign(new Error(`YouTube answered ${res.status}${reason ? ` (${reason})` : ""}`), { status: res.status });
 }
-const groups = (list, n) => Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, i * n + n));
+export const groups = (list, n) => Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, i * n + n));
+
+// The videos a channel put up since `after`: their ids, or null if there is no such channel.
+export async function uploadsOf(who, after, key) {
+  const found = (await ask("channels", { part: "contentDetails", ...(who.id ? { id: who.id } : { forHandle: who.handle }) }, key)).items?.[0], list = found?.contentDetails?.relatedPlaylists?.uploads; if (!list) return null;
+  const recent = await ask("playlistItems", { part: "contentDetails", playlistId: list, maxResults: 20 }, key).catch((e) => { if (e.status === 404) return {}; throw e; }); // a channel with no videos
+  return (recent.items ?? []).filter((i) => (i.contentDetails.videoPublishedAt ?? "") >= after).map((i) => i.contentDetails.videoId);
+}
 
 /**
  * { searches: ["..."], channels: ["@name"] } -> { at, videos: [{ id, title, channel, published, views, subscribers, minutes }], missing: ["@gone"] }
@@ -44,10 +51,7 @@ export async function readYouTube({ searches = [], channels = [], days = 90, key
   const after = new Date(now - days * 864e5).toISOString().slice(0, 19) + "Z", ids = new Set(), missing = [];
   for (const q of searches) for (const i of (await ask("search", { part: "id", type: "video", order: "viewCount", maxResults: 15, relevanceLanguage: "en", publishedAfter: after, q }, key)).items ?? []) if (i.id?.videoId) ids.add(i.id.videoId);
   for (const c of channels) {
-    const who = channelOf(c), found = who && (await ask("channels", { part: "contentDetails", ...(who.id ? { id: who.id } : { forHandle: who.handle }) }, key)).items?.[0], list = found?.contentDetails?.relatedPlaylists?.uploads;
-    if (!list) { missing.push(c); continue; }
-    const recent = await ask("playlistItems", { part: "contentDetails", playlistId: list, maxResults: 20 }, key).catch((e) => { if (e.status === 404) return {}; throw e; }); // a channel with no videos
-    for (const i of recent.items ?? []) if ((i.contentDetails.videoPublishedAt ?? "") >= after) ids.add(i.contentDetails.videoId);
+    const who = channelOf(c), list = who && (await uploadsOf(who, after, key)); if (!list) missing.push(c); else for (const id of list) ids.add(id);
   }
   const raw = []; for (const g of groups([...ids], 50)) raw.push(...((await ask("videos", { part: "snippet,statistics,contentDetails", id: g.join(",") }, key)).items ?? []));
   const long = raw.filter((v) => secondsOf(v.contentDetails?.duration) > 180), subs = {};

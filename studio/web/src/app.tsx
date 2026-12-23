@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, Redirect, Route, Switch, useLocation, useParams } from "wouter";
-import { Box, Clapperboard, Download, FileText, Flag, Film, FlaskConical, Gauge, LayoutGrid, Lightbulb, LoaderCircle, Menu, MonitorPlay, Scissors, ScrollText, Smartphone, Square, Upload, RefreshCw, WifiOff, Workflow } from "lucide-react";
+import { Box, Clapperboard, Download, FileText, Flag, Film, FlaskConical, Gauge, LayoutGrid, Lightbulb, LoaderCircle, Menu, MonitorPlay, Scissors, ScrollText, Smartphone, Square, TrendingUp, Upload, RefreshCw, WifiOff, Workflow } from "lucide-react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -24,6 +24,7 @@ import { Script } from "@/pages/script";
 import { Shorts } from "@/pages/shorts";
 import { Storyboard } from "@/pages/storyboard";
 import { Three } from "@/pages/three";
+import { TrendingPage } from "@/pages/trending";
 
 // One film's pages, in the order the work goes: make it, look it over, put it out.
 const GROUPS = [
@@ -60,7 +61,7 @@ function Links({ slug }: { slug?: string }) {
   return <>
     <Link href="/" className="flex h-14 shrink-0 items-center gap-2.5 px-4 font-semibold tracking-tight"><Clapperboard className="size-5 text-primary" />Studio</Link>
     <div className="flex-1 space-y-0.5 overflow-y-auto px-2 max-md:pb-4">
-      <Item to="/" on={at === "/"} icon={Film}>Films</Item><Item to="/ideas" on={at.startsWith("/ideas")} icon={Lightbulb}>Ideas</Item><Item to="/runs" on={at.startsWith("/runs")} icon={ScrollText} count={busy}>Runs</Item><Item to="/evals" on={at.startsWith("/evals")} icon={FlaskConical}>Evals</Item>
+      <Item to="/" on={at === "/"} icon={Film}>Films</Item><Item to="/trending" on={at.startsWith("/trending")} icon={TrendingUp}>Trending</Item><Item to="/ideas" on={at.startsWith("/ideas")} icon={Lightbulb}>Ideas</Item><Item to="/runs" on={at.startsWith("/runs")} icon={ScrollText} count={busy}>Runs</Item><Item to="/evals" on={at.startsWith("/evals")} icon={FlaskConical}>Evals</Item>
       {slug && <><div className="truncate px-2.5 pt-5 pb-1.5 text-[13px] font-medium" title={slug}>{slug}</div><ProjectItems slug={slug} page={page} /></>}
     </div>
     <Dock />
@@ -109,7 +110,7 @@ export function App() {
         {!online && <div role="alert" className="flex items-center gap-2 bg-warn px-4 py-1.5 text-[13px] font-medium text-background"><WifiOff className="size-4" />The Studio has stopped. Start it again with npm run studio. Running jobs carry on.</div>}
         {online && outdated && <div role="status" className="flex items-center gap-2 bg-warn px-4 py-1.5 text-[13px] font-medium text-background"><RefreshCw className="size-4" />The Studio was updated. Restart it to use the new version: press Ctrl-C in its terminal, then run npm run studio.</div>}
         <Switch>
-          <Route path="/"><div className="overflow-y-auto"><Projects /></div></Route><Route path="/ideas/:id?"><Ideas /></Route><Route path="/runs/:id?"><Runs /></Route><Route path="/evals/:set?"><div className="overflow-y-auto"><Evals /></div></Route>
+          <Route path="/"><div className="overflow-y-auto"><Projects /></div></Route><Route path="/trending/:what?"><div className="overflow-y-auto"><TrendingPage /></div></Route><Route path="/ideas/:id?"><Ideas /></Route><Route path="/runs/:id?"><Runs /></Route><Route path="/evals/:set?"><div className="overflow-y-auto"><Evals /></div></Route>
           <Route path="/film/:slug/:page?/:sel?"><ProjectPage /></Route><Route><Redirect to="/" /></Route>
         </Switch>
       </main></div></RunProvider>
