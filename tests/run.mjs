@@ -29,7 +29,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "selftest-")), slug = path.bas
 const made = [path.join(root, "remotion", "public", slug), path.join(root, "out", "package", slug)]; // what the tools write outside the project
 const shown = path.join(root, "out", "selftest"), expectedFile = path.join(here, "expected", "shots.json");
 const P = (...a) => path.join(project, ...a), J = (f) => JSON.parse(fs.readFileSync(f, "utf8")), W = (f, x) => fs.writeFileSync(f, JSON.stringify(x, null, 2));
-const env = { ...process.env, SELFTEST_DIR: tmp, NODE_OPTIONS: `--import=${pathToFileURL(path.join(here, "stand-ins.mjs"))}`, ANTHROPIC_API_KEY: "test", ELEVENLABS_API_KEY: "test", EUROPEANA_API_KEY: "", ARCHIVE_WAITS: "0,0", PYTHONDONTWRITEBYTECODE: "1" };
+const env = { ...process.env, SELFTEST_DIR: tmp, NODE_OPTIONS: `--import=${pathToFileURL(path.join(here, "stand-ins.mjs"))}`, ANTHROPIC_API_KEY: "test", ELEVENLABS_API_KEY: "test", EUROPEANA_API_KEY: "", NATIONAL_ARCHIVES_API_KEY: "", ARCHIVE_WAITS: "0,0", ARCHIVE_PAUSE: "0", PYTHONDONTWRITEBYTECODE: "1" };
 for (const k of ["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_PROFILE"]) delete env[k];
 
 const running = new Set();
@@ -775,9 +775,73 @@ async function busyFilm() {
   is("a busy archive is left alone after two, while the other is asked everything", [requests("commons", at3).length, requests("archive", at3).length], [10, 8]);
   const at4 = path.join(tmp, "slow"); fs.mkdirSync(at4); const told = await sh("node", ["--input-type=module", "-e", `const { askAgain } = await import(${JSON.stringify(pathToFileURL(path.join(root, "tools/lib/archive-film.mjs")).href)}); const w = ["a b", "c d", "e f"].map((query) => ({ query, source: "Wikimedia Commons", years: null })); console.log("=>" + (await askAgain(w, () => {}, [0, 0, 0])).length);`], { env: { ...env, SELFTEST_DIR: at4, SELFTEST_FILM: "slow" } });
   is("an archive that says we ask too much is asked once, and then left alone", [told.split("=>")[1].trim(), requests("commons", at4).length], ["3", 1]);
+  // Its search refuses, and its lists by subject answer: read under the name Commons files by, and told apart from a search.
+  const lists = async (film) => { const at = path.join(tmp, film); fs.mkdirSync(at); const out = await sh("node", ["--input-type=module", "-e", `const { findFilm } = await import(${JSON.stringify(pathToFileURL(path.join(root, "tools/script-agent/film.mjs")).href)}); const s = (subject, queries) => ({ subject, line_ids: ["L1"], year: null, years: [1910, 1916], queries }), give = { subjects: [s("x", ["digging ships"]), s("y", ["nobody filed"])], read: [{ subject: "T1", film: 0, shows: "period", quote: "Videos of the Panama Canal", place: "", name: "", what: "w" }] }; let found; const r = await findFilm({ topic: "t", lines: [{ id: "L1", text: "t" }], facts: [], want: 1, once: async (n, make) => give[n] ?? (found = await make()) }); console.log("=>" + JSON.stringify({ all: found.by.T1.map((f) => [f.title, f.filed]), r }));`], { env: { ...env, SELFTEST_DIR: at, SELFTEST_FILM: film } }); return { ...JSON.parse(out.split("=>")[1]), asked: requests("commons-lists", at), blocked: requests("BLOCKED", at) }; };
+  const [read, cut] = await Promise.all([lists("lists"), lists("lists-stop")]);
+  is("when the search of Commons refuses, its lists by subject are read", [read.all, read.r.films.map((f) => f.film.title), read.blocked], [[["Scavo del canale, 1913", "Videos of the Panama Canal"]], ["Scavo del canale, 1913"], []]);
+  is("which is told apart from a search, and does not hold up the shots", [read.r.listed, read.r.waiting, read.r.lost, read.r.none], [[w("T1", "digging ships"), w("T2", "nobody filed")], undefined, undefined, [{ subject: "y", why: "nothing in the lists of Wikimedia Commons, whose search did not answer, or in the other archives" }]]);
+  is("a list is read once, and lists that do not exist are not opened", read.asked.filter((r) => r.list).map((r) => r.list), ["Videos of the Panama Canal", "Panama Canal"]);
+  is("Commons asking us to stop ends it at once, and the searches still wait", [cut.asked.length, cut.r.waiting.length, cut.r.listed], [2, 2, undefined]);
   is("a film that never looked has nothing to ask again", await refused(() => go(tmp, "late", "--film-again"), /./), true);
   is("nothing here asked for the internet", [...requests("BLOCKED", dir), ...requests("BLOCKED", on)], []);
   fs.rmSync(on, { recursive: true, force: true });
+}
+
+// The US National Archives: found by rule, and nothing of what they say is kept.
+async function usArchives() {
+  const at = path.join(tmp, "us-archives"), S = (f) => path.join(at, f), my = { env: { ...env, SELFTEST_DIR: at, NATIONAL_ARCHIVES_API_KEY: "test-key" } }, go = (file, ...a) => sh("node", [path.join(root, "tools/assets", file), "--project", at, ...a], my); fs.mkdirSync(at);
+  W(S("scenes.json"), { scenes: [{ id: "C1-S1", line_id: "L1", visual: "archive_photo", asset_query: "John Hay portrait 1903", asset_needed: "x", footage_query: "John Hay", footage_years: [1900, 1910] }] });
+  const said = await go("search.mjs", "--archives"), found = () => J(S("assets/candidates.json"))["C1-S1"].found, plan = () => J(S("assets/plan.json"))["C1-S1"];
+  is("a photo of the US National Archives is kept as a number and an address", found(), [{ kind: "photo", source: "US National Archives", naid: 1, title: "National Archives Identifier 1", page: "https://catalog.archives.gov/id/1", url: "https://catalog.archives.gov/id/1", licence: "No known restrictions", by_hand: true }]);
+  is("you pick it, not the search", plan().pick, null);
+  is("their notice is shown", /not endorsed or certified by the National Archives/.test(said), true);
+  W(S("assets/plan.json"), { "C1-S1": { pick: 0, manual: true } });
+  const again = await go("search.mjs"); is("your pick follows its picture when other finds come before it", [found().length > 1, found()[plan().pick].naid], [true, 1]);
+  is("a file of theirs is left for you to save, with where to put it", /Save the picture from https:\/\/catalog\.archives\.gov\/id\/1 as .*C1-S1\.jpg/.test(await go("search.mjs", "--download")), true);
+  is("and is not fetched", requests("download", at).length, 0);
+  fs.copyFileSync(P("photo.jpg"), S("assets/C1-S1.jpg")); await go("search.mjs", "--download");
+  is("saved by you, it is used and credited", J(S("assets/assets.json"))["C1-S1"], { images: ["C1-S1.jpg"], credit: "National Archives Identifier 1. US National Archives, No known restrictions" });
+  const film = await go("footage.mjs"), f = J(S("assets/footage.json"))["C1-S1"]; is("film of theirs is listed the same way, and picked by you", [f.found.map((c) => c.naid), f.pick], [[11], null]);
+  const files = fs.readdirSync(at, { recursive: true }).filter((n) => fs.statSync(S(n)).isFile() && !/\.jpg$/.test(n)); is("nothing they say is written down or printed", [files.filter((n) => /zebra/i.test(fs.readFileSync(S(n), "utf8"))), /zebra/i.test(said + again + film)], [[], false]);
+  const look = JSON.parse((await sh("node", ["--input-type=module", "-e", `const m = await import(${JSON.stringify(pathToFileURL(path.join(root, "tools/lib/national-archives.mjs")).href)}); console.log(JSON.stringify([await m.lookUp([{ naid: 1, kind: "photo" }]), await m.lookUp([{ naid: 1, kind: "photo" }], ""), await m.searchArchives("John Hay", { key: "", fits: () => 1 })]));`], my)).trim());
+  is("a page that is open can ask for the words again, of those records only", [Object.keys(look[0]), look[0][1].title, look[0][1].thumb], [["1"], "John Hay, zebra", "https://catalog.archives.gov/zebra/1.jpg"]); is("without a key nothing is asked", look.slice(1), [{}, []]);
+  const asked = requests("us-archives", at); is("the key goes as a header, never in an address", [asked.every((r) => r.key), asked.some((r) => r.keyInAddress), requests("BLOCKED", at)], [true, false, []]);
+}
+
+// Another picture is picked after one was downloaded: the file and the credit change together, or neither does.
+async function changedPick() {
+  const at = path.join(tmp, "changed-pick"), S = (f) => path.join(at, f), my = { env: { ...env, SELFTEST_DIR: at } }, go = (file, ...a) => sh("node", [path.join(root, "tools", file), ...a, "--project", at], my); fs.mkdirSync(S("assets"), { recursive: true });
+  const photo = (name, ext = "jpg") => ({ title: `${name}.${ext}`, source: "Wikimedia Commons", artist: name, licence: "Public domain", url: `https://upload.wikimedia.org/${name}.${ext}`, page: `https://commons.wikimedia.org/wiki/${name}`, bytes: 1000 }), theirs = { ...photo("Theirs"), url: "https://catalog.archives.gov/id/1", page: "https://catalog.archives.gov/id/1", source: "US National Archives", naid: 1, by_hand: true };
+  W(S("scenes.json"), { scenes: [{ id: "C1-S1", line_id: "L1", visual: "archive_photo", asset_query: "x", asset_needed: "x" }] }); W(S("assets/candidates.json"), { "C1-S1": { found: [photo("Ann"), photo("Bob"), photo("Cy", "png"), theirs] } }); W(S("assets/plan.json"), { "C1-S1": { pick: 0 } }); fs.copyFileSync(P("photo.jpg"), S("photo.jpg"));
+  const pick = (n) => W(S("assets/plan.json"), { "C1-S1": { ...J(S("assets/plan.json"))["C1-S1"], pick: n } }), yes = () => go("approve.mjs", "pictures", "--yes"), get = () => go("assets/search.mjs", "--download"), shown = () => J(S("assets/assets.json"))["C1-S1"], fetched = () => requests("download", at).map((r) => r.file), credits = () => fs.readFileSync(S("assets/CREDITS.md"), "utf8").match(/wiki\/\w+|id\/1/g);
+  await yes(); await get(); pick(1);
+  const refused = await get().then(() => "", (e) => e.message); is("another pick is not fetched before you approve it", [/approve/i.test(refused), fetched(), shown().credit.slice(0, 4)], [true, ["Ann.jpg"], "Ann."]);
+  await yes(); await get(); is("once approved, the new picture takes the place of the old one, with its own credit", [fetched(), shown(), credits()], [["Ann.jpg", "Bob.jpg"], { images: ["C1-S1.jpg"], credit: "Bob. Public domain, via Wikimedia Commons" }, ["wiki/Bob"]]);
+  await get(); is("the same pick is not fetched twice", fetched().length, 2);
+  pick(2); await yes(); await get(); is("so it does when it is another kind of file", [fetched()[2], shown().images], ["Cy.png", ["C1-S1.png"]]);
+  pick(3); const wait = await get(); is("the old file is never credited to a picture you still have to save yourself", [/still the earlier picture/.test(wait), shown().credit.slice(0, 3), credits()], [true, "Cy.", ["wiki/Cy"]]);
+  fs.appendFileSync(S("assets/C1-S1.png"), "new"); await get(); is("saved over the old one, it is used", [credits(), fetched().length], [["id/1"], 3]);
+  const old = J(S("assets/plan.json")); delete old["C1-S1"].got; old["C1-S1"].pick = 0; W(S("assets/plan.json"), old); is("a film from before this is told by its credits", (await import(path.join(root, "tools/lib/approvals.mjs"))).picturesWaiting(at).map((w) => w.title), ["Ann.jpg"]);
+}
+
+// The photo search of Commons refuses, and its lists by subject answer.
+async function busyPhotos() {
+  const run = async (mode) => {
+    const at = path.join(tmp, `photos-${mode}`), S = (f) => path.join(at, f), shot = (id, asset_query, asset_needed = asset_query) => ({ id, line_id: "L1", visual: "archive_photo", asset_query, asset_needed }); fs.mkdirSync(at);
+    W(S("scenes.json"), { scenes: [shot("C1-S1", "John Hay portrait 1903"), shot("C1-S2", "Sir Paul Reed engineer"), shot("C1-S3", "steam shovel Culebra Cut 1912"), shot("C1-S4", "Thomas Grey"), shot("C1-S5", "John Hay portrait 1903"), shot("C1-S6", "John Hay", "John Hay, 1950"), shot("C1-S7", "John Hay Bogota 1903"), shot("C1-S8", "Gatun Locks 1912")] });
+    const said = await sh("node", [path.join(root, "tools/assets/search.mjs"), "--project", at], { env: { ...env, SELFTEST_DIR: at, SELFTEST_PHOTO: mode } }), c = Object.fromEntries(Object.entries(J(S("assets/candidates.json"))).sort(([a], [b]) => a.localeCompare(b)));
+    return { said, c, titles: Object.values(c).map((x) => x.found.map((f) => f.title)), marks: Object.values(c).map((x) => (x.waiting ? "waits" : x.listed ? "lists" : "")), asked: requests("photo-lists", at), searches: requests("commons", at).length, blocked: requests("BLOCKED", at), page: fs.readFileSync(S("assets/review.html"), "utf8") };
+  };
+  const [read, cut, much] = await Promise.all([run("lists"), run("stop"), run("much")]), opened = read.asked.filter((r) => r.list).map((r) => r.list);
+  is("when the photo search of Commons refuses, its lists by subject are read", [read.titles[0], read.titles[4], read.marks], [["John Hay, 1903.jpg"], ["John Hay, 1903.jpg"], Array(8).fill("lists")]);
+  is("a list that holds little leads to the lists under it", read.c["C1-S8"].found.map((f) => [f.title, f.filed]), [["Gatun Locks, 1912.jpg", "Building of Gatun Locks"]]);
+  is("nor is a photo from another time, or one without the other name that was asked for", [read.titles[5], read.titles[6]], [[], []]);
+  is("a photo from a list says which, and has to show most of what was asked", [read.c["C1-S3"].found.map((f) => [f.title, f.filed]), /In the list: Culebra Cut in 1912/.test(read.page)], [[["Steam shovel at work.jpg", "Culebra Cut in 1912"]], true]);
+  is("a man of the same name is not taken for the one asked for", [read.titles[1], read.titles[3], opened.sort()], [[], [], ["Building of Gatun Locks", "Culebra Cut", "Culebra Cut in 1912", "Gatun Locks", "John Hay"]]);
+  is("after two searches without an answer the photo search is left alone", read.searches <= 12, true);
+  is("a photo nobody could look up is not called missing", [cut.marks, cut.asked.length, /Not searched yet/.test(cut.page), /not "nothing found"/.test(cut.said)], [Array(8).fill("waits"), 2, true, true]);
+  is("and one who asks too much does not ask for the lists either", [much.marks, much.asked.length], [Array(8).fill("waits"), 0]);
+  is("looking for photos in the lists asks for nothing else", [...read.blocked, ...cut.blocked, ...much.blocked], []);
 }
 
 async function assets() {
@@ -1226,7 +1290,7 @@ try {
     await step("What was asked", asked);
     await step("Eval of the fact-checker", evals);
     await step("Lines nobody has checked", linesChecked);
-    const both = await Promise.all([step("Archive pictures", assets), step("Voice", voice), step("Limit, going on, own changes", limits), step("Story", story), step("Archive film", realFilm), step("Busy archives", busyFilm)]);
+    const both = await Promise.all([step("Archive pictures", assets), step("Voice", voice), step("Limit, going on, own changes", limits), step("Story", story), step("Archive film", realFilm), step("Busy archives", busyFilm), step("Busy photo search", busyPhotos), step("US National Archives", usArchives), step("Another picture picked", changedPick)]);
     if (both.every(Boolean) && await step("Plan", plan)) {
       await step("Notes and corrections", notes);
       await step("Changes to a shot", shots); await step("Blender, when it fails", blender);

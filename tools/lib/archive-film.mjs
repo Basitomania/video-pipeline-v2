@@ -116,14 +116,13 @@ export async function internetArchive(query, years, { open: most = 10 } = {}) {
   return out;
 }
 
-export async function commonsVideo(query) {
-  const u = "https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=10"
-    + `&gsrsearch=${encodeURIComponent(`${words(query).join(" ")} filetype:video`)}&prop=imageinfo&iiprop=url|size|mime|extmetadata`;
-  const r = await get(u);
+const COMMONS = "https://commons.wikimedia.org/w/api.php?action=query&format=json", FILE_INFO = "&prop=imageinfo&iiprop=url|size|mime|extmetadata";
+export const commonsVideo = async (query) => commonsFilms(await get(`${COMMONS}&generator=search&gsrnamespace=6&gsrlimit=10&gsrsearch=${encodeURIComponent(`${words(query).join(" ")} filetype:video`)}${FILE_INFO}`));
+function commonsFilms(r) {
   const out = [];
   for (const p of Object.values(r?.query?.pages ?? {})) {
     const ii = p.imageinfo?.[0], m = ii?.extmetadata ?? {};
-    if (!ii || !/^(video|application\/ogg)/.test(ii.mime ?? "video")) continue;
+    if (!ii || !/^(video|application\/ogg)/.test(ii.mime ?? "video") || (ii.mime === "application/ogg" && !ii.height)) continue; // an ogg without a picture is sound
     const lic = m.LicenseShortName?.value ?? "";
     const rank = /public domain|cc0|no restrictions/i.test(lic) ? 0 : /^cc by(-sa)? /i.test(lic + " ") && !/nc|nd/i.test(lic) ? 1 : 9;
     if (rank >= 9) continue;
@@ -236,13 +235,55 @@ export async function askAgain(waiting, take, waits = WAITS) {
   } finally { net.tries = tries; net.quiet = false; }
   return left;
 }
+// Commons also files its film in lists by subject ("Videos of ..."), and gives those out when its search has no time. Read when
+// a search got no answer: slowly, one request every PAUSE seconds (ARCHIVE_PAUSE), and no further once Commons asks us to stop.
+// A list is not a search: film that is filed elsewhere is missed, so what was looked up this way is told apart (`listed`).
+// Gives { listed, left }: the searches whose lists were read, or have none, and those that still have no answer at all.
+const PAUSE = Number(process.env.ARCHIVE_PAUSE ?? 5), FILM = /\.(webm|og[gv]|mpe?g)$/i, once = (list) => [...new Set(list)], cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+// Reads the lists of Commons, for film here and for photos in tools/assets/lists.mjs. `shut()`: it asked us to stop, or no longer answers.
+export const AT_ONCE = 50;
+export function commonsLists() {
+  const read = new Map(); let shut = false;
+  const say = async (q) => { for (const wait of shut ? [] : [PAUSE, PAUSE * 12]) { await sleep(Math.max(wait, net.after) * 1000); net.after = 0; const r = await get(COMMONS + q); if (r) return r; if (net.after > PATIENCE) break; } shut = true; return null; };
+  const batches = async (names, q) => { const out = []; for (let i = 0; i < names.length && !shut; i += AT_ONCE) out.push(await say(`${q}&titles=${encodeURIComponent(names.slice(i, i + AT_ONCE).join("|"))}`)); return out.flatMap((r) => (r ? [r] : [])); };
+  return { say, batches, read, shut: () => shut,
+    // Which of these lists exist and hold something.
+    there: async (names) => new Set((await batches(once(names).map((n) => `Category:${n}`), "&prop=categoryinfo")).flatMap((r) => Object.values(r.query?.pages ?? {})).filter((p) => p.categoryinfo?.size > 0).map((p) => p.title.slice(9))),
+    // What stands in one: files and the lists under it. Asked for once.
+    open: async (name) => { if (!read.has(name)) { const r = await say(`&list=categorymembers&cmtype=file|subcat&cmlimit=500&cmtitle=${encodeURIComponent(`Category:${name}`)}`); if (!r) return { files: [], under: [] };
+      const all = (r.query?.categorymembers ?? []).map((m) => m.title); read.set(name, { files: all.filter((t) => t.startsWith("File:")), under: all.filter((t) => t.startsWith("Category:")).map((t) => t.slice(9)) }); } return read.get(name); } };
+}
+// While a list is read every request is made once and quietly: the reader above does the waiting.
+export async function quietly(work) { const { tries } = net; net.tries = 1; net.quiet = true; try { return await work(); } finally { net.tries = tries; net.quiet = false; } }
+export async function fromLists(waiting, take) {
+  const mine = waiting.filter((w) => w.source === "Wikimedia Commons" && !w.query.includes("|")); if (!mine.length || net.slow || net.after > PATIENCE) return { listed: [], left: waiting };
+  const { batches, there: exist, open, read, shut } = commonsLists();
+  return quietly(async () => {
+    console.log("  The search of Wikimedia Commons does not answer; reading its lists by subject instead, which takes a few minutes");
+    // The name a thing goes by: Wikipedia sends "Idlewild Airport" on to "John F. Kennedy International Airport", and Commons files by that.
+    const asked = once(mine.map((w) => cap(w.query))), wiki = await get(`https://en.wikipedia.org/w/api.php?action=query&format=json&redirects=1&titles=${encodeURIComponent(asked.slice(0, AT_ONCE).join("|"))}`);
+    const goes = Object.fromEntries([...(wiki?.query?.normalized ?? []), ...(wiki?.query?.redirects ?? [])].map((x) => [x.from, x.to])), named = (n) => { for (let i = 0; i < 3 && goes[n]; i++) n = goes[n]; return n; };
+    const listsOf = (w) => once([cap(w.query), named(cap(w.query))]).flatMap((n) => [`Videos of ${n}`, `Videos of the ${n}`, n]);
+    const there = await exist(mine.flatMap(listsOf));
+    // What stands in a list, and in the lists of film under it.
+    const filmLists = async (name) => [name, ...(await open(name)).under.filter((t) => /^(videos|films|newsreels)\b/i.test(t)).slice(0, 3)];
+    const of = new Map(); for (const w of mine) { const got = new Map(); for (const name of listsOf(w).filter((n) => there.has(n))) for (const l of await filmLists(name)) for (const t of (await open(l)).files) if (FILM.test(t) && !got.has(t)) got.set(t, l);
+      // Of a long list, the films whose title names a fitting year first.
+      const fits = (t) => (w.years && [...t.matchAll(/\b(1[89]\d\d|20\d\d)\b/g)].some((m) => +m[1] >= w.years[0] && +m[1] <= w.years[1]) ? 0 : 1); of.set(w, [...got].sort(([a], [b]) => fits(a) - fits(b)).slice(0, AT_ONCE)); }
+    const films = new Map((await batches(once([...of.values()].flat().map(([t]) => t)), FILE_INFO)).flatMap(commonsFilms).map((c) => [c.id, c]));
+    for (const [w, titles] of of) take(w, rank(w.query, w.years, titles.flatMap(([t, l]) => (films.has(t) ? [{ ...films.get(t), filed: l }] : []))));
+    console.log(`  ${read.size} list${read.size === 1 ? "" : "s"} read, ${films.size} film${films.size === 1 ? "" : "s"} in ${read.size === 1 ? "it" : "them"}${shut() ? "; Commons asked us to stop before the end" : ""}`);
+    return shut() ? { listed: [], left: waiting } : { listed: mine, left: waiting.filter((w) => !mine.includes(w)) };
+  });
+}
 export const rank = (query, years, list) => list.map((c) => ({ ...c, score: +score(query, c, years).toFixed(2) })).sort((a, b) => b.score - a.score);
 // Does its record speak of what was looked for? An archive also answers with whatever has the words somewhere out of sight.
-export const near = (c, queries) => queries.some((q) => { const w = words(q), t = new Set(words(`${c.title} ${c.description ?? ""} ${c.shotlist ?? ""}`)); return w.length > 0 && w.filter((x) => t.has(x)).length / w.length > 0.5; });
+// What Commons itself filed under the subject does, in whatever language it is described.
+export const near = (c, queries) => !!c.filed || queries.some((q) => { const w = words(q), t = new Set(words(`${c.title} ${c.description ?? ""} ${c.shotlist ?? ""}`)); return w.length > 0 && w.filter((x) => t.has(x)).length / w.length > 0.5; });
 
 // ---------------------------------------------------------------- what may be planned with
 const bare = (s) => String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean).join(" ");
-const record = (c) => ` ${bare(`${c.title} ${c.description ?? ""} ${c.shotlist ?? ""}`)} `;
+const record = (c) => ` ${bare(`${c.title} ${c.description ?? ""} ${c.shotlist ?? ""} ${c.filed ?? ""}`)} `;
 
 // The years a film may be from: its date, and any other its title names.
 const yearsOf = (c) => (c.year ? [...new Set([c.year, ...[...c.title.matchAll(/(?<!\d)(1[89]\d\d|20\d\d)(?!\d)/g)].map((m) => +m[1]).filter((y) => Math.abs(y - c.year) > 1)])].sort((a, b) => a - b) : []);
@@ -294,7 +335,7 @@ export function settleFilm(subjects, read, was = []) {
       films.push({ id: `A${films.length + 1}`, subject: s.subject, line_ids: [...s.line_ids], kind, year: c.year, place, label: kind === "event" ? `Filmed in ${c.year}` : labelOf(c, r, place, when),
         what: r.what.trim(), quote: r.quote.trim(), query: s.query, years: s.years, shots: (c.seconds ?? 0) >= LONG ? TIMES : 1, film: c });
     }
-    if (!n) none.push({ subject: s.subject, why: s.waiting ? `not known yet: ${s.waiting} of its searches got no answer` : s.found.length ? "nothing that was found could be used" : "the archives have nothing on it", ...(s.waiting ? { waiting: s.waiting } : {}) });
+    if (!n) none.push({ subject: s.subject, why: s.waiting ? `not known yet: ${s.waiting} of its searches got no answer` : s.found.length ? "nothing that was found could be used" : s.listed ? "nothing in the lists of Wikimedia Commons, whose search did not answer, or in the other archives" : "the archives have nothing on it", ...(s.waiting ? { waiting: s.waiting } : {}) });
   }
   const named_ = Object.fromEntries(was.map((f) => [f.film.url, f.id])); let last = Math.max(0, ...was.map((f) => +f.id.slice(1)));
   for (const f of films) f.id = named_[f.film.url] ?? `A${was.length ? ++last : f.id.slice(1)}`;

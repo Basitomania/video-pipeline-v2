@@ -68,12 +68,21 @@ const scenesOf = (project) => (has(path.join(project, "scenes.json")) ? J(path.j
 const listFile = (project, name) => { const f = path.join(project, "assets", name); return has(f) ? J(f) : {}; };
 export const pictureName = (id, f) => `${id}.${f.kind === "page" ? "jpg" : f.url.split("?")[0].split(".").pop().toLowerCase().replace("jpeg", "jpg")}`;
 export const pictureKey = (id, f) => `picture ${id} ${f.url}`;
+// Whether the file a scene shows was downloaded for another pick than the one it has now. The download step notes where each file
+// came from (`got` in plan.json: { url, print }); for a film from before that, CREDITS.md tells it,
+// when it names another of the pictures found for this scene.
+export function otherPick(project, id, p, found, assets = listFile(project, "assets.json")) {
+  const f = found[p.pick], shown = assets[id]?.images ?? []; if (!f || !shown.length || shown.some((n) => /\.own\d+\./.test(n))) return false;
+  if (p.got) return p.got.url !== f.url;
+  const cf = path.join(project, "assets", "CREDITS.md"), said = has(cf) ? fs.readFileSync(cf, "utf8").split("\n").filter((l) => l.startsWith(`- ${id}: `)) : [];
+  const names = (x) => said.some((l) => l.endsWith(` ${x.page}`)); return !names(f) && found.some(names);
+}
 // A picked picture is wanted unless it is here already, or the scene shows another you gave it.
 export function picturesWaiting(project) {
   const plan = listFile(project, "plan.json"), cand = listFile(project, "candidates.json"), assets = listFile(project, "assets.json"), here = (f) => has(path.join(project, "assets", f)), real = new Set(scenesOf(project).map((s) => s.id));
   return Object.entries(plan).flatMap(([id, p]) => {
-    const f = p.pick == null ? null : cand[id]?.found?.[p.pick]; if (!f || !real.has(id) || here(pictureName(id, f))) return [];
-    if (assets[id]?.images?.length && assets[id].images.every(here)) return [];
+    const f = p.pick == null ? null : cand[id]?.found?.[p.pick]; if (!f || f.by_hand || !real.has(id)) return [];
+    if (!otherPick(project, id, p, cand[id].found, assets) && (here(pictureName(id, f)) || (assets[id]?.images?.length && assets[id].images.every(here)))) return [];
     return [{ key: pictureKey(id, f), scene: id, title: f.title, from: f.source, licence: f.licence, mb: f.bytes ? +(f.bytes / 1048576).toFixed(1) : null, page: f.page ?? f.url }];
   });
 }

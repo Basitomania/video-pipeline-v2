@@ -20,7 +20,8 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { startRun } from "../lib/runlog.mjs";
 import { MAX_FILM_MB as MAX_MB, filmWaiting, requireDownloads } from "../lib/approvals.mjs";
-import { get, net, searchFilm, unfit } from "../lib/archive-film.mjs";
+import { get, net, score, searchFilm, unfit } from "../lib/archive-film.mjs";
+import { NOTICE, archivesKey, searchArchives } from "../lib/national-archives.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const args = process.argv.slice(2);
@@ -44,20 +45,24 @@ const store = fs.existsSync(path.join(dir, "footage.json")) ? J(path.join(dir, "
 
 if (!args.includes("--download")) {
   if (!scenes.length) { console.log('No footage scenes (visual "archive_footage", or a scene with "footage_query").'); process.exit(0); }
+  let asked = false;
   for (const s of scenes) {
     const query = s.footage_query ?? s.asset_query ?? s.asset_needed ?? s.description;
     const years = s.footage_years ?? null;
     if (years && Math.max(...years) < 1895) { console.log(`${s.id}: ${years.join("-")} is before film existed; skipped (the photo stays)`); continue; }
     const it = planned.find((f) => f.id === s.footage_film), as = (f) => ({ ...f.film, label: f.label, shows: f.what });
     const found = it ? [it, ...planned.filter((f) => f !== it && f.subject === it.subject)].map(as) : await searchFilm(query, years);
+    // The US National Archives: only the number and the address of a film are kept, so it is for you to look at and to pick.
+    if (!it && archivesKey()) { const theirs = await searchArchives(query, { kind: "film", years, fits: (r) => (score(query, { ...r, rank: 0 }) > 0.5 ? score(query, { ...r, rank: 0 }) : 0) }); if (theirs) found.push(...theirs); else net.lost++; asked = true; }
     // Only a film whose rights and date hold is picked unasked. The others are listed, for you to judge.
-    const prev = store[s.id], best = found.findIndex((c) => it || !unfit(c, years));
+    const prev = store[s.id], best = found.findIndex((c) => it || (!c.naid && !unfit(c, years)));
     store[s.id] = { query, years, found, pick: prev?.manual ? prev.pick : best < 0 ? null : best, ...(prev?.segment ? { segment: prev.segment } : {}), ...(prev?.manual ? { manual: true } : {}) };
     console.log(`${s.id}: "${query}"${years ? ` ${years.join("-")}` : ""}`);
-    found.forEach((c, i) => console.log(`  ${i === store[s.id].pick ? "*" : " "}${i} ${c.year ?? "n.d."} ${c.title.slice(0, 70)} | ${c.licence} | ${c.mb ? `${c.mb} MB` : "size not given"}${c.seconds ? `, ${Math.round(c.seconds / 60)} min` : ""} | ${c.page}${(it ? "" : unfit(c, years)) ? `\n      ! ${unfit(c, years)}` : ""}${c.label ? `\n      on screen: ${c.label}` : ""}${c.by_hand && i === store[s.id].pick ? `\n      ${byHand(s.id, c)}` : ""}${c.description ? `\n      ${c.description.slice(0, 140)}` : ""}`));
+    found.forEach((c, i) => console.log(c.naid ? `  ${i === store[s.id].pick ? "*" : " "}${i} ${c.title} | ${c.licence} | look at it: ${c.page}` : `  ${i === store[s.id].pick ? "*" : " "}${i} ${c.year ?? "n.d."} ${c.title.slice(0, 70)} | ${c.licence} | ${c.mb ? `${c.mb} MB` : "size not given"}${c.seconds ? `, ${Math.round(c.seconds / 60)} min` : ""} | ${c.page}${(it ? "" : unfit(c, years)) ? `\n      ! ${unfit(c, years)}` : ""}${c.label ? `\n      on screen: ${c.label}` : ""}${c.by_hand && i === store[s.id].pick ? `\n      ${byHand(s.id, c)}` : ""}${c.description ? `\n      ${c.description.slice(0, 140)}` : ""}`));
     if (!found.length) console.log("  (nothing usable found)");
   }
   save(path.join(dir, "footage.json"), store);
+  if (asked) console.log(`\n${NOTICE}`);
   if (net.lost) console.warn(`\n${net.lost} search${net.lost > 1 ? "es" : ""} got no answer, so there may be more than this; run it again later.`);
   console.log(`\nWrote assets/footage.json. Nothing downloaded. If the picks are right: node tools/approve.mjs film --project ${opt("--project")}, then run with --download.`);
   process.exit(0);

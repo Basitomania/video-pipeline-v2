@@ -665,7 +665,7 @@ ${JSON.stringify(writerFacts)}
 const spoken = chapters.flatMap((c) => finalLines(c)), spokenSeconds = spoken.reduce((n, l) => n + words(l.text), 0) * 60 / 140;
 const shotless = !chapters.some((c) => has(cdir(c, "scenes.json"))), searched = has("archive-film.json") ? load("archive-film.json") : null; // no shot is planned yet: film can still shape the plan
 // A run that stopped for want of an answer asks once more before it goes on; "--go-on" does without.
-const askMore = !!searched?.waiting?.length && !("go-on" in args) && (filmAgain || (asks && shotless));
+const askMore = !("go-on" in args) && ((filmAgain && !!searched?.listed?.length) || (!!searched?.waiting?.length && (filmAgain || (asks && shotless))));
 if (asks && (askMore || (!searched && !filmAgain && (from <= STAGES.indexOf("scenes") || shotless)))) {
   const last = lastYear([...spoken.map((l) => l.text), ...facts.facts.map((f) => f.when ?? "")]), share = mix ? filmMost(mix) : 5; // the most it may come to, if that much is found
   const skip = share <= 0 ? "The target for archive film is 0%." : last && last < FIRST_FILM ? `The story ends in ${last}, before there was film.` : "";
@@ -677,6 +677,7 @@ if (asks && (askMore || (!searched && !filmAgain && (from <= STAGES.indexOf("sce
     save("archive-film.json", { ...r, ...(searched?.went_on ? { went_on: true } : {}) });
     for (const f of r.films) console.log(`  ${f.id} ${f.label}: ${f.film.title.slice(0, 70)} (${f.film.licence})`);
     for (const n of r.none) console.log(`  ${n.subject}: ${n.why}`);
+    if (r.listed?.length) console.log(`  ${r.listed.length} search${r.listed.length > 1 ? "es were" : " was"} looked up in the lists of Wikimedia Commons instead, so film filed elsewhere may be missing`);
     if (askMore) { const more = r.films.filter((f) => !searched.films.some((x) => x.id === f.id)); console.log(more.length ? `  New: ${more.map((f) => `${f.id} ${f.label}`).join("; ")}` : "  Nothing new to use"); }
   }
 }

@@ -294,7 +294,13 @@ Congress refuses automated searches, so its own site is not searched.
 **A busy archive is not an empty one.** Wikimedia Commons often has no time for a search. After two searches without an answer it is
 left alone while the other archives are asked, and then asked again with longer and longer pauses, for about five minutes
 (`ARCHIVE_WAITS="15,30,60,90,105"`, in seconds). An archive that says it is asked too much is left alone at once. What still has no answer is kept in `archive-film.json` (`waiting`) and is
-never reported as "nothing found". If a subject without any film is among it, and there is room for more film, the run stops before the shot plan:
+never reported as "nothing found".
+
+**When its search refuses, its lists are read.** Commons also files film by subject ("Videos of ..."), and those lists often answer when the
+search does not. The search words are turned into the names Commons uses (through Wikipedia's redirects), and the lists are read one request every
+five seconds (`ARCHIVE_PAUSE`), until Commons asks us to stop. Film that is filed elsewhere is missed this way, so these searches are kept
+apart (`listed`), the Studio says so, and `--film-again` tries the search itself once more. If the lists do
+not answer either, a subject is left without any film and there is room for more, the run stops before the shot plan:
 
 ```bash
 node tools/script-agent/run.mjs --topic "..." --out projects/<slug>                             # the same command asks again, then goes on
@@ -312,8 +318,18 @@ asked for, and only where the record names the film file itself. Searches are ma
 Before a file is touched, its host's `robots.txt` is read. Some archives, the Dutch Open Images among them, let you reuse their film but ask
 programs not to fetch it: those are found and planned with, and you download them from their page. The film search says where to save each one.
 
-The **US National Archives' own catalogue** is not searched: the terms of its API ask that nothing it returns is stored, and this
-pipeline keeps the record of every film as its proof. Many of its reels are found through the Internet Archive.
+**The US National Archives** are searched for photos and film once `NATIONAL_ARCHIVES_API_KEY` is in `.env` (free: ask `Catalog_API@nara.gov` for a
+read-only key; it has 10,000 searches a month). [Their terms](https://www.archives.gov/research/catalog/help/api) ask that nothing the API returns is stored, and their site asks programs to
+keep away from its files. So the engine works differently here (`tools/lib/national-archives.mjs`):
+
+- It keeps the number of a record, its address and your pick, and nothing else. Titles, dates and rights are judged while searching and then forgotten.
+- Only records marked "Unrestricted" are offered, and only when the date of the record itself fits.
+- Downloads in the Studio asks for the title and picture again while the page is open. You pick; the search never picks one for you.
+- You save the file from its page yourself, and add it on Downloads (or save it as `assets/<scene>.jpg`, for film `assets/footage/<scene>.src.mp4`).
+- The script agent does not search there, because it keeps the record of every film as its proof. Many of their reels are found through the Internet Archive.
+
+`tools/assets/search.mjs --archives` asks only them, and leaves other finds alone. This product uses the National Archives Catalog API but is not endorsed or certified by the
+National Archives and Records Administration.
 
 ### The visual mix
 
@@ -367,6 +383,12 @@ node tools/assets/search.mjs --project projects/<slug> --download
 Photos: Wikimedia Commons (public domain and open licences only), ranked by how well the title matches
 the query and rejected if dated far from the year asked for. Always look at review.html: picks are
 usually right, not always.
+
+**When the photo search refuses, the lists are read.** After two searches without an answer Commons' search is left alone, and its lists by
+subject are read instead (`tools/assets/lists.mjs`), one request every five seconds (`ARCHIVE_PAUSE`). The names in the search words are
+looked up on Wikipedia, so a part of a known name is not followed, nor a name that several people share. A photo from a list has to say more
+than half of what was asked for, and `review.html` and the Studio name its list: check there that it is the right person. A list knows less than a
+search, so `--fresh --only <scenes>` asks the search again another day. What got no answer at all is marked "not searched yet", never "nothing found".
 
 Documents, in this order: for a US law, the Statutes at Large volume for its year; the archive.org item the research cited (or its recorded scan); Wikisource's
 page-by-page transcriptions with their scans (much of the US Statutes at Large, treaties, state papers),
@@ -422,7 +444,8 @@ scene, with `"post_by"` when the account only copied the words. Light or dark mo
 Not used, because they block or forbid automated access: HathiTrust, the Library of Congress search,
 the State Department's FRUS page images, UW-Madison's FRUS collection. Documents found only there show as a
 typeset card with the quote, credited "text as published by" the source. Change a pick in
-`assets/plan.json`. Credits for the description land in `assets/CREDITS.md`.
+`assets/plan.json`. Credits for the description land in `assets/CREDITS.md`. Pick another picture later and the next download
+replaces the file and its credit together, once you approve it.
 
 **Posts planned by the script agent.** For a story that reaches the social media age, the researcher notes up to 6
 posts by the people it is about, and only with an address it saw on a page. Each is then checked with the platform's own

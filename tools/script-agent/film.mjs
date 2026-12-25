@@ -1,7 +1,7 @@
 // Real film, looked for before the shots are planned: what a camera could have seen of this story, what the archives have of
 // it, and what each reel really shows. Two requests with a free search between them; the rules are in
 // tools/lib/archive-film.mjs, which has the last word. Nothing is downloaded here.
-import { FIRST_FILM, WAITS, askAgain, near, net, searchFilm, settleFilm, sources, unfit, words } from "../lib/archive-film.mjs";
+import { FIRST_FILM, WAITS, askAgain, fromLists, near, net, searchFilm, settleFilm, sources, unfit, words } from "../lib/archive-film.mjs";
 
 const system = "You are the archive producer of a narrated history channel whose name rests on showing the real thing. You know what cameras filmed and when, how archives catalogue it, and how often early 'news' film was acted out for the camera.";
 
@@ -43,22 +43,23 @@ ${JSON.stringify(facts.map(({ id, claim, when }) => ({ id, claim, when })))}
   let fresh = false, found = await once("found", async () => {
     fresh = true; const by = Object.fromEntries(subjects.map((s) => [s.id, new Map()])), take = asker(by), shut = {}, busy = []; Object.assign(net, { lost: 0, busy: 0, after: 0 });
     for (const s of subjects) for (const q of s.queries) take({ subject: s.id }, await searchFilm(q, s.years, { shut, busy: (w) => busy.push({ subject: s.id, years: s.years, ...w }) }));
-    const refused = net.lost - net.busy, waiting = await askAgain(busy, take), out = {};
+    const refused = net.lost - net.busy, { listed, left: waiting } = await fromLists(await askAgain(busy, take), take), out = {};
     for (const s of subjects) { out[s.id] = best(s, [...by[s.id].values()]).slice(0, 12); tell(s, out[s.id]); }
-    return { by: out, waiting, lost: refused };
+    return { by: out, waiting, listed, lost: refused };
   });
   // Kept before the searches were listed one by one: which of them got no answer is not known, so Commons is asked them all.
   found.waiting ??= found.lost ? subjects.flatMap((s) => s.queries.map((query) => ({ subject: s.id, years: s.years, query, source: "Wikimedia Commons" }))) : [];
-  if (again && !fresh && found.waiting.length) {
+  found.listed ??= [];
+  if (again && !fresh && found.waiting.length + found.listed.length) {
     const by = Object.fromEntries(subjects.map((s) => [s.id, new Map()])); Object.assign(net, { lost: 0, busy: 0, after: 0 });
-    const waiting = await askAgain(found.waiting, asker(by), [0, ...WAITS.slice(0, 3)]);
+    const take = asker(by), left = await askAgain([...found.waiting, ...found.listed], take, [0, ...WAITS.slice(0, 3)]), more = await fromLists(left.filter((w) => !found.listed.includes(w)), take), waiting = more.left, listed = [...left.filter((w) => found.listed.includes(w)), ...more.listed]; // a list is read once
     // New finds go after the old ones: a film is known to the reader by its place in this list.
     for (const s of subjects) { const had = found.by[s.id] ??= [], more = best(s, [...by[s.id].values()].filter((c) => !had.some((h) => h.url === c.url))).slice(0, LATE).map((c) => ({ ...c, late: true })); had.push(...more); if (more.length) tell(s, more, " more"); }
-    found = { ...found, waiting, lost: 0 }; put("found", found);
+    found = { ...found, waiting, listed, lost: 0 }; put("found", found);
   }
   const open = found.waiting.length + found.lost, count = (id) => found.waiting.filter((w) => w.subject === id).length;
   if (open) console.warn(`  ${open} search${open > 1 ? "es" : ""} got no answer from the archives, so there may be more film than this`);
-  const all = subjects.map((s) => ({ ...s, found: found.by[s.id] ?? [], waiting: count(s.id) }));
+  const all = subjects.map((s) => ({ ...s, found: found.by[s.id] ?? [], waiting: count(s.id), listed: found.listed.filter((w) => w.subject === s.id).length }));
   const looks = (from) => all.map((s) => ({ ...s, look: s.found.map((c, i) => ({ c, i })).filter(({ c, i }) => i >= from(s) && !unfit(c, s.years)) })).filter((s) => s.look.length);
   const ask = async (fit) => (await call({
     stage: "film-read", effort: "medium", schema: FilmRead, system,
@@ -66,7 +67,7 @@ ${JSON.stringify(facts.map(({ id, claim, when }) => ({ id, claim, when })))}
 
 For each film, best first within its subject:
 - shows: "event" only if the record says this is that very event, filmed at the time. "period" if it shows the same place, people or kind of thing in those years, but not that event. "staged" if it was or may have been acted: a fiction film, a re-enactment (battles of 1898 to 1905 were often acted in a studio or with models), a later documentary that only tells of it. "other" if it shows something else, or the record is too vague to tell.
-- quote: the words of the record that prove it, 2 to 12 consecutive words, copied exactly, in its own language, from its title, description or shot list. Leave it empty if there are none.
+- quote: the words of the record that prove it, 2 to 12 consecutive words, copied exactly, in its own language, from its title, description or shot list, or from the archive's list it stands in (filed_under). Leave it empty if there are none.
 - place: the name of the place where it was filmed, in up to 4 words of the record ("Gatun", "Culebra Cut"); else empty.
 - name: what is in the picture, for the label on screen that tells viewers what they are really looking at: 1 to 5 words that all stand in the record, without place or year ("canal locks", "street traffic"); else empty.
 - what: in English, one plain sentence on what is in the picture, and, when it is a long reel, which part of it we want.
@@ -74,7 +75,7 @@ Beware of a date in the record that cannot be right (a ship, a building or a loc
 
 ${fit.map((s) => `<subject id="${s.id}" wanted="${s.subject.replace(/"/g, "'")}" event_year="${s.year ?? "none"}" years="${s.years.join("-")}">
 ${s.line_ids.map((id) => lines.find((l) => l.id === id).text).join(" ")}
-${JSON.stringify(s.look.map(({ c, i }) => ({ film: i, title: c.title, year: c.year, minutes: c.seconds ? +(c.seconds / 60).toFixed(1) : null, by: c.creator ?? c.artist ?? "", description: c.description, shot_list: c.shotlist ?? "" })))}
+${JSON.stringify(s.look.map(({ c, i }) => ({ film: i, title: c.title, year: c.year, minutes: c.seconds ? +(c.seconds / 60).toFixed(1) : null, by: c.creator ?? c.artist ?? "", description: c.description, shot_list: c.shotlist ?? "", ...(c.filed ? { filed_under: c.filed } : {}) })))}
 </subject>`).join("\n\n")}`,
   })).parsed.films;
   // Read once; after a second search only what came after.
@@ -85,7 +86,7 @@ ${JSON.stringify(s.look.map(({ c, i }) => ({ film: i, title: c.title, year: c.ye
   // What never got as far as being read is left out for what is wrong with it.
   const told = settleFilm(all, read, was), seen = new Set([...told.films.map((f) => f.film.url), ...told.left_out.map((x) => x.page)]);
   const early = all.flatMap((s) => s.found.filter((c) => unfit(c, s.years) && !seen.has(c.url) && !seen.has(c.page)).slice(0, 3).map((c) => ({ subject: s.subject, title: c.title, year: c.year, page: c.page, why: unfit(c, s.years) })));
-  return { ...told, left_out: [...told.left_out, ...early], subjects: all.map(({ id, subject, year, years, line_ids, queries, waiting, found: f }) => ({ id, subject, year, years, line_ids, queries, found: f.length, ...(waiting ? { waiting } : {}) })), sources: where, ...(open ? { lost: open } : {}), ...(found.waiting.length ? { waiting: found.waiting.map(({ subject, query, source }) => ({ subject, query, source })) } : {}) };
+  return { ...told, left_out: [...told.left_out, ...early], subjects: all.map(({ id, subject, year, years, line_ids, queries, waiting, found: f }) => ({ id, subject, year, years, line_ids, queries, found: f.length, ...(waiting ? { waiting } : {}) })), sources: where, ...(open ? { lost: open } : {}), ...(found.waiting.length ? { waiting: found.waiting.map(({ subject, query, source }) => ({ subject, query, source })) } : {}), ...(found.listed.length ? { listed: found.listed.map(({ subject, query, source }) => ({ subject, query, source })) } : {}) };
 }
 
 // The found film as a planner sees it.

@@ -12,6 +12,7 @@ import http from "node:http";
 import path from "node:path";
 import crypto from "node:crypto";
 import { spawn, execFileSync } from "node:child_process";
+import { lookUp } from "../tools/lib/national-archives.mjs";
 import { ACTIONS, REWRITES, REWRITES_SHORTS, ROOT, Refused, capture, films, ideaFor, ideasNow, mapsMissing, projectDir, setup, tool, voiceOf, waiting } from "./actions.mjs";
 import * as jobs from "./jobs.mjs";
 import { PAIR_PAGE, PhoneError, phones } from "./phone.mjs";
@@ -272,6 +273,8 @@ const routes = [
   ["GET", "/api/projects/:p/history", ({ p }) => history(must(p)).reverse().slice(0, 200)],
   ["POST", "/api/projects/:p/undo/:n", ({ p, n }) => { editable(p); const e = undo(must(p), Number(n)); if (e.kind === "scene") replan(p); if (e.kind === "short") jobs.add(p, "plan-shorts", { shorts: e.id }); return { ok: true }; }],
   ["GET", "/api/projects/:p/approvals", async ({ p }) => { must(p); return { ...waiting(p), maps: await mapsMissing(p) }; }],
+  // The words and pictures of the US National Archives, asked for when Downloads is opened. Only their numbers are kept.
+  ["GET", "/api/projects/:p/archives", async ({ p }) => { must(p); const w = waiting(p), of = (l, kind) => l.flatMap((x) => x.found.filter((f) => f.naid).map((f) => ({ naid: f.naid, kind }))); return { records: await lookUp([...new Map([...of(w.pictures, "photo"), ...of(w.film, "film")].map((x) => [x.naid, x])).values()]) }; }],
   ["PUT", "/api/projects/:p/picks", async ({ p }, req) => {
     editable(p); const { kind, scene, pick } = await json(req), film = kind === "film", f = path.join(must(p), "assets", film ? "footage.json" : "plan.json"), it = waiting(p)[film ? "film" : "pictures"].find((x) => x.scene === scene);
     if (!it || !(pick === null || it.found[pick])) throw new Refused("That picture is not on the list");

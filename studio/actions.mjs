@@ -55,15 +55,16 @@ export function waiting(slug) {
   const line = has(P("lines.json")) ? Object.fromEntries(J(P("lines.json")).map((l) => [l.id, l.text])) : {}, sceneLine = Object.fromEntries(scenes.map((s) => [s.id, line[s.line_id] ?? ""]));
   if (has(P("assets", "plan.json")) && has(P("assets", "candidates.json"))) {
     const plan = J(P("assets", "plan.json")), cand = J(P("assets", "candidates.json"));
+    const again = new Set(picturesWaiting(projectDir(slug)).map((w) => w.scene)); // has a picture, but you picked another since
     for (const [id, c] of Object.entries(cand)) {
-      if (assets[id]?.images?.length || assets[id]?.video || plan[id]?.manual && plan[id].pick == null || !scenes.some((s) => s.id === id)) continue;
-      out.pictures.push({ scene: id, line: sceneLine[id], wanted: c.asset_needed, pick: plan[id]?.pick ?? null,
-        found: (c.found ?? []).map((f) => ({ title: f.title, source: f.source, page: f.page ?? f.url, thumb: f.thumb, licence: f.licence, by: f.artist, date: f.date, mb: f.bytes ? +(f.bytes / 1048576).toFixed(1) : null })) });
+      if (assets[id]?.images?.length && !again.has(id) || assets[id]?.video || plan[id]?.manual && plan[id].pick == null || !scenes.some((s) => s.id === id)) continue;
+      out.pictures.push({ scene: id, line: sceneLine[id], wanted: c.asset_needed, pick: plan[id]?.pick ?? null, ...(c.waiting ? { waiting: true } : {}), ...(c.listed ? { listed: true } : {}),
+        found: (c.found ?? []).map((f) => ({ title: f.title, source: f.source, page: f.page ?? f.url, thumb: f.thumb, licence: f.licence, by: f.artist, date: f.date, ...(f.filed ? { filed: f.filed } : {}), ...(f.by_hand ? { by_hand: true } : {}), ...(f.naid ? { naid: f.naid } : {}), mb: f.bytes ? +(f.bytes / 1048576).toFixed(1) : null })) });
     }
   }
   if (has(P("assets", "footage.json"))) for (const [id, e] of Object.entries(J(P("assets", "footage.json")))) {
     if (assets[id]?.video && has(P("assets", assets[id].video))) continue;
-    out.film.push({ scene: id, line: sceneLine[id], wanted: e.query, pick: e.pick ?? null, found: (e.found ?? []).map((f) => ({ title: f.title, source: f.source, page: f.page, licence: f.licence, date: f.year, mb: f.mb, seconds: f.seconds })) });
+    out.film.push({ scene: id, line: sceneLine[id], wanted: e.query, pick: e.pick ?? null, found: (e.found ?? []).map((f) => ({ title: f.title, source: f.source, page: f.page, licence: f.licence, date: f.year, mb: f.mb, seconds: f.seconds, ...(f.by_hand ? { by_hand: true } : {}), ...(f.naid ? { naid: f.naid } : {}) })) });
   }
   for (const s of scenes) if (s.post_url && assets[s.id]?.post !== s.post_url) out.posts.push({ scene: s.id, line: sceneLine[s.id], url: s.post_url, quote: s.post_quote ?? "" });
   return out;
@@ -132,7 +133,7 @@ export const ACTIONS = {
     quote: async (s) => { needClaude(); const t = await capture(tool("script-agent/story.mjs", "--project", rel(s), "--estimate")); return { usd: lastNumber(t), about: true, pays: "Claude", detail: "Claude reads the script as somebody who sees the film for the first time, then compares what they missed with your facts. No line is changed: what is missing is listed on Corrections." }; } },
   // The film searches that got no answer, asked again. Only what they bring is read, so it mostly costs nothing.
   "ask-archives": { label: () => "Ask the archives again", args: (s) => tool("script-agent/run.mjs", ...scriptArgs(s, {}), "--film-again"),
-    quote: async (s) => { needClaude(); const f = path.join(projectDir(s), "archive-film.json"); if (!has(f) || !J(f).lost) throw new Refused("Every search has its answer"); return { usd: lastNumber(await capture(tool("script-agent/run.mjs", ...scriptArgs(s, {}), "--film-again", "--estimate"))), about: true, pays: "Claude", detail: "Searching is free. Claude reads only what is new, about $0.10; nothing new costs nothing. It can take a few minutes, because it waits for a busy archive." }; } },
+    quote: async (s) => { needClaude(); const f = path.join(projectDir(s), "archive-film.json"); if (!has(f) || !(J(f).lost || J(f).listed?.length)) throw new Refused("Every search has its answer"); return { usd: lastNumber(await capture(tool("script-agent/run.mjs", ...scriptArgs(s, {}), "--film-again", "--estimate"))), about: true, pays: "Claude", detail: "Searching is free. Claude reads only what is new, about $0.10; nothing new costs nothing. It can take a few minutes, because it waits for a busy archive." }; } },
   script: { label: (p) => (p.go_on === true ? "Plan the shots without an answer" : p.from ? `Rewrite from “${p.from}”` : "Research and write the script"), args: (s, p) => tool("script-agent/run.mjs", ...scriptArgs(s, p)),
     quote: async (s, p) => { if (p.from === "report") return null; needClaude();
       const text = await capture(tool("script-agent/run.mjs", ...scriptArgs(s, p), "--estimate")); return { usd: lastNumber(text), about: true, pays: "Claude", detail: text.trim().split("\n").filter((l) => !/^Estimated/.test(l) && !(p.from && STAGES.indexOf(p.from) >= STAGES.indexOf("film") && /-minute video:/.test(l))).join(" ") + (!p.from ? "" : `${STAGES.indexOf(p.from) < STAGES.indexOf("film") ? " Starting part-way costs less than this." : " The words stay as they are."} Your own changes go back on top.`) + " It stops before a request that would pass this amount." }; } },

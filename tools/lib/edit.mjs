@@ -291,9 +291,9 @@ export function rightNow(project) {
 
 // Your own picture for a scene, with where it is from and what allows its use.
 export function ownPicture(project, id, bytes, type, { credit, licence }) {
-  const ext = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" }[type];
-  if (!ext) throw new EditError("Use a JPEG, PNG or WebP picture");
-  const magic = { jpg: bytes[0] === 0xff && bytes[1] === 0xd8, png: bytes.subarray(1, 4).toString() === "PNG", webp: bytes.subarray(8, 12).toString() === "WEBP" }[ext];
+  const ext = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" }[type];
+  if (!ext) throw new EditError("Use a JPEG, PNG, WebP or GIF picture");
+  const magic = { jpg: bytes[0] === 0xff && bytes[1] === 0xd8, png: bytes.subarray(1, 4).toString() === "PNG", webp: bytes.subarray(8, 12).toString() === "WEBP", gif: bytes.subarray(0, 4).toString() === "GIF8" }[ext];
   if (!magic) throw new EditError("That file is not the picture it says it is");
   if (!credit?.trim() || !licence?.trim()) throw new EditError("Say who made it and what allows you to use it");
   const sf = path.join(project, "scenes.json"), af = path.join(project, "assets", "assets.json"), doc = J(sf), i = doc.scenes.findIndex((s) => s.id === id);

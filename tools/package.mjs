@@ -108,7 +108,7 @@ const facts = J(P("facts.json")), factById = Object.fromEntries(facts.facts.map(
 const citedIds = new Set(J(P("lines.json")).flatMap((l) => l.fact_ids).flatMap((id) => factById[id]?.source_ids ?? []));
 const sources = facts.sources.filter((s) => citedIds.has(s.id) && s.kind !== "other");
 // Credits only for pictures the film shows: the files in its timeline, matched to CREDITS.md by scene.
-const shown = new Set((JSON.stringify(tl.clips).match(/C\d+-S\d+[a-z]?(?=\.(?:jpg|png|webp|post|footage|own\d))/g) ?? []));
+const shown = new Set((JSON.stringify(tl.clips).match(/C\d+-S\d+[a-z]?(?=\.(?:jpg|png|webp|gif|post|footage|own\d))/g) ?? []));
 const credits = has(P("assets", "CREDITS.md")) ? fs.readFileSync(P("assets", "CREDITS.md"), "utf8").split("\n").flatMap((l) => {
   const m = l.match(/^- ([\w-]+): (.*)$/); if (!m || !shown.has(m[1])) return [];
   // A picture added by hand ends with its file's name, and may have no address.
