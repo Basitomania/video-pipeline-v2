@@ -52,7 +52,7 @@ function Lines({ a, slug, sel }: { a: Agent; slug: string; sel: string | null })
 }
 
 // ---------------------------------------------------------------- what each step decided
-// What a chapter plans itself; 3D, the board and film are made out of its photos and cards later.
+// What a chapter plans itself; 3D and film are made out of its photos and cards later.
 const PLANNED: Record<string, string> = { pages: "Pages", maps: "Maps", cards: "Cards and charts" };
 const H = ({ children }: { children: ReactNode }) => <h3 className="mt-7 mb-2 font-medium first:mt-0">{children}</h3>;
 const Dl = ({ list }: { list: [string, ReactNode][] }) => <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-1.5">{list.map(([k, v]) => <div key={k} className="contents"><dt className="text-muted-foreground">{k}</dt><dd>{v}</dd></div>)}</dl>;

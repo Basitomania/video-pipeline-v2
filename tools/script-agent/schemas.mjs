@@ -258,7 +258,7 @@ export const ScreenCheck = z.object({
 
 // A moment staged in one of the 3D sets (tools/render3d/clips.mjs).
 const Staged = {
-  scene_id: z.string().describe("An archive_photo or text-card scene (not a board shot) to stage as an illustrative 3D set"),
+  scene_id: z.string().describe("An archive_photo or text-card scene to stage as an illustrative 3D set"),
   set: z.enum(Object.keys(SETS)).describe("One of the sets described in the request"),
   view: z.enum([...new Set(Object.values(SETS).flatMap((s) => Object.keys(s.views)))]).describe("The camera, one of that set's views in the request; not one already used for that set"),
   style: z.enum(SETS.street.options.style).describe("street only: the kind of town"),
@@ -307,30 +307,15 @@ export const FilmRead = z.object({
   })).describe("Every film, best first within its subject"),
 });
 
-// The evidence board, planned once over the whole video: a few text-card scenes become board shots
-// that pin up the story's people, terms and turning points (laid out by tools/assemble/board.mjs).
-// The other text cards get a backdrop: a photo or page from another scene, shown darkened behind the card.
+// The special shots, planned once over the whole video.
+// Text cards get a backdrop: a photo or page from another scene, shown darkened behind the card.
 // A few photo scenes get a footage query: tools/assets/footage.mjs then looks for real film (the photo is the fallback).
 // Some photo or card scenes become illustrative 3D reconstructions (remotion/src/shots/Scene3D.tsx).
-const BoardShot = z.object({
-    scene_id: z.string().describe("The text-card scene (title_card, data_card, quote_card or timeline) this board shot replaces"),
-    add: z.array(z.object({
-      id: z.string().describe("Short unique id for the item, e.g. 'hay', 'q-forever', 't-colon'"),
-      kind: z.enum(["tag", "photo", "card", "note"]).describe("tag: red tape label opening a cluster (a place and date); photo: polaroid of a person or thing; card: index card of terms or figures; note: yellow sticky note with a question or verdict"),
-      text: z.string().describe("Short; lines separated by \\n, at most about 22 characters a line. tag: one line; photo: the caption (a name); card: up to 4 lines; note: up to 5 lines"),
-      from: z.string().describe("For photo: the id of an archive_photo scene that shows this person or thing; else empty"),
-    })).describe("2 to 5 items"),
-    links: z.array(z.object({ a: z.string(), b: z.string() })).describe("Red strings between two items (this shot's or earlier shots') whose connection the narration states"),
-    view: z.enum(["new", "all"]).describe("'new': the camera stays on this shot's items; 'all': it pulls back to the whole board (only for a recap)"),
-    why: z.string().describe("One sentence: why this moment belongs on the board"),
-    fact_ids: z.array(z.string()).describe("The facts every word on the new items rests on"),
-});
-export const BoardPlan = z.object({
-  shots: z.array(BoardShot),
+export const SpecialShots = z.object({
   backdrops: z.array(z.object({
-    scene_id: z.string().describe("A text-card scene not used for the board"),
+    scene_id: z.string().describe("A text-card scene that is not staged in 3D"),
     backdrop: z.string().describe("The id of an archive_photo or document scene whose picture shows what this card is about"),
-  })).describe("For each remaining text card, the photo or page to show behind it; leave a card out when nothing fits"),
+  })).describe("For each text card, the photo or page to show behind it; leave a card out when nothing fits"),
   footage: z.array(z.object({
     scene_id: z.string().describe("An archive_photo scene where real film would show the same subject"),
     film: z.string().describe("The id of a film in <film>, when that list is given; else empty"),
@@ -372,8 +357,7 @@ export const TargetPlan = z.object({
     fact_ids: z.array(z.string()).describe("The facts the map rests on"),
     why: z.string().describe("One sentence"),
   })).describe("Strongest first; empty if none fit"),
-  board: z.array(BoardShot).describe("Text cards that become evidence board shots, strongest first; empty if none fit"),
-  reasons: z.array(z.object({ kind: z.enum(["3d", "photos", "maps", "documents", "board", "data", "footage", "quotes"]), why: z.string().describe("One plain sentence") })).describe("For each kind left well off its target: why"),
+  reasons: z.array(z.object({ kind: z.enum(["3d", "photos", "maps", "documents", "data", "footage", "quotes"]), why: z.string().describe("One plain sentence") })).describe("For each kind left well off its target: why"),
   ideas: z.array(z.object({
     scene_id: z.string().describe("The shot it would play in"),
     title: z.string().describe("3 to 8 words naming the scene, e.g. 'The Culebra Cut, year by year'"),

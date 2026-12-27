@@ -8,7 +8,7 @@
 //   then over the whole script: a first-time viewer says what is missing, and it is put in (story.mjs)
 //   then real film of the story is looked for in the archives, so that the shots can be planned around what exists (film.mjs)
 //   then for every chapter: sentence-level scene plan; one far over the target mix is planned once more, and the nearer kept
-//   then over the whole script: continuity check -> evidence board plan -> the plan held to the target mix, and 3D ideas
+//   then over the whole script: continuity check -> 3D sets, film and backdrops -> the plan held to the target mix, and 3D ideas
 //   (target.mjs) -> check of everything written on screen
 //   -> titles, thumbnails and description
 //   -> report: script.md, narration.txt, lines.json, scenes.json, chapters.json
@@ -60,7 +60,7 @@ import { HOOK_SECONDS, LAST_SENTENCE, OPENING, castMost, castNotes, endingNotes,
 import { SETS, whereSpec, yearsFor } from "../render3d/clips.mjs";
 import { assignViews, fitMix, coverLine } from "../lib/coverage.mjs";
 import { KINDS, parseMix, saveMix, loadMix, fromScenes, sceneSeconds, mixTable } from "../lib/mix.mjs";
-import { FactSheet, Outline, ChapterScript, ChapterScenes, Continuity, BoardPlan, UploadPackage } from "./schemas.mjs";
+import { FactSheet, Outline, ChapterScript, ChapterScenes, Continuity, SpecialShots, UploadPackage } from "./schemas.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // "report" re-runs no model stage: it rebuilds the outputs from saved results,
@@ -109,7 +109,7 @@ function estimate() {
   if (filmAgain) return [0, 0.2]; // reading what is new: $0.11 for the eight films of a first search
   // Calibrated on measured runs (Dec 2026): research ~$1.7 at 12 searches/10 fetches, scaling with
   // the tool budget; per chapter of ~500 words: write ~$0.4, check ~$0.8, revise+recheck ~$0.35,
-  // polish+check ~$0.6, scenes ~$0.35 (and $0.2 for the chapters planned twice), on-screen check ~$0.4; gap research ~$0.5 per chapter that needs it. Board plan: about $0.3
+  // polish+check ~$0.6, scenes ~$0.35 (and $0.2 for the chapters planned twice), on-screen check ~$0.4; gap research ~$0.5 per chapter that needs it. 3D, film and backdrops: about $0.3
   // (estimated, not yet measured).
   // From the pictures on: only their stages, by the words the script really has (measured on a 9-minute film: scenes $0.89,
   // one chapter planned twice $0.50, film $0.20, continuity $0.08, board $0.25, target $0.32, on-screen check $1).
@@ -785,8 +785,8 @@ function baseLines(c) {
   });
 }
 
-// The target mix as the chapter planner can act on it. It only plans some kinds itself: 3D sets, board shots and
-// film are made later (board stage) out of its photo and card scenes, so it has to leave enough of those.
+// The target mix as the chapter planner can act on it. It only plans some kinds itself: 3D sets and
+// film are made later (the board stage) out of its photo and card scenes, so it has to leave enough of those.
 function mixBrief() {
   if (!mix) return "";
   const s = mix.shares, pc = (n) => `${Math.round(n)}%`;
@@ -794,7 +794,7 @@ function mixBrief() {
 The channel's target mix of screen time, across the whole video: ${Object.entries(KINDS).map(([k, v]) => `${v.name.toLowerCase()} ${pc(s[k])}`).join(", ")}.
 Plan this chapter so the whole can reach it:
 - map scenes for about ${pc(s.maps)} of the chapter's screen time, and document scenes for about ${pc(s.documents)}.
-- archive_photo and card scenes for the rest. A later pass turns some of them into staged 3D scenes (${pc(s["3d"])}), evidence board shots (${pc(s.board)})${films ? "" : ` and archive film (${pc(s.footage)})`}; what stays should be about ${pc(s.photos)} photos, ${pc(s.data)} data cards, timelines and org charts, and ${pc(s.quotes)} quote and title cards.${s["3d"] >= 15 ? `
+- archive_photo and card scenes for the rest. A later pass turns some of them into staged 3D scenes (${pc(s["3d"])})${films ? "" : ` and archive film (${pc(s.footage)})`}; what stays should be about ${pc(s.photos)} photos, ${pc(s.data)} data cards, timelines and org charts, and ${pc(s.quotes)} quote and title cards.${s["3d"] >= 15 ? `
 - 3D needs moments of action, so give every one an archive_photo scene of its own: a signing, a vote, ships sent, a crowd, troops marching in, a departure, or anything else the story turns on (a dig, a train, a fire, a machine at work), even when no photo of it is likely. Do this instead of folding it into a map or a card. City aerials count as 3D.` : ""}
 The mix is an aim, not a quota. What the narrator is saying comes first: never choose a picture that does not show it, invent a document, or cut a scene short to hit a number.
 `;
@@ -905,8 +905,9 @@ ${chapters.map((c) => `## ${c.id} ${c.title}\n${all.filter((l) => l.chapter === 
 }
 const continuity = has("continuity.json") ? load("continuity.json") : { plants: [], other_issues: [] };
 
-// ---------------------------------------------------------------- 12. evidence board
-// One board across the whole video (tools/assemble/board.mjs pins it up shot by shot). It is planned
+// ---------------------------------------------------------------- 12. 3D sets, film and backdrops
+// The stage and its file are still called "board", after the pinboard they once planned too. No film gets a pinboard any more;
+// one that was planned with it keeps what it has (assemble() in overrides.mjs) until this stage runs for it again. It is planned
 // here, over all chapters, because the chapter scene plans run in parallel and cannot see each other.
 const chapterScenes = chapters.flatMap((c) => has(cdir(c, "scenes.json")) ? load(cdir(c, "scenes.json")).scenes : []);
 const CARDS = new Set(["title_card", "data_card", "quote_card", "timeline"]);
@@ -927,37 +928,25 @@ if (asks && runStage("board", "board.json")) {
   const room = mix && fitMix(targetMix, planned.seconds, { sceneLen, cities }).cover;
   if (room) console.log(`  ${coverLine(room, planned.seconds / 60)}`);
   const reconCap = mix ? room.staged : Math.max(1, Math.min(chapters.length * 2, Math.round(minutes / 2)));
-  if (!cards.length && !photos.length) save("board.json", { shots: [], backdrops: [], footage: [], reconstructions: [], due: true });
+  if (!cards.length && !photos.length) save("board.json", { backdrops: [], footage: [], reconstructions: [], due: true });
   else {
-    console.log("Board");
-    const most = mix ? fill("board") : chapters.length + 1;
+    console.log("3D, film and backdrops");
     const aim = (n, what) => mix ? ` The channel's target mix asks for about ${n} ${what}: look for that many that truly fit, and stop short rather than force one.` : "";
     const r = await call({
       stage: "board",
       effort: "medium",
-      schema: BoardPlan,
-      system: "You are the visual director for a narrated history documentary. Its recurring device is an evidence board: one dark board that grows across the video, with polaroids, index cards, sticky notes and red tape labels joined by red string.",
-      prompt: `${most < 1 ? "Make no board shots for this video: return an empty list of shots." : `Turn between ${Math.min(2, most)} and ${most} of the text-card scenes below into board shots.${aim(most, most === 1 ? "board shot" : "board shots")}`} Each shot pins 2 to 5 new items to the board; the board keeps everything pinned before, so it builds up the story's people, terms and turning points.
-
-Good moments: the video's central question when it is first asked, a turning point or a refusal, and the answer near the end (view "all", the camera pulling back over the whole board). Use the board where connecting threads is the point; leave a scene as it is when a single number or a quotation is the point.
-
-Items:
-- tag: a red tape label naming a place and date, e.g. "Washington, Nov 18, 1903". It opens a new cluster; start each shot with one when the story moves to a new place or time.
-- photo: a polaroid; "from" must be the id of an archive_photo scene below that shows that person or thing, and the text is its caption (a name).
-- card: an index card of terms or figures, up to 4 short lines.
-- note: a yellow sticky note with a question or a verdict, up to 5 short lines.
-Write lines of at most about 22 characters, separated by \\n. Every word on the board must repeat what the narration says at or before that scene: no new facts, names, dates or numbers.
-fact_ids: the facts that everything on the shot's new items rests on.
-Links: red string between two items whose connection the narration states (a person and the deal they signed, a cause and its effect). A link may reach an item pinned in an earlier shot. Item ids must be unique across the whole board.
+      schema: SpecialShots,
+      system: "You are the visual director for a narrated history documentary, choosing its special shots: real archive film, staged 3D scenes, and the picture behind each text card.",
+      prompt: `Some shots of this plan can show more than a photo or a plain card. Choose them.
 
 ${footageCap < 1 ? "Archive film: none for this video; return an empty list." : `Archive film: for at most ${footageCap} of the archive_photo scenes, real film could play instead of the photo. ${left ? `Only film in <film>, which is what the archives have: give its id in film. "period" film was not shot at the event, so only over words about the place or the time in general; a wrong match is worse than the photo.${aim(footageCap, "more film scenes")} None is fine.` : `Choose only where a camera plausibly filmed that very subject and it adds the most: a public event, place or machine (a canal, a warship, a parade, a riot, a signing ceremony), from 1895 onwards.${aim(footageCap, "film scenes")} Never for portraits, documents, private moments or anything before film existed; fewer is better, and none is fine. Give 2 to 6 search words naming the subject as an archive would catalogue it (e.g. "Panama Canal locks") and the years [from, to] around the event. The photo stays if no film is found.`}`}
 
 ${reconCap < 1 ? "3D reconstructions: none for this video; return an empty list." : `3D reconstructions: stage up to ${reconCap} archive_photo or text-card scenes as illustrative 3D sets, in a simple model style with faceless figures, labelled as reconstructions.${aim(reconCap, "staged scenes")} Only where one of these sets truly shows the moment the narration describes, at a time it fits:
 ${Object.entries(SETS).map(([k, v]) => `- ${k}${v.years ? ` (about ${v.years.join(" to ")})` : ""}: ${v.what}. Views: ${Object.entries(v.views).map(([n, d]) => `${n} (${d})`).join(", ")}.`).join("\n")}
 Give each scene the view that tells its moment best, and never the same view of a set twice: a long video must keep showing new pictures. Two scenes in a row may share a set as two angles on one moment, not three. When a scene is about a crowd or troops, take a view that shows them (not the street's tower, or the harbour's water, across or gangway for troops). Use the same "place" only for a real return to it; another place gets its own street or harbour. Who is in the picture must match the words: no crowd, troops or ships the narration does not mention, and no flag on a ship whose navy it does not name. Two towns are two pictures, so each may have any view; do not show as a town a place that already has a city scene.
-Prefer moments that are about an action (signing, sending ships, voting, marching in, leaving by sea) over moments that are about a person (keep their portrait). Never stage a scene you put on the board or chose for archive film, or one that plays film. The stamp's date and place, and any figure and lines, must repeat what the narration says in or before that scene; use a figure only when a number is the point. fact_ids: the facts the stamp, figure and lines rest on.`}
+Prefer moments that are about an action (signing, sending ships, voting, marching in, leaving by sea) over moments that are about a person (keep their portrait). Never stage a scene you chose for archive film, or one that plays film. The stamp's date and place, and any figure and lines, must repeat what the narration says in or before that scene; use a figure only when a number is the point. fact_ids: the facts the stamp, figure and lines rest on.`}
 
-Backdrops: every text card you do not put on the board is shown over a darkened photo or page from another scene. For each, pick the archive_photo or document scene below whose picture shows what the card is about: the person it quotes or counts, the treaty whose terms it lists, the place or event it dates. It may come from anywhere in the video. Leave a card out when no picture fits: a wrong picture is worse than none.
+Backdrops: every text card you do not stage is shown over a darkened photo or page from another scene. For each, pick the archive_photo or document scene below whose picture shows what the card is about: the person it quotes or counts, the treaty whose terms it lists, the place or event it dates. It may come from anywhere in the video. Leave a card out when no picture fits: a wrong picture is worse than none.
 
 <text_card_scenes>
 ${JSON.stringify(cards.map(({ id, line_id, visual, starts_at, on_screen_text }) => ({ id, line_id, visual, starts_at, on_screen_text })))}
@@ -979,20 +968,19 @@ ${JSON.stringify(chapterScenes.filter((s) => s.visual === "document").map(({ id,
 ${chapters.map((c) => `## ${c.id} ${c.title}\n${all.filter((l) => l.chapter === c.id).map((l) => `${l.id}: ${l.text}`).join("\n")}`).join("\n\n")}
 </script>`,
     });
-    const shots = validateBoard(r.parsed.shots, chapterScenes, most);
     const footage = validateFootage(r.parsed.footage ?? [], chapterScenes, footageCap);
     const secs = sceneSeconds(chapterScenes, all), startAt = {};
     let clock = 0;
     chapterScenes.forEach((s, i) => { startAt[s.id] = clock; clock += secs[i]; });
-    const staged3d = validateReconstructions(r.parsed.reconstructions ?? [], chapterScenes, shots, footage, reconCap).map((x) => ({ ...x, at: startAt[x.scene_id] }));
+    const staged3d = validateReconstructions(r.parsed.reconstructions ?? [], chapterScenes, footage, reconCap).map((x) => ({ ...x, at: startAt[x.scene_id] }));
     const reconstructions = assignViews(staged3d, (id, why, kept) => (kept ? console.log : console.warn)(`  3D: ${id} ${kept ? "" : "dropped: "}${why}`)).map(({ at, ...x }) => x);
     const staged = new Set(reconstructions.map((x) => x.scene_id));
     // "due": the plan still has to be held to the target. A film planned before that step existed never has it, and is left alone.
-    save("board.json", { due: true, shots, footage, reconstructions,
-      backdrops: validateBackdrops(r.parsed.backdrops ?? [], chapterScenes, shots).filter((b) => !staged.has(b.scene_id)) });
+    save("board.json", { due: true, footage, reconstructions,
+      backdrops: validateBackdrops(r.parsed.backdrops ?? [], chapterScenes).filter((b) => !staged.has(b.scene_id)) });
   }
 }
-const boardPlan = has("board.json") ? load("board.json") : { shots: [], backdrops: [] };
+const boardPlan = has("board.json") ? load("board.json") : { backdrops: [] };
 
 // ---------------------------------------------------------------- the target mix, and 3D ideas
 // The plan is measured, and what the target lacks is looked for once more, over every shot. A film whose pictures were
@@ -1007,16 +995,12 @@ if (asks && chapterScenes.length && (from <= STAGES.indexOf("target") || boardPl
   const secs = sceneSeconds(now, all), startAt = {}; let clock = 0; now.forEach((s, i) => { startAt[s.id] = clock; clock += secs[i]; });
   const facts_ = (ids) => (ids ?? []).filter((id) => factById[id]), why = Object.fromEntries(r.staged.map((x) => [x.scene_id, x.why]));
   let sets = now.filter((s) => s.visual === "scene3d" && s.scene3d).map((s) => ({ scene_id: s.id, scene3d: s.scene3d, at: startAt[s.id] })); const added = [];
-  const staged = validateReconstructions(r.staged, now.filter((s) => s.visual !== "scene3d"), boardPlan.shots ?? [], boardPlan.footage ?? [], Infinity, true).map((x) => ({ ...x, to: "3d", why: why[x.scene_id] || "3D shows it better." }));
+  const staged = validateReconstructions(r.staged, now.filter((s) => s.visual !== "scene3d"), boardPlan.footage ?? [], Infinity, true).map((x) => ({ ...x, to: "3d", why: why[x.scene_id] || "3D shows it better." }));
   const film = validateFootage(r.film, now, Infinity, true).map((x) => ({ ...x, to: "footage", why: r.film.find((f) => f.scene_id === x.scene_id).why }));
   const maps = validateMaps(r.maps ?? []).map((x) => ({ ...x, to: "maps" }));
-  // New board shots go among the ones there are, so their items need names of their own.
-  const named = new Set(now.flatMap((s) => (s.board?.add ?? []).map((i) => i.id))), own = (b) => { const to = Object.fromEntries(b.add.filter((i) => named.has(i.id)).map((i) => [i.id, `${b.scene_id}-${i.id}`])); return { ...b, view: "new", add: b.add.map((i) => ({ ...i, id: to[i.id] ?? i.id })), links: b.links.map((l) => ({ a: to[l.a] ?? l.a, b: to[l.b] ?? l.b })) }; };
-  const plainLinks = (b) => ({ ...b, links: b.links.map((l) => (Array.isArray(l) ? { a: l[0], b: l[1] } : l)) }), withBoard = (more) => validateBoard([...(boardPlan.shots ?? []).map(plainLinks), ...more.map(plainLinks)], chapterScenes, Infinity), isNew = new Set((r.board ?? []).map((b) => b.scene_id).filter((id) => !(boardPlan.shots ?? []).some((b) => b.scene_id === id)));
-  const pinned = !isNew.size ? [] : withBoard((r.board ?? []).filter((b) => isNew.has(b.scene_id)).map(own)).filter((b) => isNew.has(b.scene_id)).map((b) => ({ ...b, pins: b.add.map((i) => i.from).filter(Boolean), to: "board" }));
   const photos = r.photos.filter((x) => x.asset_needed.trim() && x.asset_query.trim()).map((x) => ({ ...x, fact_ids: facts_(x.fact_ids), to: "photos" }));
   // Real film first, then whatever the plan lacks most.
-  const lack = (l) => (l.length ? target[l[0].to] - before[l[0].to] : 0), offers = target ? [...film, ...[staged, maps, pinned, photos].sort((a, b) => lack(b) - lack(a)).flat()] : [];
+  const lack = (l) => (l.length ? target[l[0].to] - before[l[0].to] : 0), offers = target ? [...film, ...[staged, maps, photos].sort((a, b) => lack(b) - lack(a)).flat()] : [];
   const { kept, dropped } = target ? settle(offers, { scenes: now, lines: all, target, yours, fits: (c) => {
     if (c.to !== "3d") return "";
     // Every scene that was there keeps its place; the new one needs a view of its own.
@@ -1028,8 +1012,8 @@ if (asks && chapterScenes.length && (from <= STAGES.indexOf("target") || boardPl
     }
     return said || "no view of that set is left";
   } }) : { kept: [], dropped: [] };
-  const plain = ({ to, from: _, pins: __, ...x }) => x, of = (k) => kept.filter((c) => c.to === k).map(plain);
-  const board = { reconstructions: [...(boardPlan.reconstructions ?? []), ...added], footage: [...(boardPlan.footage ?? []), ...of("footage")], photos: of("photos"), maps: of("maps"), ...(kept.some((c) => c.to === "board") ? { shots: withBoard(of("board")) } : {}) }, staged3d = new Set(kept.map((c) => c.scene_id));
+  const plain = ({ to, from: _, ...x }) => x, of = (k) => kept.filter((c) => c.to === k).map(plain);
+  const board = { reconstructions: [...(boardPlan.reconstructions ?? []), ...added], footage: [...(boardPlan.footage ?? []), ...of("footage")], photos: of("photos"), maps: of("maps") }, staged3d = new Set(kept.map((c) => c.scene_id));
   board.backdrops = (boardPlan.backdrops ?? []).filter((b) => !staged3d.has(b.scene_id));
   const planned = withYours(assemble(chapterScenes, withTarget(boardPlan, { board }))), after = mixOf(planned, all), byId = Object.fromEntries(planned.map((s) => [s.id, s]));
   const ideas = r.ideas.filter((x) => byId[x.scene_id] && x.title.trim() && x.shows.trim()).map(({ scene_id, fact_ids, ...x }) => ({ scene_id, line_id: byId[scene_id].line_id, starts_at: byId[scene_id].starts_at, ...x, fact_ids: facts_(fact_ids) }));
@@ -1047,15 +1031,15 @@ function wrongTime(x) {
   return year && span && (year < span[0] || year > span[1]) ? `the ${x.set} set looks like ${span.join("-")}, not ${year}` : "";
 }
 
-// A reconstruction only on a photo or card scene that is not a board shot or a footage pick, with the set's own
+// A reconstruction only on a photo or card scene that is not a footage pick, with the set's own
 // options only, a real document scene as its page, and short text; over the cap it is dropped.
-function validateReconstructions(list, scenes, shots, footage, cap, any = false) {
+function validateReconstructions(list, scenes, footage, cap, any = false) {
   const byId = Object.fromEntries(scenes.map((s) => [s.id, s]));
-  const taken = new Set([...shots.map((b) => b.scene_id), ...footage.map((f) => f.scene_id), ...scenes.filter((s) => s.footage_query).map((s) => s.id)]), out = [];
+  const taken = new Set([...footage.map((f) => f.scene_id), ...scenes.filter((s) => s.footage_query).map((s) => s.id)]), out = [];
   for (const x of list) {
     const sc = byId[x.scene_id];
     const why = !sc || !(any || sc.visual === "archive_photo" || CARDS.has(sc.visual)) ? "not a photo or card scene"
-      : taken.has(x.scene_id) ? "already a board shot or footage pick" : out.some((o) => o.scene_id === x.scene_id) ? "repeated"
+      : taken.has(x.scene_id) ? "already a footage pick" : out.some((o) => o.scene_id === x.scene_id) ? "repeated"
       : !SETS[x.set] ? "unknown set" : SETS[x.set].where && !whereSpec(x) ? `a ${x.set} needs its longitude and latitude` : wrongTime(x) ? wrongTime(x) : out.length >= cap ? `over the cap of ${cap}` : "";
     if (why) { console.warn(`  3D: ${x.scene_id} dropped (${why})`); continue; }
     const short = (v, n) => String(v ?? "").trim().slice(0, n);
@@ -1118,44 +1102,15 @@ function validateMaps(list) {
 }
 
 // A backdrop goes only on a text card that stayed a card, and must be a photo or page scene that exists.
-function validateBackdrops(list, scenes, shots) {
+function validateBackdrops(list, scenes) {
   const byId = Object.fromEntries(scenes.map((s) => [s.id, s]));
-  const onBoard = new Set(shots.map((b) => b.scene_id)), out = [];
+  const out = [];
   for (const b of list) {
     const card = byId[b.scene_id], pic = byId[b.backdrop];
-    const ok = card && CARDS.has(card.visual) && !onBoard.has(b.scene_id) && pic && ["archive_photo", "document"].includes(pic.visual)
+    const ok = card && CARDS.has(card.visual) && pic && ["archive_photo", "document"].includes(pic.visual)
       && !out.some((o) => o.scene_id === b.scene_id);
     if (!ok) { console.warn(`  backdrop: ${b.scene_id} <- ${b.backdrop} dropped (not a free text card, or not a photo/page scene)`); continue; }
     out.push({ scene_id: b.scene_id, backdrop: b.backdrop });
-  }
-  return out;
-}
-
-// Board shots in timeline order, on text-card scenes only, with unique item ids, photos that exist and
-// links between items already on the board; anything else is fixed or dropped, never guessed.
-function validateBoard(shots, scenes, most) {
-  const order = Object.fromEntries(scenes.map((s, i) => [s.id, i]));
-  const byId = Object.fromEntries(scenes.map((s) => [s.id, s]));
-  const seen = new Set(), out = [];
-  for (const b of shots.filter((b) => b.scene_id in order).sort((p, q) => order[p.scene_id] - order[q.scene_id])) {
-    if (!CARDS.has(byId[b.scene_id].visual) || out.some((o) => o.scene_id === b.scene_id)) { console.warn(`  board: ${b.scene_id} is not a free text-card scene, skipped`); continue; }
-    if (out.length >= most) { console.warn(`  board: more than ${most} shots, ${b.scene_id} skipped`); continue; }
-    const rename = {};
-    const add = b.add.filter((it) => it.text.trim()).map((it) => {
-      let id = it.id.trim() || `${it.kind}-${seen.size}`;
-      if (seen.has(id)) { let k = 2; while (seen.has(`${id}-${k}`)) k++; rename[it.id] = `${id}-${k}`; id = `${id}-${k}`; }
-      seen.add(id);
-      const photo = it.kind === "photo" && byId[it.from]?.visual === "archive_photo";
-      if (it.kind === "photo" && !photo) console.warn(`  board: ${b.scene_id} photo "${it.text}" has no archive_photo scene; shown as a card`);
-      return { id, kind: it.kind === "photo" && !photo ? "card" : it.kind, text: it.text.trim(), ...(photo ? { from: it.from } : {}) };
-    });
-    if (!add.length) continue;
-    const links = b.links.map((l) => [rename[l.a] ?? l.a, rename[l.b] ?? l.b]).filter(([a, c]) => {
-      const ok = a !== c && seen.has(a) && seen.has(c);
-      if (!ok) console.warn(`  board: ${b.scene_id} link ${a}-${c} dropped (item not on the board yet)`);
-      return ok;
-    });
-    out.push({ scene_id: b.scene_id, add, links, view: b.view, why: b.why, fact_ids: (b.fact_ids ?? []).filter((id) => factById[id]) });
   }
   return out;
 }

@@ -17,20 +17,21 @@ export const KINDS = {
   photos: { name: "Archive photos", visuals: ["archive_photo"] },
   maps: { name: "Maps", visuals: ["map", "video"] },
   documents: { name: "Documents and posts", visuals: ["document"] },
-  board: { name: "Evidence board", visuals: ["board"] },
-  data: { name: "Data, timelines, org charts", visuals: ["data_card", "timeline", "org_chart"] },
+  // "board" is the pinboard of films made before it was dropped: it is counted with the cards, and nothing plans one any more.
+  data: { name: "Data, timelines, org charts", visuals: ["data_card", "timeline", "org_chart", "board"] },
   footage: { name: "Archive film", visuals: ["footage", "archive_footage"] },
   quotes: { name: "Quote and title cards", visuals: ["quote_card", "title_card"] },
 };
 export const PRESETS = {
-  // Measured on "The REAL Reason the US Still Hasn't Defeated Iran's Regime" (reference/PANAMA-VS-CORVID.md).
-  corvid: { "3d": 49, photos: 12, maps: 12, documents: 11, board: 8, data: 6, footage: 2, quotes: 0 },
+  // Measured on "The REAL Reason the US Still Hasn't Defeated Iran's Regime" (reference/PANAMA-VS-CORVID.md), with the 8% of its
+  // pinboard shared out over the rest.
+  corvid: { "3d": 53, photos: 13, maps: 13, documents: 12, data: 7, footage: 2, quotes: 0 },
   // Real film is the strongest proof there is, so it is wanted wherever it exists: when more is found the target goes up, and
   // what the archives cannot give goes to the other kinds (fitFilm in archive-film.mjs).
-  balanced: { "3d": 25, photos: 17, maps: 15, documents: 14, board: 8, data: 9, footage: 8, quotes: 4 },
-  documents: { "3d": 10, photos: 25, maps: 12, documents: 30, board: 10, data: 8, footage: 3, quotes: 2 },
+  balanced: { "3d": 27, photos: 18, maps: 18, documents: 15, data: 10, footage: 8, quotes: 4 },
+  documents: { "3d": 11, photos: 27, maps: 15, documents: 33, data: 9, footage: 3, quotes: 2 },
 };
-const ALIAS = { "3d scenes": "3d", scene3d: "3d", photo: "photos", map: "maps", document: "documents", docs: "documents", boards: "board", film: "footage", quote: "quotes", cards: "data" };
+const ALIAS = { "3d scenes": "3d", scene3d: "3d", photo: "photos", map: "maps", document: "documents", docs: "documents", film: "footage", quote: "quotes", cards: "data" };
 export const kindOf = (visual) => Object.keys(KINDS).find((k) => KINDS[k].visuals.includes(visual)) ?? null; // null: a chapter card
 
 // "corvid, 3d=40" -> { preset, set, shares }. Throws with a readable message on anything it cannot use.
@@ -45,6 +46,7 @@ export function parseMix(text) {
       preset = p; continue;
     }
     const k = ALIAS[m[1].toLowerCase()] ?? m[1].toLowerCase();
+    if (/^boards?$/.test(k)) throw new Error("the pinboard is no longer used; give its share to another kind");
     if (!KINDS[k]) throw new Error(`unknown kind "${m[1]}"; use ${Object.keys(KINDS).join(", ")}`);
     set[k] = Number(m[2]);
   }
@@ -52,7 +54,10 @@ export function parseMix(text) {
   return resolveMix({ preset, set });
 }
 
-export function resolveMix({ preset = null, set = {} }) {
+// Shares saved while there was a pinboard: what it had goes to the others.
+export const withoutBoard = ({ board, ...shares }) => (board ? Object.fromEntries(Object.entries(shares).map(([k, v]) => [k, +((v * 100) / (100 - board)).toFixed(1)])) : shares);
+
+export function resolveMix({ preset = null, set: { board: _, ...set } = {} }) {
   const base = PRESETS[preset ?? "balanced"], named = Object.keys(set);
   if (preset && !PRESETS[preset]) throw new Error(`unknown preset "${preset}"`);
   for (const k of named) if (!KINDS[k] || !(set[k] >= 0 && set[k] <= 100)) throw new Error(`bad share ${k}=${set[k]}`);

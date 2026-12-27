@@ -88,7 +88,7 @@ const CARDS = ["data_card", "timeline", "title_card", "quote_card"];
 // What a scene can be shown as, given what it has: cards always; the others only with their picture or plan.
 export function visualsFor(scene, asset) {
   const has = !!asset?.images?.length;
-  return [...new Set([scene.visual, ...(has ? ["archive_photo", "document"] : []), ...(scene.scene3d ? ["scene3d"] : []), ...(scene.map ? ["map"] : []), ...(scene.city ? ["city"] : []), ...(scene.board ? ["board"] : []), ...(scene.org ? ["org_chart"] : []), "scene3d", ...CARDS])];
+  return [...new Set([scene.visual, ...(has ? ["archive_photo", "document"] : []), ...(scene.scene3d ? ["scene3d"] : []), ...(scene.map ? ["map"] : []), ...(scene.city ? ["city"] : []), ...(scene.org ? ["org_chart"] : []), "scene3d", ...CARDS])];
 }
 const text = (v, n, what) => { if (typeof v !== "string" || v.length > n) throw new EditError(`${what}: up to ${n} characters`); return v.trim(); };
 function clean3d(x) {

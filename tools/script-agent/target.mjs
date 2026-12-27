@@ -1,5 +1,5 @@
 // Holds the shot plan to the channel's target mix, and asks what the story would want in 3D if anything could be built.
-// One request, after the evidence board, 3D sets and film are planned: a stage of the script agent (run.mjs). What it
+// One request, after the 3D sets and film are planned: a stage of the script agent (run.mjs). What it
 // proposes goes through the rules in tools/lib/target.mjs before the plan changes.
 import { SETS } from "../render3d/clips.mjs";
 import { counted, heard, mixOf } from "../lib/target.mjs";
@@ -30,13 +30,12 @@ ${g.map((x) => `- ${KINDS[x.kind].name} (${x.kind}): target ${x.target}, plan ${
 - photos: ${!few.has("photos") ? none : `a card, chart or page that a real photo would show as well: give what it shows and 2 to 6 words that would find it in an archive. Only a person, place or event that was really photographed, and only where a photo is likely to be free to use: taken before about 1930, or by a government (the White House, the armed forces, a canal authority). Not a press photo of a recent event.`}
 - film: ${!few.has("footage") ? none : !films ? "a photo shot whose subject a camera plausibly filmed, from 1895 on: 2 to 6 words as an archive would catalogue it, and the years. The photo stays if nothing is found." : films.length ? 'real film of the story is the strongest proof the channel has, so look for a place for every film in <film> first: a photo, card or page shot it could play instead of. Give its id in film, and for a shot that is not a photo now, asset_needed and asset_query for a photo of the same subject. The archives were searched, and this is all that is left of it. "period" film was not shot at the event: only over words about the place or the time in general.' : "leave this list empty: the archives were searched, and there is no more film."}
 - maps: ${!few.has("maps") ? none : "a shot whose words tell where something is, how far, or who moved where, when a map would make that clear at a glance. Accurate coordinates, only places the words or their facts name. No border or front may be drawn here."}
-- board: ${!few.has("board") ? none : `a text card (title_card, data_card, quote_card, timeline) where connecting people, terms or causes is the point. 2 to 5 new items: tag (a red label with a place and date), photo ("from" is the id of an archive_photo shot of that person or thing), card (terms or figures, up to 4 lines), note (a question or verdict, up to 5 lines), in lines of at most about 22 characters. Every word repeats what is said in or before that shot. New item ids; a link may reach an item that is on the board already: ${JSON.stringify(shown.filter((s) => s.visual === "board").map((s) => ({ shot: s.id, items: (s.board?.add ?? []).map((i) => ({ id: i.id, text: i.text })) })))}.`}
 Shots marked fixed were chosen by the maker of the film: never change them.
 Never take a page away while the narrator reads from it, or a number card when the number is the point. Put the strongest change first. What does not fit stays as it is: an honest gap is better than a wrong picture.
 
 2. reasons: for each kind you leave more than about 5 percent off its target, one plain sentence on why. Name what is missing (a set nobody has built, a person nobody photographed), not the rule.
 
-3. ` : `The channel has set no target for screen time: leave staged, photos, film, maps, board and reasons empty.
+3. ` : `The channel has set no target for screen time: leave staged, photos, film, maps and reasons empty.
 
 `}ideas: what this story wants in 3D if anything could be built. Forget the sets there are. It may be any place, machine, object, landscape, crowd or event, of any time; a cutaway, a thing seen growing or falling apart, two places compared at one scale, a number turned into something you can see. Suggest up to ${ideas}, best first, and fewer if fewer are strong.
 - Choose the moments that carry the film and that a photo, page or map cannot show: nobody took the picture, it happened inside something, it took years, or its size is the point. Each belongs to one shot below, by id.

@@ -8,7 +8,7 @@
 //   node tools/mix.mjs --default --set "3d=30"                                for every project without its own
 //   node tools/mix.mjs --project projects/<p> --clear                         back to the default (or to none)
 //
-// Kinds: 3d, photos, maps, documents, board, data, footage, quotes. Setting a mix changes no pictures by itself:
+// Kinds: 3d, photos, maps, documents, data, footage, quotes. Setting a mix changes no pictures by itself:
 // the script agent plans towards it, for a new video or when its picture stages run again (the command is printed).
 import fs from "node:fs";
 import path from "node:path";
@@ -42,7 +42,7 @@ try {
   if (project && target && now) {
     const rel = path.relative(ROOT, project), topic = fs.existsSync(path.join(project, "run.json")) ? J(path.join(project, "run.json")) : {};
     const cmd = (from) => `node tools/script-agent/run.mjs --topic ${JSON.stringify(topic.topic ?? "...")} --minutes ${topic.minutes ?? 35} --out ${rel} --from ${from}`;
-    console.log(`\nTo re-plan the pictures towards it (paid; your own changes go back on top):\n  all pictures:               ${cmd("scenes")}\n  only 3D, board and film:    ${cmd("board")}\n  one more try at the target: ${cmd("target")}`);
+    console.log(`\nTo re-plan the pictures towards it (paid; your own changes go back on top):\n  all pictures:               ${cmd("scenes")}\n  only 3D and film:           ${cmd("board")}\n  one more try at the target: ${cmd("target")}`);
     if (target.shares["3d"] - now.shares["3d"] > 5) console.log(`\n${coverLine(cover(target.shares["3d"], now.seconds), now.seconds / 60)}\nA set is used only where it fits the moment, so the story decides how much of that it can take.`);
   }
 } catch (e) { console.error(e.message); process.exit(1); }

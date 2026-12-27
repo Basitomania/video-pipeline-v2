@@ -8,7 +8,8 @@ import path from "node:path";
 import { loadRight } from "./onscreen.mjs";
 import { saySo } from "./story.mjs";
 import { givenFor, holds, loadChecks, verdictOf } from "./checked.mjs";
-import { KINDS } from "./mix.mjs";
+import { KINDS, withoutBoard } from "./mix.mjs";
+const kindName = (k) => KINDS[k]?.name ?? "Pinboard (no longer used)";
 import { quotesOf } from "./pages.mjs";
 import { filmWait } from "./archive-film.mjs";
 import { ideasOf, mixOf } from "./target.mjs";
@@ -36,7 +37,7 @@ const STEPS = [
   ["film", "Show", "Real film", "Looks in the archives for real film of the story before any shot is planned. A film counts as the event itself only if it was made then and its catalogue says so. Any other is period film, and the year is put on screen. Nothing is downloaded until you approve it."],
   ["scenes", "Show", "Shot plan", "Plans a picture for every sentence: photos, pages, maps, cards, and the film that was found. A chapter with far too much of one kind is planned once more, and the plan nearer to your target is kept."],
   ["continuity", "Show", "Read it through", "Reads the finished script as a whole: do the setups pay off, does anything repeat or contradict?"],
-  ["board", "Show", "Special shots", "Turns some shots into the evidence board, 3D scenes and archive film, and puts pictures behind the cards."],
+  ["board", "Show", "Special shots", "Turns some shots into 3D scenes and archive film, and puts pictures behind the cards."],
   ["target", "Show", "Screen time and 3D", "Measures the plan against your target for screen time, changes shots where the story allows it, and says why when it still misses. Then it names the moments the story would want in 3D, whether or not a set for them exists."],
   ["onscreen", "Show", "On-screen check", "Compares the words, dates and labels on every shot with the facts, and corrects its own."],
   ["package", "Show", "Titles and description", "Writes the titles, thumbnails and description, and may promise only what the script says."],
@@ -140,8 +141,8 @@ export function agentOf(project, { dealt = () => false } = {}) {
     film: film && { found: film.films.map((f) => ({ id: f.id, subject: f.subject, kind: f.kind, label: f.label, what: f.what, quote: f.quote, title: f.film.title, source: f.film.source, licence: f.film.licence, page: f.film.page, hand: !!f.film.by_hand, minutes: f.film.seconds ? +(f.film.seconds / 60).toFixed(1) : null, shots: plays(f) })), left: film.left_out, none: film.none, skipped: film.skipped ?? "", sources: film.sources ?? [], lost: film.lost ?? 0, listed: (film.listed ?? []).length, waiting: (film.waiting ?? []).map((w) => ({ query: w.query, source: w.source, subject: (film.subjects ?? []).find((s) => s.id === w.subject)?.subject ?? "" })), paused: !!filmWait(project), late: film.films.filter((f) => f.film.late && !plays(f).length).length },
     again: chapters.flatMap((c) => { const g = part[c.id].scenes?.again; return g ? [{ chapter: c.id, title: c.title, kept: g.kept, rows: g.over.map((o) => ({ kind: o.kind, aim: Math.round(o.aim), first: Math.round(o.now), second: Math.round(g.after.find((x) => x.kind === o.kind).now) })) }] : []; }),
     board: board && { pinned: (board.shots ?? []).map((s) => ({ shot: s.scene_id, why: s.why })), sets: (board.reconstructions ?? []).map((s) => ({ shot: s.scene_id, set: s.scene3d?.set, date: s.scene3d?.date ?? "" })), film: (board.footage ?? []).map((s) => ({ shot: s.scene_id, query: s.query })), behind: board.backdrops?.length ?? 0 },
-    aim: aim && { rows: Object.entries(KINDS).map(([k, v]) => ({ kind: k, name: v.name, target: aim.target ? Math.round(aim.target[k]) : null, before: Math.round(aim.before[k]), after: Math.round(aim.after[k]), now: mixNow ? Math.round(mixNow[k]) : null })),
-      changes: aim.changes.map((c) => ({ ...c, from: KINDS[c.from].name, to: KINDS[c.to].name, shot: scenes.find((s) => s.line_id === c.line_id && s.starts_at === c.starts_at)?.id ?? null })), left: aim.left.map((l) => ({ ...l, name: KINDS[l.kind].name })) }, ideas,
+    aim: aim && { rows: Object.entries(KINDS).map(([k, v]) => ({ kind: k, name: v.name, target: aim.target ? Math.round(withoutBoard(aim.target)[k]) : null, before: Math.round(aim.before[k]), after: Math.round(aim.after[k]), now: mixNow ? Math.round(mixNow[k]) : null })),
+      changes: aim.changes.map((c) => ({ ...c, from: kindName(c.from), to: kindName(c.to), shot: scenes.find((s) => s.line_id === c.line_id && s.starts_at === c.starts_at)?.id ?? null })), left: aim.left.map((l) => ({ ...l, name: KINDS[l.kind].name })) }, ideas,
     screen: screen && { items: items.length, verdicts: Object.entries(Object.groupBy(items, (i) => i.verdict)).map(([verdict, l]) => ({ verdict, n: l.length })), fixes: screen.fixes ?? [] },
     titles: (pack?.titles ?? []).map(({ text, why }) => ({ text, why })), search: searchOf(project)?.phrase ?? null,
   };

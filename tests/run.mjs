@@ -103,15 +103,18 @@ async function parts() {
   const { settle, mixOf, misses, readOut } = await import(path.join(root, "tools/lib/target.mjs")), { assemble } = await import(path.join(root, "tools/lib/overrides.mjs"));
   const tenLines = Array.from({ length: 10 }, (_, i) => ({ id: `L${i}`, text: i === 0 ? "They gave it the use, occupation and control of land." : "One two three four five six seven eight nine ten" }));
   const ten = tenLines.map((l, i) => ({ id: `S${i}`, line_id: l.id, starts_at: "", visual: i < 6 ? "document" : i < 8 ? "archive_photo" : "map", quote: i === 0 ? "the use, occupation and control" : "", ...(i === 9 ? { backdrop: "S1" } : {}) }));
-  const aim = { "3d": 20, photos: 20, maps: 20, documents: 30, board: 0, data: 0, footage: 10, quotes: 0 }, to3d = (id) => ({ scene_id: id, to: "3d", why: "w", scene3d: { set: "study", view: "wide" } });
+  const aim = { "3d": 20, photos: 20, maps: 20, documents: 30, data: 0, footage: 10, quotes: 0 }, to3d = (id) => ({ scene_id: id, to: "3d", why: "w", scene3d: { set: "study", view: "wide" } });
   const held = settle(["S0", "S1", "S8", "S2", "S2", "S3", "S4", "S99"].map(to3d), { scenes: ten, lines: tenLines, target: aim });
   is("shots move only from what there is too much of, and stop at the target", [held.kept.map((c) => [c.scene_id, c.from]), held.dropped.length], [[["S2", "documents"], ["S3", "documents"]], 6]);
   is("and each refusal says why", held.dropped.map((d) => d.why.split(" ").slice(0, 4).join(" ")), ["the narrator reads that", "another shot uses its", "it would fall under", "it was changed already", "the target for 3d", "there is no such"]);
   is("film needs a photo, and a set's own objection counts", [settle([{ scene_id: "S2", to: "footage" }], { scenes: ten, lines: tenLines, target: aim }).kept.length, settle([to3d("S2")], { scenes: ten, lines: tenLines, target: aim, fits: () => "shown already" }).dropped[0].why], [0, "shown already"]);
   is("four words in a row of a quotation count as reading it out", [readOut("use, occupation and control", "The use occupation and control of it"), readOut("use, occupation and control", "The use and control")], [true, false]);
   is("film may take the place of a page when a photo stands behind it", settle([{ scene_id: "S2", to: "footage", asset_needed: "The canal" }], { scenes: ten, lines: tenLines, target: aim }).kept.length, 1);
-  const cards = ten.map((s, i) => (i < 6 ? { ...s, visual: "data_card" } : s)), pins = (id, from) => ({ scene_id: id, to: "board", pins: [from] }), up = settle([pins("S0", "S8"), pins("S1", "S6"), pins("S2", "S7"), to3d("S7")], { scenes: cards, lines: tenLines, target: { ...aim, documents: 0, data: 0, board: 40, photos: 0 } });
-  is("a photo pinned on the board has to be one, and then stays one", [up.kept.map((c) => c.scene_id), up.dropped.map((d) => d.why)], [["S2"], ["a photo it pins up is not in the film", "another shot uses its picture", "another shot uses its picture"]]);
+  // The pinboard is dropped: nobody can ask for one, and what an older film has is still counted, and still drawn.
+  const { PRESETS, resolveMix, measure } = await import(path.join(root, "tools/lib/mix.mjs")), add_ = (m) => Math.round(Object.values(m).reduce((a, b) => a + b)); let gone = ""; try { parseMix("board=5"); } catch (e) { gone = e.message; }
+  is("a pinboard can no longer be asked for", [/no longer used/.test(gone), Object.values(PRESETS).every((p) => !("board" in p) && add_(p) === 100)], [true, true]);
+  is("a target saved with one gives its share to the others", [(({ shares }) => ["board" in shares, shares["3d"], add_(shares)])(resolveMix({ preset: null, set: { board: 10, "3d": 40 } }))], [[false, 40, 100]]);
+  is("an older film keeps its pinboard, counted with the cards", [assemble([{ id: "A", visual: "title_card", description: "d" }], { shots: [{ scene_id: "A", add: [], links: [], view: "new", why: "w" }] })[0].visual, measure([{ visual: "board", seconds: 5 }, { visual: "map", seconds: 5 }]).shares.data], ["board", 50]);
   // One chapter: six pages of ten where three are wanted.
   const { tooMany, nearer } = await import(path.join(root, "tools/lib/target.mjs")), as_ = (n, more = {}) => ten.map((s, i) => ({ ...s, visual: i < n ? "document" : i < 8 ? "archive_photo" : "map", ...more }));
   is("a chapter with far too much of one kind is noticed", [tooMany(as_(6), tenLines, aim).map((g) => [g.kind, g.shots]), tooMany(as_(3), tenLines, aim)], [[["pages", 3]], []]);
@@ -164,6 +167,21 @@ async function parts() {
   const { clipLine, clipRing } = await import(path.join(root, "remotion/src/near.ts")), square = [[0, 0, -10], [4, 0, -10], [4, 0, 10], [0, 0, 10]], front = square.map(([x, y]) => [x, y, -5]);
   is("a map outline is cut off in front of the camera", [clipRing(square, 1), clipRing(front, 1), clipRing(square.map(([x, y]) => [x, y, 5]), 1)], [[[0, 0, -1], [0, 0, -10], [4, 0, -10], [4, 0, -1]], front, []]);
   is("and a line keeps the pieces in front", clipLine([[0, 0, -5], [0, 0, 3], [2, 0, -5], [3, 0, -5]], 1).map((r) => r.map((p) => p[2])), [[-5, -1], [-1, -5, -5]]);
+  // Two places close together: their names go to opposite sides, and stay there.
+  const { nameSides } = await import(path.join(root, "remotion/src/sides.ts")), spot = (name, x, y) => ({ name, x, y }), pair = [spot("East Island", 900, 400), spot("West Island", 860, 404), spot("Far Town", 400, 800)];
+  is("the names of two close places go to opposite sides of their dots", nameSides([pair], 1920), [false, true, null]);
+  is("in whatever order they are listed", nameSides([[pair[1], pair[0], pair[2]]], 1920), [true, false, null]);
+  is("names that do not touch are left alone", nameSides([[spot("A Town", 300, 300), spot("B Town", 300, 500)]], 1920), [null, null]);
+  is("one that would only meet another as the camera moves in is moved from the start", nameSides([[spot("Harbour", 900, 400), spot("Fort", 1200, 400)], [spot("Harbour", 900, 400), spot("Fort", 1000, 400)]], 1920), [true, false]);
+  is("no name is pushed out of the picture to make room", nameSides([[spot("Long Name Bay", 100, 400), spot("Cape", 140, 400)]], 1920)[0], false);
+  // An arrow that comes in from the right: the name goes left of its dot; if a neighbour's name is there, it goes a line up. It never touches the arrow.
+  const { nameLifts } = await import(path.join(root, "remotion/src/sides.ts")), port = [spot("Port", 900, 400)], comes = [[[1300, 520], [1200, 440], [1100, 405], [1000, 395], [900, 400]]], near = [spot("Port", 900, 400), spot("Fort", 860, 400)];
+  is("a name leaves the side an arrow comes in on", nameSides([port], 1920, [comes]), [true]);
+  is("one an arrow does not touch is left alone", nameSides([port], 1920, [[[[500, 520], [900, 400]]]]), [null]);
+  is("with a neighbour on its other side it goes a line up instead", [nameSides([near], 1920, [comes]), nameLifts([near], [false, true], [comes])], [[false, true], [-36, 0]]);
+  is("and where no arrow runs, no name is moved up or down", nameLifts([near], [false, true], [[]]), [0, 0]);
+  const { caspian } = await import(path.join(root, "remotion/src/caspian.ts"));
+  is("the Caspian is one even depth, its low shore is land, and other heights are left alone", [[-28.6, 51, 39], [-850, 51, 38], [-20, 52.6, 36.7], [900, 52, 36.4], [-20, 60, 39], [-28.6, 35.5, 31.5]].map((a) => caspian(...a)), [-100, -100, 6, 900, -20, -28.6]);
   // A strip of land on a map: as wide as it says, wherever it bends, and gone when the words say so.
   const { stripRing, mapFills } = await import(path.join(root, "tools/assemble/plan.mjs")), straight = stripRing({ points: [{ lon: 0, lat: 0 }, { lon: 1, lat: 0 }], miles: 10 }), bent = stripRing({ points: [{ lon: 0, lat: 0 }, { lon: 1, lat: 0 }, { lon: 1, lat: 1 }], miles: 10 });
   is("a strip ten miles wide is ten miles wide", [straight.length, Math.round((straight[0][1] - straight[3][1]) * 110.574 / 1.609344)], [4, 10]);
@@ -270,7 +288,7 @@ async function script() {
   is("gap research gets its own fact numbers", [J(P("facts.json")).facts.at(-1).id, J(P("facts.json")).facts.at(-1).source_ids], ["F8", ["S3"]]);
   is("a map line that rests on no fact is dropped", [by["C1-S3"].map.lines.length, by["C1-S3"].map.fills.length], [0, 1]);
   is("a scene starting on words not spoken is moved", by["C1-S4"].starts_at, "So who had given");
-  is("a board string to nowhere is dropped", by["C1-S4"].board?.links, [["hay", "q"]]);
+  is("no film is planned with a pinboard", [by["C1-S4"].visual, "shots" in J(P("board.json"))], ["title_card", false]);
   is("a 1900 warship is not staged in 1780", [by["C2-S4"].visual, by["C1-S1"].visual, by["C1-S1"].scene3d?.set], ["timeline", "scene3d", "study"]);
   is("a wrong number on a card is corrected", by["C2-S3"].on_screen_text, ["10 miles wide", "The Canal Zone"]);
   const screen = J(P("onscreen.json")), read = Object.values(screen.checked).flatMap((x) => x.items);
@@ -642,23 +660,22 @@ async function story() {
   const { editLine } = await import(path.join(root, "tools/lib/edit.mjs")); editLine(dir, "C2-L8", { text: "It changed hands in 1999." }); await agent("--from", "report");
   is("your words on an added line are kept", J(D("lines.json")).find((l) => l.id === "C2-L8").text, "It changed hands in 1999.");
   // The target step on its own: one change that fits goes in, with its place in the plan; a page being read out stays.
-  const mix3d = "3d=45,documents=10,photos=15,maps=15,data=5,board=5,footage=5,quotes=0";
+  const mix3d = "3d=45,documents=10,photos=15,maps=15,data=10,footage=5,quotes=0";
   const viewsBefore = J(D("scenes.json")).scenes.length; await agent("--from", "target", "--max-usd", "50", "--mix", mix3d);
   is("a change that fits is made, and words stand without a number", [J(D("target.json")).changes.map((c) => c.scene_id), J(D("scenes.json")).scenes.length, J(D("scenes.json")).scenes.find((s) => s.id === "C2-S5").scene3d.lines], [["C2-S5"], viewsBefore, ["No formal consent"]]);
   // A shot changed by hand is left alone.
   const mine = J(D("scenes.json")); const chart = J(D("chapters", "C2", "scenes.json")).scenes.find((s) => s.id === "C2-S5"); mine.scenes = mine.scenes.map((s) => (s.id === "C2-S5" ? { ...chart, org: { ...chart.org, title: "My heading" } } : s)); W(D("scenes.json"), mine);
   await agent("--from", "target", "--max-usd", "50", "--mix", mix3d);
   is("the target step leaves a shot of yours alone", [J(D("target.json")).changes.length, J(D("target.json")).dropped.find((d) => d.scene_id === "C2-S5")?.why, J(D("scenes.json")).scenes.find((s) => s.id === "C2-S5").org.title], [0, "you changed this shot yourself", "My heading"]);
-  // The other kinds: a map, and a board shot under names of its own.
+  // Another kind: a map.
   const swap = (...extra) => sh("node", [path.join(root, "tools/script-agent/run.mjs"), "--topic", TOPIC, "--minutes", "2", "--out", dir, "--max-usd", "50", ...extra], { env: { ...env, SELFTEST_DIR: dir, SELFTEST_STORY: "1", SELFTEST_SWAP: "1", SELFTEST_AGAIN: "1", SELFTEST_TOKENS: "15000" } });
-  await swap("--from", "target", "--mix", "maps=40,board=35,3d=5,photos=10,documents=5,data=0,footage=0,quotes=5"); const t2 = J(D("target.json")), shot = (id) => J(D("scenes.json")).scenes.find((s) => s.id === id);
+  await swap("--from", "target", "--mix", "maps=40,3d=5,photos=45,documents=5,data=0,footage=0,quotes=5"); const t2 = J(D("target.json")), shot = (id) => J(D("scenes.json")).scenes.find((s) => s.id === id);
   is("a card can become a map, with only real places on it", [shot("C2-S4").visual, shot("C2-S4").map.places.map((p) => p.name), shot("C2-S4").map.arrows, shot("C2-S4").fact_ids], ["map", ["Washington"], [], ["F4"]]);
-  is("or a board shot, tied to what hangs there already", [shot("C2-S3").visual, shot("C2-S3").board.add.map((i) => i.id), shot("C2-S3").board.links, shot("C1-S4").board.add.map((i) => i.id)], ["board", ["C2-S3-hay", "ten"], [["ten", "q"], ["C2-S3-hay", "ten"]], ["t", "hay", "q"]]);
-  is("what cannot be is refused", ["C2-S7", "C2-S8"].map((id) => t2.changes.some((c) => c.scene_id === id)), [false, false]);
+  is("what cannot be is refused", t2.changes.some((c) => c.scene_id === "C2-S8"), false);
   // Before the voice: the plan against the target, for the version of the target that was set.
   const { offTarget, targetOf } = await import(path.join(root, "tools/lib/target.mjs")), rows = offTarget(dir).rows, ask = (() => { try { return execFileSync("node", [path.join(root, "tools/approve.mjs"), "script", "--project", dir], { env, stdio: ["ignore", "pipe", "ignore"] }).toString(); } catch (e) { return e.stdout.toString(); } })();
   is("before you approve the words, you hear how far the pictures are off", [rows.length > 0, rows.every((r, i) => !i || Math.abs(r.now - r.target) <= Math.abs(rows[i - 1].now - rows[i - 1].target)), /off your target for screen time/.test(ask)], [true, true, true]);
-  is("a target set anew counts at once", (() => { const was = fs.readFileSync(D("visual-mix.json"), "utf8"), a = targetOf(dir).maps; W(D("visual-mix.json"), { preset: "corvid", set: {} }); const b = targetOf(dir).maps; fs.writeFileSync(D("visual-mix.json"), was); return [a, b]; })(), [40, 12]);
+  is("a target set anew counts at once", (() => { const was = fs.readFileSync(D("visual-mix.json"), "utf8"), a = targetOf(dir).maps; W(D("visual-mix.json"), { preset: "corvid", set: {} }); const b = targetOf(dir).maps; fs.writeFileSync(D("visual-mix.json"), was); return [a, b]; })(), [40, 13]);
   // A chapter far over the target is planned once more. Planned the same again, the first stays; planned better, the second does.
   const twice = () => J(D("chapters", "C2", "scenes.json")).again; is("a second plan that is no better is not used", [twice().kept, J(P("chapters", "C2", "scenes.json")).again.kept, J(D("chapters", "C1", "scenes.json")).again], ["first", "first", undefined]);
   await swap("--from", "scenes", "--mix", "balanced"); const { agentOf } = await import(path.join(root, "tools/lib/agent.mjs"));
@@ -719,7 +736,7 @@ async function realFilm() {
   is("robots.txt is read as it is meant", ["/media/1", "/files/a.mp4", "/files/free/a.mp4", "/media?q=x", "/end", "/ending"].map((p) => allowed(says, p)), [true, false, true, false, false, true]);
 
   const dir = `${tmp}-4`, D = (...a) => path.join(dir, ...a), e4 = { env: { ...env, SELFTEST_DIR: dir, SELFTEST_FILM: "1" } }, only = (stage) => requests("claude", dir).filter((r) => r.stage === stage).length; fs.mkdirSync(dir);
-  const agent = (...extra) => sh("node", [path.join(root, "tools/script-agent/run.mjs"), "--topic", TOPIC, "--minutes", "2", "--out", dir, "--mix", "3d=15,board=10,footage=25,photos=20,maps=10,documents=10,data=5,quotes=5", "--max-usd", "50", ...extra], e4), run = (file, ...a) => sh("node", [path.join(root, "tools", file), ...a, "--project", dir], e4);
+  const agent = (...extra) => sh("node", [path.join(root, "tools/script-agent/run.mjs"), "--topic", TOPIC, "--minutes", "2", "--out", dir, "--mix", "3d=15,footage=25,photos=25,maps=10,documents=10,data=10,quotes=5", "--max-usd", "50", ...extra], e4), run = (file, ...a) => sh("node", [path.join(root, "tools", file), ...a, "--project", dir], e4);
   W(D("film.json"), { chapter_cards: "opening" }); // the film's own settings, which are something else
   const said = await agent(), film = J(D("archive-film.json")), by = () => Object.fromEntries(J(D("scenes.json")).scenes.map((s) => [s.id, s])), order = requests("claude", dir).map((r) => r.stage);
   is("film is looked for before any shot is planned", [order.indexOf("film") < order.indexOf("scenes"), only("film"), only("film-read")], [true, 1, 1]);
@@ -896,7 +913,7 @@ async function voice() {
 
 let timeline;
 const readTimeline = () => J(path.join(made[0], "timeline.json"));
-const KINDS = { "C1-CARD": "chapter_card", "C1-S1": "scene3d", "C1-S2": "archive_photo", "C1-S3": "map", "C1-S4": "board", "C2-CARD": "chapter_card", "C2-S1": "city", "C2-S2": "document", "C2-S3": "data_card", "C2-S4": "timeline", "C2-S5": "org_chart", "C2-S6": "footage", "C2-S7": "map", "C2-S8": "quote_card" };
+const KINDS = { "C1-CARD": "chapter_card", "C1-S1": "scene3d", "C1-S2": "archive_photo", "C1-S3": "map", "C1-S4": "title_card", "C2-CARD": "chapter_card", "C2-S1": "city", "C2-S2": "document", "C2-S3": "data_card", "C2-S4": "timeline", "C2-S5": "org_chart", "C2-S6": "footage", "C2-S7": "map", "C2-S8": "quote_card" };
 async function plan() {
   await tool("assemble/plan.mjs", "--remotion");
   timeline = readTimeline();

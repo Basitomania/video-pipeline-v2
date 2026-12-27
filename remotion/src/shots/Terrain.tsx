@@ -5,7 +5,8 @@ import type { ShotProps } from "./Cards";
 import type { MapSpec } from "../types";
 import { GOLD, MONO, RED, SANS, clamp, ease } from "../theme";
 import { H, SAFE_TOP, TALL, W, fs } from "../size";
-import { FILL, FillLabel, MapStamp, STYLE, Tag, edgeAlpha, fillAlpha, fitSpan } from "./Map";
+import { caspian } from "../caspian";
+import { FILL, FillLabel, MapStamp, STYLE, Tag, edgeAlpha, fillAlpha, fitSpan, placeSides } from "./Map";
 import { clipLine, clipRing, type P3 } from "../near";
 
 // A map shot as 3D relief: elevation tiles (plan.mjs copies them in) become a lit mesh, tinted in the
@@ -58,6 +59,8 @@ function loadMesh(m: MapSpec, src: (f: string) => string): Promise<Mesh> {
     const px = ctx.getImageData(0, 0, w, h).data;
     const raw = new Float32Array(w * h);
     for (let i = 0; i < raw.length; i++) raw[i] = px[i * 4] * 256 + px[i * 4 + 1] + px[i * 4 + 2] / 256 - 32768;
+    const lats = Array.from({ length: h }, (_, y) => tileLat(T.y0 + (y + 0.5) / 256, T.z)), lon0 = (T.x0 / 2 ** T.z) * 360 - 180, lonPx = 360 / (256 * 2 ** T.z);
+    for (let i = 0; i < raw.length; i++) raw[i] = caspian(raw[i], lon0 + ((i % w) + 0.5) * lonPx, lats[Math.floor(i / w)]);
     // A light 3x3 blur takes out tile noise; then sea level moves up by COAST.
     const elev = new Float32Array(w * h);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -318,9 +321,9 @@ export const TerrainShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
 // Region names fade out near the frame edges (and above the captions); a region label that would sit on a
 // town name moves down a line. Line tags sit beside the middle of their line, on the side with more room.
 function layout(m: MapSpec, t: number, P: (lon: number, lat: number, lift?: number) => number[]) {
-  const places = (m.places ?? []).map((p, i) => {
+  const sides = placeSides(m, 0.6), places = (m.places ?? []).map((p, i) => {
     const [x, y, z] = P(p.lon, p.lat, 0.5);
-    return { name: p.name, x, y, left: x > W * (TALL ? 0.55 : 0.72), a: z < 1 ? ease(0.3 + i * 0.25, 0.7 + i * 0.25, t) : 0 };
+    return { name: p.name, x, y: y + sides[i].dy, left: sides[i].left ?? x > W * (TALL ? 0.55 : 0.72), a: z < 1 ? ease(0.3 + i * 0.25, 0.7 + i * 0.25, t) : 0 };
   });
   const boxes = places.map((p) => ({ x0: p.left ? p.x - 30 - p.name.length * 17 : p.x - 15, x1: p.left ? p.x + 15 : p.x + 30 + p.name.length * 17, y0: p.y - 26, y1: p.y + 20 }));
   const regions = (m.regions ?? []).map((r, i) => {

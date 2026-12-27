@@ -19,7 +19,8 @@ const files = (p) => ({ plan: path.join(p, "scenes.plan.json"), scenes: path.joi
 const NONE = () => ({ scenes: [], lines: [], unplaced: [] });
 
 // ---------------------------------------------------------------- the plan
-// The chapters' scenes with the evidence board, 3D sets, film and backdrops the board stage put on them.
+// The chapters' scenes with the 3D sets, film and backdrops the board stage put on them. A film planned while there was a
+// pinboard still has its shots in board.json, and keeps them.
 export function assemble(chapterScenes, board) {
   const by = (list) => Object.fromEntries((list ?? []).map((x) => [x.scene_id, x]));
   const shots = by(board.shots), backdrops = by(board.backdrops), film = by(board.footage), sets = by(board.reconstructions), photos = by(board.photos), maps = by(board.maps);

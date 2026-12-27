@@ -50,7 +50,7 @@ The menu lists a film's pages in the order the work goes: Make, Review, Release.
   what the shot quotes, so the fact-check of what is on screen reads that shot again.
 - **A shot more or less**: a new one starts on a word of the narration with a picture the film has, words on a card, or a 3D
   scene. One that would show for under 1.5 seconds is refused, since the film would leave it out. A shot cannot go while
-  another shot, the evidence board or a Short uses its picture; it says which. Your changes go back on after a new plan.
+  another shot or a Short uses its picture; it says which. Your changes go back on after a new plan.
 - **The part of an archive film**: the whole film plays on its shot; stop where it should begin. The part there was is kept.
 - **Record again** (Script page) records a line in the same words, for another reading. It is paid for like any line. The
   recording it had is kept in `audio/.cache/takes/`, and going back to it is free.
@@ -125,7 +125,7 @@ node tools/script-agent/run.mjs --topic "..." --minutes 35 --out projects/<slug>
 
 Research → fact sheet → outline (chapters), checked for holes → top-up research for gaps → per chapter:
 write → fact-check at source → revise and re-check → polish and re-check, then the story check over the whole script,
-then a search for real film of the story, then a scene plan per chapter, one continuity read of the whole script (do the setups pay off? repeats? contradictions?), one evidence-board plan over the whole video (which text-card scenes become board shots),
+then a search for real film of the story, then a scene plan per chapter, one continuity read of the whole script (do the setups pay off? repeats? contradictions?), one plan of the special shots over the whole video (3D scenes, archive film, and the picture behind each card),
 and a fact-check of everything written on screen.
 Everything is saved under `projects/<slug>/chapters/<id>/`, so a stopped run goes on when you give the same command again: only
 what is missing is made. `--from <stage>` redoes a stage onward; what it replaces is kept in `stages.before-<time>/`.
@@ -345,14 +345,14 @@ node tools/script-agent/run.mjs --topic "..." --mix "corvid, quotes=5"    # or s
 
 The default, `balanced`, aims for 8% archive film. **Real film is wanted wherever it exists:** when
 the search finds more than the target needs, film may take up to twice its share, out of the other kinds, and when it finds
-less, the others take its place. That is room, not a duty: what film does not use goes back to the others. A share you name yourself (`footage=5`) is never raised. Kinds: `3d` (Blender sets and city aerials), `photos`, `maps`, `documents`, `board`, `data`, `footage`, `quotes`.
+less, the others take its place. That is room, not a duty: what film does not use goes back to the others. A share you name yourself (`footage=5`) is never raised. Kinds: `3d` (Blender sets and city aerials), `photos`, `maps`, `documents`, `data`, `footage`, `quotes`.
 It is an aim, not a quota: the planner is told never to choose a picture that does not show what is being said.
 
 **The plan is held to it, twice.** Each chapter is measured as soon as its shots are planned. One that is far over on pages, maps
 or cards (more than 8 percent, and at least two shots) is planned once more, and the plan nearer to the target is kept, unless it
-lost a film or a page that is read out (another request, $0.50 for a long chapter, only when needed). After the board, 3D and film are
-planned, the `target` stage measures the whole plan and looks at every shot once more for what is missing: 3D, photos, maps, board
-shots, and any film that has no place yet (one request, about $0.35, estimated). The rules are in `tools/lib/target.mjs`: pictures go only from a kind there is too
+lost a film or a page that is read out (another request, $0.50 for a long chapter, only when needed). After 3D and film are
+planned, the `target` stage measures the whole plan and looks at every shot once more for what is missing: 3D, photos, maps,
+and any film that has no place yet (one request, about $0.35, estimated). The rules are in `tools/lib/target.mjs`: pictures go only from a kind there is too
 much of to one there is too little of, a shot you changed by hand stays, a page stays while it is being read out, and no 3D view is shown twice. What still
 misses by 5 percent or more is listed with the reason, and shown to you before the voice is recorded: approving the script or
 recording for the first time says how far off the pictures are, so that you can accept it or have them planned again. A film planned before this stage existed is left alone unless you
@@ -368,7 +368,7 @@ node tools/render3d/wanted.mjs
 ```
 
 Setting a mix on an existing video changes nothing until its pictures are
-planned again (`--from scenes`, or `--from board` for only 3D, board and film, or `--from target`; paid). Your own changes go back on top, and
+planned again (`--from scenes`, or `--from board` for only 3D and film, or `--from target`; paid). Your own changes go back on top, and
 the old `scenes.json` is kept as `scenes.before-<time>.json`. With no mix set, pictures follow the narration alone.
 
 ## 2. Archive material (free, needs approval)
@@ -477,7 +477,7 @@ node tools/assemble/remotion.mjs --project projects/<slug>                      
 
 **Review by chapter, fix by shot.** Every shot is rendered once and kept (`tools/assemble/segments.mjs`, in
 `projects/<slug>/cache/`). After a correction, run the same command again: only the shots it touches are rendered (the
-shot itself and the next one, which holds its dissolve; an evidence board change also renews the later boards; a
+shot itself and the next one, which holds its dissolve; a
 re-recorded line renews its chapter from there on, not the next chapters). Pieces are joined without re-encoding and
 the one mastered mix goes on top, so there is no seam and no step in volume. `--list` shows what would be rendered,
 `--fresh` renders the chosen shots anew. Previews go to `out/preview/<slug>/`.
@@ -565,33 +565,12 @@ the credit "Buildings: © OpenStreetMap contributors" (required by the ODbL lice
 stage proposes city shots (about one per chapter at most, for street-level places whose plan survives), usually with
 a fallback map; scenes from earlier runs can get one by hand.
 
-**Evidence board.** A scene with `"visual": "board"` pins items to one board that grows across the video, the
-way Corvid ties a story together: polaroids (a scene's photo), index cards, yellow sticky notes and red tape labels,
-joined by red string. Each board shot shows everything pinned so far; its new items drop in one by one and their
-strings draw on, the camera on them (`"view": "new"`) or pulling back to the whole board (`"view": "all"`).
+**No pinboard.** The board of polaroids and red string is dropped: it is worn out, and no film gets one any more. A film that
+was made with it still draws the same (`tools/assemble/board.mjs`), and `board=` in a target mix is refused.
 
-```json
-"board": {
-  "add": [
-    { "id": "t-wash", "kind": "tag", "text": "Washington, Nov 18, 1903" },
-    { "id": "hay", "kind": "photo", "from": "C1-S3", "text": "John Hay" },
-    { "id": "q", "kind": "note", "text": "How did a Frenchman\nhand America\na canal zone,\nforever?" },
-    { "id": "zone", "kind": "card", "text": "10-mile-wide strip\nforever" }
-  ],
-  "links": [["hay", "q"]],
-  "view": "new"
-}
-```
-
-A `tag` starts a new cluster to the right; other items join the latest cluster (laid out by
-`tools/assemble/board.mjs`). `from` names the scene whose photo to use; without one the item becomes a card. Links
-may join items from earlier board shots. Board text is on-screen text: only what the script's facts say. Good
-places for a board: a chapter's central question, a turning point, and the final recap.
-The script agent plans the board in its own `board` stage, after the chapters' scene plans (they run in
-parallel, so none could see the whole board): it turns 2 to (chapters + 1) text-card scenes into board shots and
-saves the plan as `board.json`; a photo without a matching archive-photo scene becomes a card, and strings to items
-not yet pinned are dropped. Redo just that step with `--from board` (one medium-effort call, about $0.3 estimated).
-The same call gives every other text card a backdrop: `"backdrop": "<scene id>"` names an archive-photo or
+**Pictures behind cards.** One stage over the whole film, after the chapters' scene plans, chooses its 3D scenes, its archive
+film and what stands behind each text card. The stage and its file keep their old name: `--from board` (one medium-effort
+call, about $0.3 estimated) and `board.json`. `"backdrop": "<scene id>"` names an archive-photo or
 document scene, and the card plays over that picture, darkened and drifting, credited like a photo. A card with no
 fitting picture stays plain; backdrops can also be set by hand in `scenes.json`.
 
@@ -713,11 +692,10 @@ coarsen the lamps' shadows (`street.py`). A sea of many kilometres shadows itsel
 centimetres lets the sea show through the land: raise `clip_start` (`town.py`). A single still does not show it; look at a run of frames.
 
 Needs Blender (`brew install --cask blender`).
-The script agent's board stage proposes reconstructions too: about one scene per two minutes, at most two per
+The script agent's `board` stage proposes reconstructions too: about one scene per two minutes, at most two per
 chapter, only on photo or card scenes where one of the sets truly shows the moment (an action such as a
-signing, ships sent, a vote, rather than a person, whose portrait stays). It never stages a board shot or a footage
-pick; a page close-up needs a real document scene, else it becomes the wide room. Precedence on one scene: board,
-then footage, then reconstruction, then a card's photo backdrop.
+signing, ships sent, a vote, rather than a person, whose portrait stays). It never stages a footage
+pick; a page close-up needs a real document scene, else it becomes the wide room. Precedence on one scene: footage, then reconstruction, then a card's photo backdrop.
 
 ## 5. The editor's check (about $1 for 10 minutes)
 

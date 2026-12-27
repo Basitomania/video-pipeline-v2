@@ -75,7 +75,7 @@ export const QuoteCard: React.FC<ShotProps> = ({ clip, t, D }) => {
             <div style={{ fontFamily: SERIF, fontStyle: "italic", fontSize: many ? 46 : 58, lineHeight: 1.32, color: INK, textWrap: "pretty" }}>
               <Highlight p={ease(appear + 0.6, appear + 2.2, t)}>{paraphrase ? body : `“${unquote(body)}”`}</Highlight>
             </div>
-            {(by || attrib[i] || (quotes.length === 1 && attrib.length)) && (
+            {(by || attrib[i] || (quotes.length === 1 && attrib.length > 0)) && (
               <div style={{ fontFamily: MONO, fontWeight: 700, fontSize: TALL ? 30 : 24, color: "#5d5140", letterSpacing: TALL ? 0 : 1, marginTop: 24 }}>
                 — {(by ?? (quotes.length === 1 ? attrib.join(", ") : attrib[i])).replace(/^[—–-]\s*/, "")}
               </div>

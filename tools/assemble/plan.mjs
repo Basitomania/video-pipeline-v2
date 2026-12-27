@@ -383,7 +383,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const sourceById = fs.existsSync(factsFile) ? Object.fromEntries(JSON.parse(fs.readFileSync(factsFile, "utf8")).sources.map((s) => [s.id, s])) : {};
   const T = Number(args.transition ?? 10);
   const out = [], blender = {}; // blender: which Blender clip each 3D shot plays (final, draft, old or live)
-  // One evidence board for the whole video; board scenes pin items up in timeline order.
+  // The pinboard of films made before it was dropped: its shots pin items up in timeline order. Nothing plans one any more.
   const board = createBoard(), photoFor = boardPhoto(assets, assetDir, pub);
   for (const c of clips) {
     if (c.card) {

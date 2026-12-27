@@ -117,7 +117,7 @@ const TypesetPage: React.FC<ShotProps> = ({ clip, t, D }) => {
             {/* Said plainly on screen: this is the document's text, set in type, not a photograph of it. */}
             <div style={{ fontFamily: MONO, fontSize: 17, letterSpacing: 2, color: "#8a7a60", textAlign: "center", marginTop: 44, textTransform: "uppercase", lineHeight: 1.5 }}>
               Text as published{clip.source?.publisher ? ` by ${clip.source.publisher}` : ""} · typeset
-              {clip.source?.url ? <div style={{ letterSpacing: 1, textTransform: "none", marginTop: 4 }}>{clip.source.url.replace(/^https?:\/\//, "").replace(/\/$/, "")}</div> : null}
+              {clip.source?.url ? <div style={{ letterSpacing: 1, textTransform: "none", marginTop: 4, overflowWrap: "anywhere" }}>{clip.source.url.replace(/^https?:\/\//, "").replace(/\/$/, "")}</div> : null}
             </div>
           </div>
         </div>

@@ -2,7 +2,7 @@
 // kind of shot once. Some answers are wrong on purpose (marked WRONG), the way a model can be, and run.mjs checks that
 // the pipeline catches each one. Fields left out are filled in from the schema the agent sends (stand-ins.mjs).
 export const TOPIC = "Test film: Panama Canal treaty of 1903";
-export const MIX = "3d=20,board=10,footage=8,photos=20,maps=15,documents=12,data=10,quotes=5";
+export const MIX = "3d=20,footage=8,photos=24,maps=15,documents=15,data=13,quotes=5";
 export const BLOG = "a claim only a blog makes";
 // What the stand-in Internet Archive has when a test asks for it ($SELFTEST_FILM).
 const reel = (identifier, title, year, more = {}) => ({ identifier, title, year, creator: "National Archives", collection: ["usgovfilms"], description: `${title}. Ships pass the Gatun locks, Panama Canal.`, length: 60, ...more });
@@ -84,8 +84,6 @@ const scenes = {
 };
 
 const board = {
-  shots: [{ scene_id: "C1-S4", view: "new", why: "the question", add: [{ id: "t", kind: "tag", text: "Washington, Nov 1903" }, { id: "hay", kind: "photo", text: "John Hay", from: "C1-S2" }, { id: "q", kind: "note", text: "Who gave him\nthat power?" }],
-    links: [{ a: "hay", b: "q" }, { a: "hay", b: "nobody" }] }], // WRONG: the second link goes nowhere
   backdrops: [{ scene_id: "C2-S3", backdrop: "C1-S2" }, { scene_id: "C2-S8", backdrop: "C2-S2" }],
   footage: [{ scene_id: "C2-S6", query: "Panama Canal opening", years: [1913, 1915] }],
   reconstructions: [
@@ -154,13 +152,12 @@ const STAGES = [
   // The second time it is asked, the same plan comes back, unless $SELFTEST_AGAIN asks for a better one.
   ["scenes", (s, p) => p.startsWith("Plan the pictures"), (p) => ({ scenes: process.env.SELFTEST_AGAIN && p.includes("<first_plan>") ? scenes.C2.map((s) => (["C2-S4", "C2-S8"].includes(s.id) ? { ...s, visual: "archive_photo", asset_needed: "The canal", asset_query: "canal" } : s)) : p.includes("chapter C1 ") ? scenes.C1 : process.env.SELFTEST_REPLAN ? replanned() : process.env.SELFTEST_FILM ? filmed() : scenes.C2 })],
   ["continuity", (s) => s.includes("You are the story editor"), () => ({ plants: [{ what: "Panama", status: "lands", plant_line: "C1-L3", payoff_line: "C2-L6" }] })],
-  ["board", (s) => s.includes("evidence board: one dark board"), () => (process.env.SELFTEST_FILM ? { ...board, footage: [{ scene_id: "C2-S8", film: "A2" }, { scene_id: "C1-S2", film: "A2" }, { scene_id: "C2-S6", film: "A1" }] } : board)], // WRONG: the same reel twice, and a shot that plays film already
+  ["board", (s) => s.includes("choosing its special shots"), () => (process.env.SELFTEST_FILM ? { ...board, footage: [{ scene_id: "C2-S8", film: "A2" }, { scene_id: "C1-S2", film: "A2" }, { scene_id: "C2-S6", film: "A1" }] } : board)], // WRONG: the same reel twice, and a shot that plays film already
   // With $SELFTEST_TARGET a change that may be made; otherwise only ones that may not.
   ["target", (s) => s.includes("looking at the whole film's shot plan"), () => ({
     staged: process.env.SELFTEST_TARGET ? [{ scene_id: "C2-S5", set: "chamber", view: "wide", lines: ["No formal consent"], why: "A vote" }, { scene_id: "C2-S2", set: "chamber", view: "high", why: "The terms" }] // WRONG: the second is being read out
-      : [{ scene_id: "C2-S2", set: "chamber", view: "wide", why: "The terms" }, { scene_id: "C1-S2", set: "study", view: "lamp", why: "Him" }], // WRONG: a page being read out, and a picture the board uses
+      : [{ scene_id: "C2-S2", set: "chamber", view: "wide", why: "The terms" }, { scene_id: "C1-S2", set: "study", view: "lamp", why: "Him" }], // WRONG: a page being read out, and a picture another shot uses
     ...(process.env.SELFTEST_SWAP ? { maps: [{ scene_id: "C2-S4", label: "The money", center: [-78, 25], span: 40, year: 1903, places: [{ name: "Washington", lon: -77, lat: 39 }, { name: "Nowhere", lon: 999, lat: 0 }], arrows: [{ from: "Washington", to: "Nowhere" }], regions: [], fact_ids: ["F4", "F99"], why: "Where it went" }, { scene_id: "C2-S8", center: [500, 0], span: 9, places: [], arrows: [], regions: [], why: "None" }], // WRONG: a place off the earth, and a map of nothing
-      board: [{ scene_id: "C2-S3", add: [{ id: "hay", kind: "photo", text: "The canal", from: "C2-S6" }, { id: "ten", kind: "card", text: "Ten miles" }], links: [{ a: "ten", b: "q" }, { a: "hay", b: "ten" }], why: "The terms" }, { scene_id: "C2-S7", add: [{ id: "x", kind: "note", text: "A map" }], links: [], why: "None" }], // WRONG: a name that is taken, and a map on the board
       } : {}),
     photos: [{ scene_id: "C9-S9", asset_needed: "Nothing", asset_query: "nothing at all", why: "None" }], // WRONG: no such shot
     reasons: [{ kind: "documents", why: "One treaty carries the film." }],

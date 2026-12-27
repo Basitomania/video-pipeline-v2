@@ -4,6 +4,7 @@ import type { ShotProps } from "./Cards";
 import type { MapSpec } from "../types";
 import { GOLD, RED, SANS, clamp, ease } from "../theme";
 import { H as FH, SAFE_TOP, TALL, W as FW, fs } from "../size";
+import { nameLifts, nameSides } from "../sides";
 
 type World = { land: number[][][]; lakes: number[][][]; lake_years?: number[]; borders: number[][][]; fills?: number[][][][] };
 const W = FW, H = FH;
@@ -17,6 +18,23 @@ export function fitSpan(m: MapSpec, W = FW, H = FH) {
   const need = (p: { lon: number; lat: number }, k: number) => [k * Math.abs(wrap0(p.lon)), k * Math.abs(p.lat - lat0) * (W / H) / cos0 * 1.15];
   return Math.min(360, Math.max(m.span, ...(m.places ?? []).flatMap((p) => need(p, 2.6)),
     Math.min(m.span * 2, Math.max(0, ...(m.regions ?? []).flatMap((r) => need(r, 2.3))))));
+}
+
+// An arrow's path: an arc that bows up the picture.
+const arc = (x1: number, y1: number, x2: number, y2: number, p = 1) => {
+  const mx = (x1 + x2) / 2, my = (y1 + y2) / 2 - Math.hypot(x2 - x1, y2 - y1) * 0.25, pts: number[][] = [];
+  for (let k = 0; k <= 40 * p; k++) { const u = k / 40; pts.push([(1 - u) ** 2 * x1 + 2 * (1 - u) * u * mx + u * u * x2, (1 - u) ** 2 * y1 + 2 * (1 - u) * u * my + u * u * y2]); }
+  return pts;
+};
+// Where each name stays through a widescreen shot (sides.ts): the side of its dot, and how far up or down. `tilt`: how flat a tilted camera presses the map from north to south.
+export function placeSides(m: MapSpec, tilt = 1) {
+  const [lon0, lat0] = m.center, cos0 = Math.cos((clamp(lat0, -60, 60) * Math.PI) / 180), wrap = (lon: number) => ((lon - lon0 + 540) % 360) - 180;
+  const spots = (span: number) => (m.places ?? []).map((p) => ({ name: p.name, x: W / 2 + (wrap(p.lon) * W) / span, y: (-(p.lat - lat0) * W * tilt) / (span * cos0) }));
+  if (TALL) return (m.places ?? []).map(() => ({ left: null, dy: 0 }));
+  const frames = [spots(fitSpan(m) * 1.35), spots(fitSpan(m))];
+  const arrows = frames.map((f) => (m.arrows ?? []).flatMap((ar) => { const A = f.find((s) => s.name === ar.from), B = f.find((s) => s.name === ar.to); return A && B ? [arc(A.x, A.y, B.x, B.y)] : []; }));
+  const sides = nameSides(frames, W, arrows), lifts = nameLifts(frames, sides.map((s, i) => s ?? frames[1][i].x > W * 0.72), arrows);
+  return sides.map((left, i) => ({ left, dy: lifts[i] }));
 }
 
 function projection(m: MapSpec, t: number, D: number) {
@@ -130,9 +148,7 @@ export const MapShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
       const p = ease(0.8 + i * 0.6, 1.9 + i * 0.6, t);
       if (!A || !B || p <= 0) return;
       const [x1, y1] = P(A.lon, A.lat), [x2, y2] = P(B.lon, B.lat);
-      const mx = (x1 + x2) / 2, my = (y1 + y2) / 2 - Math.hypot(x2 - x1, y2 - y1) * 0.25;
-      const pts: number[][] = [];
-      for (let k = 0; k <= 40 * p; k++) { const u = k / 40; pts.push([(1 - u) ** 2 * x1 + 2 * (1 - u) * u * mx + u * u * x2, (1 - u) ** 2 * y1 + 2 * (1 - u) * u * my + u * u * y2]); }
+      const pts = arc(x1, y1, x2, y2, p);
       ctx.lineCap = "round"; ctx.beginPath(); pts.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
       ctx.strokeStyle = "#000000cc"; ctx.lineWidth = 9; ctx.stroke(); ctx.strokeStyle = GOLD; ctx.lineWidth = 4.5; ctx.stroke();
       if (p > 0.97 && pts.length > 2) {
@@ -224,7 +240,7 @@ function layoutLabels(m: MapSpec, pr: ReturnType<typeof projection>, t: number) 
   const { P, span } = pr;
   const size = TALL ? 38 : clamp(Math.round(W / (span * 1.1)), 20, 40), big = TALL ? 1.35 : 1, floor = TALL ? H - 680 : H - 200, roof = TALL ? 420 : 0;
   const charW = (n: number, s: number) => n * s * 0.95;
-  const places = (m.places ?? []).map((p, i) => { const [x, y] = P(p.lon, p.lat); return { name: p.name, x, y, left: x > W * (TALL ? 0.55 : 0.72), a: ease(0.3 + i * 0.25, 0.7 + i * 0.25, t) }; });
+  const sides = placeSides(m), places = (m.places ?? []).map((p, i) => { const [x, y] = P(p.lon, p.lat); return { name: p.name, x, y: y + sides[i].dy, left: sides[i].left ?? x > W * (TALL ? 0.55 : 0.72), a: ease(0.3 + i * 0.25, 0.7 + i * 0.25, t) }; });
   // Two towns close together on a small upright map: the western one's name goes to its left.
   // Judged once, at the shot's widest, so a name never changes sides as the camera moves in.
   if (TALL) {
