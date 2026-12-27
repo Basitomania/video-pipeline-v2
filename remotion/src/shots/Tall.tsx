@@ -1,6 +1,6 @@
 import { AbsoluteFill, Img, OffthreadVideo } from "remotion";
 import type { Clip } from "../types";
-import { DIM, GOLD, HEAVY, INK, MONO, PAPER, RED, SANS, clamp, ease } from "../theme";
+import { DIM, GOLD, HEAVY, INK, MONO, PAPER, RED, SANS, SIDE, clamp, ease } from "../theme";
 import { H, SAFE_TOP, W, fitWord } from "../size";
 
 // Layouts a Short needs of its own; the other shots only change their measurements (../size.ts).
@@ -32,7 +32,7 @@ export const TallPhoto: React.FC<Props> = ({ clip, t, D, src }) => {
         );
       })}
       <Shade />
-      <TallName text={clip.text} label={clip.label} t={t} />
+      <TallName text={clip.text} label={clip.label} t={t} color={clip.tints?.[0]} />
     </AbsoluteFill>
   );
 };
@@ -45,7 +45,7 @@ export const TallFootage: React.FC<Props> = ({ clip, t, D, src }) => {
       <OffthreadVideo src={src(f.file)} muted playbackRate={rate} style={{ position: "absolute", inset: -60, width: W + 120, height: H + 120, objectFit: "cover", filter: "grayscale(1) brightness(0.3) blur(26px)" }} />
       <OffthreadVideo src={src(f.file)} muted playbackRate={rate} style={{ position: "absolute", left: -W * 0.08, top: H * 0.4 - W * 0.435, width: W * 1.16, height: W * 0.87, objectFit: "cover", filter: look, transform: `scale(${1 + 0.05 * u})` }} />
       <Shade />
-      <TallName text={clip.text} label={clip.label} t={t} />
+      <TallName text={clip.text} label={clip.label} t={t} color={clip.tints?.[0]} />
     </AbsoluteFill>
   );
 };
@@ -55,13 +55,13 @@ export const Shade: React.FC = () => (
   <AbsoluteFill style={{ background: "linear-gradient(180deg, #000000a6 0%, transparent 20%, transparent 48%, #000000b8 70%, #000000e6 100%)" }} />
 );
 
-const TallName: React.FC<{ text: string[]; label?: string; t: number }> = ({ text, label, t }) => {
+const TallName: React.FC<{ text: string[]; label?: string; t: number; color?: string | null }> = ({ text, label, t, color }) => {
   const [name, sub] = text;
   if (!name) return null;
   const a = ease(0.3, 0.75, t);
   return (
     <div style={{ position: "absolute", left: 60 - 40 * (1 - a), bottom: H - 1270, width: 900, opacity: a }}>
-      <div style={{ display: "inline-block", background: INK, borderLeft: `10px solid ${GOLD}`, padding: "14px 32px 18px 26px", fontFamily: HEAVY, fontWeight: 900, fontSize: fitWord(name, 56, 820), lineHeight: 1.12, color: PAPER }}>{name}</div>
+      <div style={{ display: "inline-block", background: INK, borderLeft: `10px solid ${SIDE[color ?? ""] ?? GOLD}`, padding: "14px 32px 18px 26px", fontFamily: HEAVY, fontWeight: 900, fontSize: fitWord(name, 56, 820), lineHeight: 1.12, color: PAPER }}>{name}</div>
       {[sub, label].filter(Boolean).map((s, j) => (
         <div key={j} style={{ fontFamily: MONO, fontWeight: 700, fontSize: 30, letterSpacing: 2, color: PAPER, textTransform: "uppercase", marginTop: j ? 8 : 16, textShadow: "0 2px 12px #000, 0 0 4px #000", opacity: ease(0.6, 1, t) }}>{s}</div>
       ))}
@@ -80,7 +80,7 @@ export const TallTimeline: React.FC<Props> = ({ clip, t, D }) => {
         const at = 0.35 + i * Math.min(1.5, (D - 1.2) / items.length), a = ease(at, at + 0.4, t), k = s.indexOf(":"), [head, rest] = k > 0 ? [s.slice(0, k), s.slice(k + 1).trim()] : [s, ""];
         return (
           <div key={i} style={{ position: "absolute", left: x, top: top + i * step, opacity: a, transform: `translateX(${24 * (1 - a)}px)` }}>
-            <div style={{ position: "absolute", left: -21, top: -21, width: 42, height: 42, borderRadius: 21, background: i === items.length - 1 ? RED : GOLD, boxShadow: "0 0 0 10px #15141299" }} />
+            <div style={{ position: "absolute", left: -21, top: -21, width: 42, height: 42, borderRadius: 21, background: clip.tints ? SIDE[clip.tints[clip.text.indexOf(s)] ?? "plain"] : i === items.length - 1 ? RED : GOLD, boxShadow: "0 0 0 10px #15141299" }} />
             <div style={{ position: "absolute", left: 66, top: -34, width: 780 }}>
               <div style={{ fontFamily: MONO, fontWeight: 700, fontSize: 40, letterSpacing: 2, color: GOLD, textTransform: "uppercase" }}>{head}</div>
               {rest && <div style={{ fontFamily: SANS, fontWeight: 700, fontSize: 54, lineHeight: 1.14, color: PAPER, marginTop: 6, textWrap: "balance" }}>{rest}</div>}

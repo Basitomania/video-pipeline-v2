@@ -54,6 +54,7 @@ const outline = {
     { id: "C1", title: "Two Signatures", purpose: "open", beats: ["signing"], fact_ids: ["F1", "F2"], words: 40, ends_with: "who?", gaps: [] },
     { id: "C2", title: "Twenty Miles Wide", /* WRONG: the on-screen check corrects it */ purpose: "close", beats: ["terms"], fact_ids: ["F3", "F4", "F5", "F6"], words: 80, ends_with: "", gaps: ["When did the canal change hands?"] },
   ],
+  moments: [{ id: "M1", date: "1902", event: "Panama is part of Colombia", chapter: "C1", center: [-77, 8], span: 15, places: [], holds: [{ land: ["Panama"], side: "Colombia" }], fact_ids: ["F2"] }], // WRONG: one moment, and no sides
   plants: [{ what: "Panama", plant_chapter: "C1", payoff_chapter: "C2" }],
 };
 
@@ -66,19 +67,20 @@ const scenes = {
       places: [{ name: "Washington", lon: -77.04, lat: 38.9 }, { name: "Colón", lon: -79.9, lat: 9.36 }], arrows: [{ from: "Washington", to: "Colón" }],
       regions: [{ name: "COLOMBIA", lon: -73, lat: 4 }],
       lines: [{ label: "Guessed border", style: "border", points: [{ lon: -78, lat: 8 }, { lon: -77, lat: 7 }], fact_ids: [] }], // WRONG: rests on no fact
-      fills: [{ countries: ["Panama"], label: "PANAMA", color: "red", say: "signed for Panama", fact_ids: ["F2"] }] } }),
+      fills: [{ countries: ["Panama"], label: "PANAMA", color: "red", say: "signed for Panama", fact_ids: ["F2"] }],
+      dive: { place: "Lima", span: 1, say: "" } } }), // WRONG: no such place on the map
     scene("C1-S4", "C1-L4", "Who gave this man", "title_card", { on_screen_text: ["Who gave him that power?"] }), // WRONG: not the line's words
   ],
   C2: [
     scene("C2-S1", "C2-L1", "Panama had declared", "city", { city: { ...CITY, label: "Panama City", date: "3 November 1903", place: "Panama declares independence", year: 1903 } }),
-    scene("C2-S2", "C2-L2", "The treaty granted the", "document", { on_screen_text: ["Article II"], asset_needed: "'Treaty text', 1903", asset_query: "treaty text 1903", quote: "the use, occupation and control", source_ids: ["S1"] }),
+    scene("C2-S2", "C2-L2", "The treaty granted the", "document", { on_screen_text: ["Article II"], asset_needed: "'Treaty text', 1903", asset_query: "treaty text 1903", quote: "the use, occupation and control", key: { words: "for all time", say: "" }, /* WRONG: not the page's words */ source_ids: ["S1"] }),
     scene("C2-S3", "C2-L2", "a zone ten miles", "data_card", { on_screen_text: ["20 miles wide", "The Canal Zone"] }), // WRONG: the on-screen check corrects it to 10
     scene("C2-S4", "C2-L3", "The United States would", "timeline", { on_screen_text: ["1903: $10 million", "1913: $250,000 a year"] }),
     scene("C2-S5", "C2-L4", "According to his critics", "org_chart", { org: { title: "Who acted for whom", fact_ids: ["F5"],
       nodes: [{ id: "gov", label: "Panama's government" }, { id: "envoy", label: "The envoy", sub: "Signed in Washington", parent: "gov", link: "dashed", link_label: "no formal consent" }],
       highlights: [{ node: "envoy", say: "the envoy acted" }] } }),
     scene("C2-S6", "C2-L5", "The canal opened to", "archive_photo", { on_screen_text: ["August 1914"], asset_needed: "The canal opening", asset_query: "Panama Canal opening 1914" }),
-    scene("C2-S7", "C2-L6", "At the end of", "map", { map: { center: [-80, 8.7], span: 8, label: "THE CANAL", places: [{ name: "Panama City", lon: -79.52, lat: 8.98 }, { name: "Colón", lon: -79.9, lat: 9.36 }] } }),
+    scene("C2-S7", "C2-L6", "At the end of", "map", { map: { center: [-80, 8.7], span: 8, label: "THE CANAL", places: [{ name: "Panama City", lon: -79.52, lat: 8.98 }, { name: "Colón", lon: -79.9, lat: 9.36 }], moment: { id: "M9", say: "At the end" } } }), // WRONG: there is no such moment
     scene("C2-S8", "C2-L7", "One word had made", "quote_card", { on_screen_text: ["'in perpetuity'", "Treaty, Article II"] }),
   ],
 };

@@ -18,8 +18,8 @@ export const TAIL = 0.3; // seconds rendered past the shot's end, for the dissol
 // The sets there are, for everything that has to know them: the script agent (what it may stage, and when), the
 // visual mix and the checks. `years` is when a set looks right; `views` are its cameras (the VIEWS of its script);
 // `options` are the other spec fields it understands, with the allowed values (the first is the default); `varies` means
-// "variant" gives another place of the same kind; `states` that the same view in another "state" is another picture; `needs` says when a view makes sense. A new set is a script here, an
-// entry in this list, and nothing else.
+// "variant" gives another place of the same kind; `states` that the same view in another "state" is another picture; `needs` says when a view makes sense; `only` that the set was built for one story, so it is not counted as a picture any film could use. A new set is a script here, an
+// entry in this list, and nothing else; one that is yours alone goes in a folder of its own (ownSets below).
 const CROWD = ["few", "none", "crowd", "troops"], TIME = ["day", "night"];
 // A view that would hide the people a scene is about, or stand inside them, is not offered to it.
 const fewPeople = (x) => !["crowd", "troops"].includes(x.crowd);
@@ -60,6 +60,21 @@ export const SETS = {
   gold: { what: "a close-up of a fortune on a strongroom table in lamplight: stacked gold bars, sacks of coin with one spilled open (a price paid in gold, a treasury, a payment; put the sum in figure)",
     views: { push: "slowly in over the table", slide: "along the bars", top: "from above" } },
 };
+// Sets of your own: a place or an event rebuilt for one film, kept with the films (projects/_sets/) and not with the engine, so that
+// nobody reads there what a film will be about. `sets.json` lists them as above ("only": true for one story's), and each has its script
+// <name>.py beside it, which may import the engine's modules (common.py, kit.py). A set that cannot be used is left out, and says why.
+export const OWN = process.env.OWN_SETS || path.resolve(here, "../../projects/_sets");
+export function ownSets(dir, taken = {}) {
+  const f = path.join(dir, "sets.json"), out = {}; if (!fs.existsSync(f)) return out;
+  let list; try { list = JSON.parse(fs.readFileSync(f, "utf8")); } catch (e) { console.warn(`Your own 3D sets are left out: ${f} cannot be read (${e.message})`); return out; }
+  for (const [k, v] of Object.entries(list)) {
+    const script = path.join(dir, `${k}.py`);
+    const why = !/^[a-z][a-z0-9_]*$/.test(k) ? "its name may have only small letters, digits and _" : taken[k] ? "the engine has a set of that name" : !v?.what || !Object.keys(v.views ?? {}).length ? "it needs \"what\" and \"views\"" : !fs.existsSync(script) ? `there is no ${k}.py beside sets.json` : "";
+    if (why) console.warn(`Your own 3D set "${k}" is left out: ${why}`); else out[k] = { ...v, script };
+  }
+  return out;
+}
+Object.assign(SETS, ownSets(OWN, SETS));
 export const pageShot = (x) => x.set === "study" && x.shot === "page" && !!x.paper;
 export const yearsFor = (set, spec = {}) => (set === "harbour" ? (spec.ship === "sail" ? [1600, 1875] : [1870, 1935]) : set === "dig" && spec.state === "abandoned" ? [1865, 1935] : set === "warship" && spec.flag === "russian" ? [1875, 1917] : SETS[set]?.years ?? null);
 
@@ -67,7 +82,7 @@ export const yearsFor = (set, spec = {}) => (set === "harbour" ? (spec.ship === 
 export const whereSpec = (x) => (Number.isFinite(x.lon) && Number.isFinite(x.lat) && Math.abs(x.lon) <= 180 && Math.abs(x.lat) <= 85 && (x.lon || x.lat)
   ? { lon: x.lon, lat: x.lat, radius: Math.min(2500, Math.max(400, Math.round(x.radius || 900))), ...(x.year > 0 ? { year: Math.round(x.year) } : {}), glow: !!x.glow } : null);
 
-export const scriptFor = (set) => path.join(here, `${set}.py`);
+export const scriptFor = (set) => SETS[set]?.script ?? path.join(here, `${set}.py`);
 export function specFor(project, scene3d, assets) {
   const page = scene3d.paper && assets[scene3d.paper]?.images?.[0];
   const { date, place, figure, lines, say, ...drawn } = scene3d;
@@ -81,8 +96,8 @@ export const fingerprint = (spec, quality, samples = QUALITY[quality].samples) =
 export const lookKey = (spec) => sum((page, src, shared) => ["look", { ...spec, paper: page }, src, shared], spec);
 function sum(parts, spec) {
   const src = fs.readFileSync(scriptFor(spec.set), "utf8");
-  // The modules it imports from this folder (common.py, kit.py), and theirs.
-  const mods = new Set(), follow = (text) => { for (const [, m] of text.matchAll(/^from (\w+) import/gm)) { const f = path.join(here, `${m}.py`); if (fs.existsSync(f) && !mods.has(f)) { mods.add(f); follow(fs.readFileSync(f, "utf8")); } } };
+  // The modules it imports from its own folder or this one (common.py, kit.py), and theirs.
+  const mods = new Set(), follow = (text) => { for (const [, m] of text.matchAll(/^from (\w+) import/gm)) { const f = [path.dirname(scriptFor(spec.set)), here].map((d) => path.join(d, `${m}.py`)).find((x) => fs.existsSync(x)); if (f && !mods.has(f)) { mods.add(f); follow(fs.readFileSync(f, "utf8")); } } };
   follow(src);
   const shared = [...mods].map((f) => fs.readFileSync(f, "utf8")).join("");
   const page = spec.paper && fs.existsSync(spec.paper) ? crypto.createHash("sha256").update(fs.readFileSync(spec.paper)).digest("hex") : null;

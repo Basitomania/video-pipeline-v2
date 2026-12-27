@@ -11,7 +11,13 @@ import { checkScreen, loadRight, loadScreen } from "./onscreen.mjs";
 import { tooBrief } from "./measure.mjs";
 import { describe, loadEdits } from "./overrides.mjs";
 import { retentionOf } from "./retention.mjs";
+import { musicFirst } from "./film.mjs";
 import { LENGTH } from "./shorts.mjs";
+import { sceneSeconds } from "./mix.mjs";
+import { sideNotes } from "./sides.mjs";
+import { momentNotes } from "./onemap.mjs";
+import { targetOf } from "./target.mjs";
+import { firstShotNotes, litOf, quietNotes, readingNotes } from "./viewing.mjs";
 
 const J = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
 const ok = (name, detail = "") => ({ name, ok: true, level: "ok", detail });
@@ -54,6 +60,8 @@ export function checkScript(project) {
   const leaves = retentionOf(project);
   for (const n of leaves) out.push(warn("Keeps people watching", `${n.line ? `${n.line}: ` : ""}${n.text}`));
   if (!leaves.length) out.push(ok("Keeps people watching", "the opening, the people named and the ending"));
+  // The same for the pictures, from the words alone until there is a cut; then the cut is looked at (checkPlan).
+  if (!fs.existsSync(path.join(ROOT, "remotion", "public", path.basename(project), "timeline.json")) && !fs.existsSync(path.join(project, "short.json"))) { const secs = sceneSeconds(scenes, lines); out.push(...watched(project, scenes.map((s, i) => ({ ...s, seconds: secs[i] + (i ? 0 : musicFirst(project)) })))); }
   // What is written on screen, and your own changes that did not fit the last plan.
   if (fs.existsSync(path.join(project, "facts.json"))) {
     const { notes, unread, bare: alone } = checkScreen(scenes, lines, J(path.join(project, "facts.json")).facts, loadScreen(project), loadRight(project), fs.existsSync(path.join(project, "chapters.json")) ? J(path.join(project, "chapters.json")) : []);
@@ -128,21 +136,29 @@ export function checkPlan(project) {
     if (c.frames / tl.fps > 25) out.push(warn("No very long shots", `${(c.frames / tl.fps).toFixed(1)} s on one picture`, c.id));
   }
   for (const ids of repeats(clips)) out.push(warn("3D scenes all look different", `${ids.join(" and ")} show the same picture: give one another "view"`, ids.at(-1)));
+  for (const n of sideNotes(project, clips)) out.push(warn("Each side keeps its colour", n.text, n.id));
+  if (tl.format !== "tall") for (const n of momentNotes(project, scenes)) out.push(warn("The one map tells its whole story", n.text, n.id));
   // Known from the plan, so not first when the film is rendered: five of the 71 notes on one film were words nobody could read in
-  // time, and two were runs of pages (Dec 2026).
+  // time (Dec 2026).
   for (const c of clips) { const n = tooBrief(c, tl.fps); if (n) out.push(warn("Words on screen can be read in time", `${n} words in ${(c.frames / tl.fps).toFixed(1)} s: write less, or keep the shot up longer`, c.id)); }
-  for (const r of pagesInARow(clips)) out.push(warn("Pages of text are broken up", `${r.length} pages in a row (${r[0].id} to ${r.at(-1).id}, ${(r.reduce((n, c) => n + c.frames, 0) / tl.fps).toFixed(0)} s): put a face, a map or a scene between them`, r[0].id));
+  if (tl.format !== "tall") {
+    const a = clips.find((c) => c.visual !== "chapter_card"), src = a && (a.footage?.file ?? a.scene3d?.clip ?? (a.visual === "archive_photo" ? a.images[0]?.file : null)), f = src && path.join(ROOT, "remotion", "public", slug, src);
+    out.push(...watched(project, clips.map((c) => ({ ...c, seconds: c.frames / tl.fps })), f && fs.existsSync(f) ? litOf(f) : null));
+    const quiet = quietNotes(clips, tl.fps); for (const n of quiet) out.push(warn("Something new every few seconds", n.text, n.id));
+    if (!quiet.length) out.push(ok("Something new every few seconds"));
+  }
   const mix = path.join(ROOT, "remotion", "public", slug, tl.audio);
   if (!fs.existsSync(mix)) out.push(fail("Audio mix written", "mix.wav missing"));
   else { const d = probe(mix), want = tl.durationInFrames / tl.fps; out.push(Math.abs(d - want) < 0.3 ? ok("Audio mix length matches the picture", `${d.toFixed(1)} s`) : fail("Audio mix length matches the picture", `${d.toFixed(1)} s vs ${want.toFixed(1)} s`)); }
   return out;
 }
 
-// Stretches of more than `most` document shots with nothing else between them.
-export function pagesInARow(clips, most = 3) {
-  const runs = []; let now = [];
-  for (const c of [...clips, null]) { if (c?.visual === "document") { now.push(c); continue; } if (now.length > most) runs.push(now); now = []; }
-  return runs;
+// The first shot, and how much there is to read (viewing.mjs). Advice, like what the words show.
+function watched(project, shots, lit = null) {
+  const out = [], first = firstShotNotes(shots, { lit }), read = readingNotes(shots, targetOf(project));
+  out.push(...(first.length ? first.map((n) => warn("The first shot holds people", n.text, n.id)) : [ok("The first shot holds people")]));
+  out.push(...(read.length ? read.map((n) => warn("Not too much to read", n.text, n.id ?? undefined)) : [ok("Not too much to read")]));
+  return out;
 }
 
 // What can only be known by playing the whole file: loudness and black frames. About 20 s for a 7-minute film, and the answer

@@ -10,7 +10,8 @@ const SCENE = 7;               // seconds a scene lasts on average (measured on 
 const norm = (s) => String(s ?? "").toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 // Views of every set, twice where it can be shown by day and by night or in two states, plus the study's real page.
-export const looks = () => Object.values(SETS).reduce((n, s) => n + Object.keys(s.views).length * (s.options?.time || s.states ? 2 : 1) + (s.page ? 1 : 0), 0);
+const anywhere = () => Object.values(SETS).filter((s) => !s.only); // a set built for one story gives another film nothing
+export const looks = () => anywhere().reduce((n, s) => n + Object.keys(s.views).length * (s.options?.time || s.states ? 2 : 1) + (s.page ? 1 : 0), 0);
 export const viewsOf = (set) => Object.keys(SETS[set].views);
 
 // Can the sets fill this 3D share over this many seconds? `cities` are aerials of real streets, each its own picture.
@@ -27,7 +28,7 @@ export function fitMix(mix, seconds, opts) {
   const k = (100 - c.share) / (100 - mix.shares["3d"]);
   return { ...mix, shares: Object.fromEntries(Object.keys(KINDS).map((n) => [n, n === "3d" ? c.share : +(mix.shares[n] * k).toFixed(1)])), cover: c };
 }
-export const coverLine = (c, minutes) => `3D at ${Math.round(minutes)} min: ${c.wanted} scenes wanted${c.cities ? ` (${c.cities} city aerials)` : ""}, ${c.looks} different looks from ${Object.keys(SETS).length} sets. `
+export const coverLine = (c, minutes) => `3D at ${Math.round(minutes)} min: ${c.wanted} scenes wanted${c.cities ? ` (${c.cities} city aerials)` : ""}, ${c.looks} different looks from ${anywhere().length} sets. `
   + (c.short ? `${c.short} too few, so 3D is planned at ${Math.round(c.share)}% instead of repeating pictures. New sets would raise it.` : "Enough, without repeating one.");
 
 // Another town is another picture, whatever the camera.

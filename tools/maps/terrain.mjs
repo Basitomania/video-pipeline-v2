@@ -59,7 +59,7 @@ export async function missingTiles(scenes) {
   const { fitSpan } = await import("../assemble/plan.mjs"), out = new Map();
   for (const sc of scenes) {
     if (sc.visual !== "map" || !sc.map || fitSpan(sc.map) > MAX_TERRAIN_SPAN) continue;
-    for (const q of terrainTiles(sc.map.center, fitSpan(sc.map)).tiles) if (!q.exists) out.set(q.file, q);
+    if (!sc.map.dive && !sc.map.moment) for (const q of terrainTiles(sc.map.center, fitSpan(sc.map)).tiles) if (!q.exists) out.set(q.file, q);
   }
   return [...out.values()];
 }
@@ -76,6 +76,7 @@ async function main() {
   const missing = new Map();
   for (const sc of scenes) {
     if (sc.visual !== "map" || !sc.map) continue;
+    if (sc.map.dive || sc.map.moment) { console.log(`  ${sc.id}: ${sc.map.moment ? "the one map" : "a dive"}, stays flat`); continue; }
     const span = fitSpan(sc.map);
     if (span > MAX_TERRAIN_SPAN) { console.log(`  ${sc.id}: span ${span.toFixed(1)} > ${MAX_TERRAIN_SPAN}, stays flat`); continue; }
     const t = terrainTiles(sc.map.center, span);

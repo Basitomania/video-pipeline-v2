@@ -44,18 +44,52 @@ export function endingNotes(lines) {
   return out;
 }
 
+// "Remember that line. It comes back." works once. Every chapter is written on its own, so without a limit a film says it in each of them.
+export const SIGNPOSTS = 2;                                  // the most a film may have; one is the usual
+const SIGNPOST = /^(?:(?:now|so|and|but|please),? )*(?:remember|don['’]t forget|you['’]ll (?:want|need) to remember|hold (?:on to|onto|that|this|those|these|both)|note (?:that|this|the)|(?:keep|bear)\b.*\bin mind)\b/i;
+// The lines that tell people to remember something: [{ line, text }], one for each line.
+export const signpostsIn = (lines) => lines.flatMap((l) => { const s = sentences(l.text).find((x) => SIGNPOST.test(x)); return s ? [{ line: l.id, text: s }] : []; });
+export function signpostNotes(lines) {
+  const all = signpostsIn(lines);
+  return all.slice(SIGNPOSTS).map((s, i) => ({ line: s.line, text: `“${s.text}” is time ${SIGNPOSTS + 1 + i} that the film tells people to remember something (also ${all.slice(0, SIGNPOSTS + i).map((x) => x.line).join(", ")}); once is enough, ${SIGNPOSTS} is the most. Cut it: name the detail again where it matters` }));
+}
+
+// ---------------------------------------------------------------- the shape of the story
+// Three habits of the films in this field that hold people longest (ten channels, Dec 2026): the official version told fairly before it
+// is broken, one pattern shown early and met again, and chapters that end on what went wrong. The last is the writer's: nothing measures it.
+// An official version or a pattern that no fact records was made up: it leaves the plan. A pattern takes two cases.
+export function groundedPlan(plan, ids) {
+  const has = new Set(ids), real = (l) => (l ?? []).filter((id) => has.has(id)), said = real(plan.official?.fact_ids), broken = real(plan.official?.broken_by).filter((id) => !said.includes(id));
+  const cases = (plan.pattern?.cases ?? []).map((c) => ({ ...c, fact_ids: real(c.fact_ids) })).filter((c) => c.fact_ids.length && plan.chapters.some((x) => x.id === c.chapter));
+  return { ...plan, official: plan.official?.account && said.length && broken.length ? { ...plan.official, fact_ids: said, broken_by: broken } : null, pattern: plan.pattern?.what && cases.length > 1 ? { ...plan.pattern, cases } : null };
+}
+// Is it told in that order? The opening may show what does not fit: that is its question.
+export function officialNotes(official, lines) {
+  if (!official) return [];
+  const cites = (l, ids) => (l.fact_ids ?? []).some((id) => ids.includes(id)), told = lines.findIndex((l) => cites(l, official.fact_ids)), breaks = lines.findIndex((l) => l.chapter !== lines[0]?.chapter && cites(l, official.broken_by));
+  if (told < 0) return [{ line: null, text: `The official version is never told (${official.fact_ids.join(", ")}); tell it fairly before the evidence against it` }];
+  if (breaks < 0) return lines.some((l) => cites(l, official.broken_by)) ? [] : [{ line: lines[told].id, text: `The official version is told and nothing answers it (${official.broken_by.join(", ")})` }];
+  return breaks < told ? [{ line: lines[breaks].id, text: `This breaks the official version before ${lines[told].id} has told it; tell it first` }] : [];
+}
+export function patternNotes(pattern, lines) {
+  if (!pattern) return [];
+  const chapters = [...new Set(lines.map((l) => l.chapter))], at = pattern.cases.map((c) => lines.findIndex((l) => l.chapter === c.chapter && (l.fact_ids ?? []).some((id) => c.fact_ids.includes(id)))), first = at.find((i) => i >= 0);
+  const lost = pattern.cases.filter((_, i) => at[i] < 0).map((c) => ({ line: null, text: `The pattern is not met again in ${c.chapter} as planned: ${c.what}` }));
+  return first != null && first >= lines.length / 2 && chapters.length > 2 ? [{ line: lines[first].id, text: "The pattern of the story is first shown in its second half; show the first case early" }, ...lost] : lost;
+}
+
 export function castNotes(cast, minutes) {
   const most = castMost(minutes); if (!cast || cast.length <= most) return [];
   return [{ line: null, text: `The plan names ${cast.length} people; about ${most} is what ${Math.round(minutes)} minutes can carry. The others can be called by what they are` }];
 }
 
 // Everything, for a finished script.
-export function retentionNotes({ lines, cast = null }) {
+export function retentionNotes({ lines, cast = null, official = null, pattern = null }) {
   const first = lines[0]?.chapter, open = lines.filter((l) => l.chapter === first), minutes = lines.reduce((a, l) => a + count(l.text), 0) / PACE / 60;
-  return [...openingNotes(open), ...castNotes(cast, minutes), ...endingNotes(lines)];
+  return [...openingNotes(open), ...castNotes(cast, minutes), ...signpostNotes(lines), ...officialNotes(official, lines), ...patternNotes(pattern, lines), ...endingNotes(lines)];
 }
 export function retentionOf(project) {
-  const J = (f) => { const p = path.join(project, f); return fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, "utf8")) : null; }, lines = J("lines.json");
-  return lines?.length ? retentionNotes({ lines, cast: J("outline.json")?.cast ?? null }) : [];
+  const J = (f) => { const p = path.join(project, f); return fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, "utf8")) : null; }, lines = J("lines.json"), { cast = null, official = null, pattern = null } = J("outline.json") ?? {};
+  return lines?.length ? retentionNotes({ lines, cast, official, pattern }) : [];
 }
 export const tellNotes = (notes) => notes.map((n) => `- ${n.line ? `${n.line}: ` : ""}${n.text}.`).join("\n");

@@ -30,7 +30,7 @@ export const FootageShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
         <filter id="fgrain"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" stitchTiles="stitch" /></filter>
         <rect width="100%" height="100%" filter="url(#fgrain)" />
       </svg>
-      <NameCard text={clip.text} label={clip.label} t={t} />
+      <NameCard text={clip.text} label={clip.label} t={t} color={clip.tints?.[0]} />
       {f.label && <Tag text={f.label} t={t} top={clip.chapter ? 250 : 56} left={229} />}
     </AbsoluteFill>
   );

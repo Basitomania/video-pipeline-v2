@@ -1,6 +1,6 @@
 import { AbsoluteFill } from "remotion";
 import type { Clip } from "../types";
-import { DIM, GOLD, HEAVY, INK, MONO, PAPER, RED, SERIF, ease } from "../theme";
+import { DIM, GOLD, HEAVY, INK, MONO, PAPER, RED, SERIF, SIDE, ease } from "../theme";
 import { TALL, fitWord } from "../size";
 import { TallTimeline } from "./Tall";
 
@@ -31,15 +31,20 @@ export const TitleCard: React.FC<ShotProps> = ({ clip, t }) => {
   );
 };
 
+// A card about one side of the story is in its colour (tools/lib/sides.mjs); a line under the figure that names one has it as a bar.
+export const tint = (clip: Clip, i: number, usual: string) => SIDE[clip.tints?.[i] ?? ""] ?? usual;
+const bar = (clip: Clip, i: number) => (clip.tints?.[i] && clip.tints[i] !== clip.tints[0] ? { borderBottom: `6px solid ${SIDE[clip.tints[i]!]}`, paddingBottom: 6 } : {});
+// The lines under the figure: as they are said (plan.mjs), else one after the other.
+const comes = (clip: ShotProps["clip"], i: number) => clip.textAt?.[i + 1] ?? 0.6 + i * 0.3;
 export const DataCard: React.FC<ShotProps> = ({ clip, t }) => (
   <AbsoluteFill style={{ alignItems: "center", justifyContent: "center", paddingBottom: TALL ? 440 : 100 }}>
-    <div style={{ fontFamily: HEAVY, fontWeight: 900, fontSize: TALL ? fitWord(clip.text[0], 190, 960) : 150, ...(TALL ? { lineHeight: 1.04 } : {}), color: GOLD, opacity: ease(0.1, 0.6, t),
+    <div style={{ fontFamily: HEAVY, fontWeight: 900, fontSize: TALL ? fitWord(clip.text[0], 190, 960) : 150, ...(TALL ? { lineHeight: 1.04 } : {}), color: tint(clip, 0, GOLD), opacity: ease(0.1, 0.6, t),
       transform: `translateY(${20 * (1 - ease(0.1, 0.7, t))}px)`, textShadow: "0 8px 30px #0008", textAlign: "center", maxWidth: TALL ? 980 : 1700 }}>
       {clip.text[0]}
     </div>
     {clip.text.slice(1).map((s, i) => (
       <div key={i} style={{ fontFamily: MONO, fontWeight: 700, fontSize: TALL ? 40 : 30, letterSpacing: TALL ? 1 : 3, color: PAPER, textTransform: "uppercase", ...(TALL ? { maxWidth: 900, textAlign: "center" as const, lineHeight: 1.25 } : {}),
-        marginTop: i ? 14 : 34, opacity: ease(0.6 + i * 0.3, 1.1 + i * 0.3, t) }}>{s}</div>
+        marginTop: i ? 14 : 34, ...bar(clip, i + 1), opacity: ease(comes(clip, i), comes(clip, i) + 0.5, t) }}>{s}</div>
     ))}
   </AbsoluteFill>
 );
@@ -112,7 +117,7 @@ export const TimelineCard: React.FC<ShotProps> = ({ clip, t, D, src }) => {
         return (
           <div key={i} style={{ opacity: a }}>
             <div style={{ position: "absolute", left: x - 16, top: y - 16, width: 32, height: 32, borderRadius: 16,
-              background: i === items.length - 1 ? RED : GOLD, transform: `scale(${0.6 + 0.4 * ease(appear, appear + 0.3, t)})` }} />
+              background: clip.tints ? tint(clip, clip.text.indexOf(s), SIDE.plain) : i === items.length - 1 ? RED : GOLD, transform: `scale(${0.6 + 0.4 * ease(appear, appear + 0.3, t)})` }} />
             <div style={{ position: "absolute", left: x - 300, width: 600, textAlign: "center", ...(up ? { bottom: 1080 - y + 50 } : { top: y + 50 }),
               display: "flex", flexDirection: up ? "column-reverse" : "column", gap: 12 }}>
               <div style={{ fontFamily: MONO, fontWeight: 700, fontSize: 30, letterSpacing: 3, color: GOLD, textTransform: "uppercase" }}>{head}</div>

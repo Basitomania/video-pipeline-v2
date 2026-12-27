@@ -2,6 +2,7 @@ import { AbsoluteFill, Img } from "remotion";
 import type { ShotProps } from "./Cards";
 import { GOLD, INK, MONO, PAPER, SANS, SERIF, clamp, ease } from "../theme";
 import { H, SAFE_TOP, TALL, W, fs } from "../size";
+import { KeyWords, keyed } from "./KeyWords";
 
 const isQuote = (s: string) => /^["“]/.test(s.trim());
 const unquote = (s: string) => s.trim().replace(/^["“]|["”]$/g, "");
@@ -36,6 +37,9 @@ export const DocumentShot: React.FC<ShotProps> = (props) => {
   // The quoted lines sit a little above the middle, clear of the captions.
   const ox = W / 2 - fx * k, oy = (TALL ? H * (post ? 0.42 : 0.4) : post ? H * (0.47 - 0.03 * u) : H * 0.44) - fy * k;
 
+  // The few words that then fill the screen come out of the place on the page where they stand.
+  const key = clip.key, blur = keyed(key, t), at = key?.box ?? box, from = { x: ox + ((at[0] + at[2]) / 2) * k, y: oy + ((at[1] + at[3]) / 2) * k };
+
   let prev: number | null = null;
   const marks = hl.map((b, i) => {
     const start = b[4] ?? (prev !== null ? prev + 0.8 : Math.min(1.4, D * 0.3) + i * 0.7);
@@ -45,7 +49,7 @@ export const DocumentShot: React.FC<ShotProps> = (props) => {
 
   return (
     <AbsoluteFill style={{ background: GROUND, overflow: "hidden" }}>
-      <div style={{ position: "absolute", inset: 0, perspective: 1900, opacity: ease(0.05, 0.6, t) }}>
+      <div style={{ position: "absolute", inset: 0, perspective: 1900, opacity: ease(0.05, 0.6, t), ...(blur ? { filter: `blur(${7 * blur}px)` } : {}) }}>
         <div style={{ position: "absolute", inset: 0, transform: TILT, transformOrigin: "50% 45%" }}>
           <div style={{ position: "absolute", left: ox, top: oy, width: iw, height: ih, transform: `scale(${k})`, transformOrigin: "0 0",
             boxShadow: `0 30px 90px #000000e0, 0 6px 18px #00000099${clip.dark ? ", 0 0 0 1.5px #4a4740" : ""}` }}>
@@ -57,6 +61,7 @@ export const DocumentShot: React.FC<ShotProps> = (props) => {
         </div>
       </div>
       <AbsoluteFill style={{ background: TALL ? "linear-gradient(180deg, #00000066 0%, transparent 22%, transparent 56%, #000000d9 68%, #000000f2 100%)" : "radial-gradient(ellipse 75% 70% at 50% 44%, transparent 45%, #000000a8 100%)" }} />
+      {key && <KeyWords k={key} t={t} from={from} />}
       <Stamp credit={clip.credit} text={clip.text.filter((s) => !isQuote(s))} t={t} />
     </AbsoluteFill>
   );
@@ -123,6 +128,7 @@ const TypesetPage: React.FC<ShotProps> = ({ clip, t, D }) => {
         </div>
       </div>
       <AbsoluteFill style={{ background: TALL ? "linear-gradient(180deg, #00000066 0%, transparent 22%, transparent 56%, #000000d9 68%, #000000f2 100%)" : "radial-gradient(ellipse 75% 70% at 50% 44%, transparent 45%, #000000a8 100%)" }} />
+      {clip.key && <KeyWords k={clip.key} t={t} from={{ x: W / 2, y: H * 0.42 }} />}
       <Stamp credit="" text={clip.text.filter((s) => !isQuote(s))} t={t} />
     </AbsoluteFill>
   );

@@ -13,6 +13,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { KINDS, fromScenes, kindOf, loadMix, sceneSeconds, withoutBoard } from "./mix.mjs";
+import { READ, readingRuns } from "./viewing.mjs";
 
 const J = (f) => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : null);
 const bare = (s) => String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, "").split(/\s+/).filter(Boolean);
@@ -55,10 +56,15 @@ export function tooMany(scenes, lines, target) {
 }
 // Is the second plan the better one? Nearer to the target, with no film lost, no page that is read out gone, and not
 // reached by letting pictures stand longer.
-export function nearer(first, second, lines, target) {
-  const off = (l) => planned(l, lines, target).reduce((n, g) => n + Math.abs(g.now - g.aim), 0), films = (l) => l.filter((s) => s.footage_film).length, text = Object.fromEntries(lines.map((l) => [l.id, l.text]));
+const offBy = (l, lines, target) => planned(l, lines, target).reduce((n, g) => n + Math.abs(g.now - g.aim), 0);
+export const nearer = (first, second, lines, target) => whole(first, second, lines) && offBy(second, lines, target) < offBy(first, lines, target) - 1;
+// Or the one with fewer long stretches of things to read (viewing.mjs), at about the same distance from the target.
+const inRuns = (l) => readingRuns(l).reduce((n, r) => n + r.length - READ.inARow, 0);
+export const calmer = (first, second, lines, target) => whole(first, second, lines) && inRuns(second) < inRuns(first) && offBy(second, lines, target) < offBy(first, lines, target) + 5;
+function whole(first, second, lines) {
+  const films = (l) => l.filter((s) => s.footage_film).length, text = Object.fromEntries(lines.map((l) => [l.id, l.text]));
   const read = (l) => new Set(l.filter((s) => s.visual === "document" && readOut(s.quote, text[s.line_id])).map((s) => s.line_id)), kept = read(second);
-  return second.length >= first.length * 0.75 && films(second) >= films(first) && [...read(first)].every((id) => kept.has(id)) && off(second) < off(first) - 1;
+  return second.length >= first.length * 0.75 && films(second) >= films(first) && [...read(first)].every((id) => kept.has(id));
 }
 
 // ---------------------------------------------------------------- the whole film's plan
@@ -71,7 +77,7 @@ export function settle(changes, { scenes, lines, target, yours = new Set(), fits
   const AS = { "3d": "scene3d", footage: "footage", photos: "archive_photo", maps: "map" };
   for (const c of changes) {
     const i = now.findIndex((s) => s.id === c.scene_id), s = now[i], from = s && kindOf(s.visual), size = (secs[i] ?? 0) * 100 / total, name = (k) => KINDS[k].name.toLowerCase();
-    const why = !s ? "there is no such shot" : kept.some((k) => k.scene_id === s.id) ? "it was changed already" : yours.has(s.id) ? "you changed this shot yourself" : !from ? "it is no picture of the plan" : from === c.to ? "it is that kind already"
+    const why = !s ? "there is no such shot" : kept.some((k) => k.scene_id === s.id) ? "it was changed already" : yours.has(s.id) ? "you changed this shot yourself" : s.map?.moment ? "it is a moment of the one map" : !from ? "it is no picture of the plan" : from === c.to ? "it is that kind already"
       : c.to === "footage" && s.visual !== "archive_photo" && !c.asset_needed ? "film needs a photo to fall back on"
       : share(c.to) > target[c.to] - 1 ? `the target for ${name(c.to)} is met already` : share(c.to) + size > target[c.to] + SLACK ? `it would go past the target for ${name(c.to)}`
       : share(from) - size < target[from] - SLACK ? `it would fall under the target for ${name(from)}`

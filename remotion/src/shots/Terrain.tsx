@@ -3,10 +3,10 @@ import { AbsoluteFill, continueRender, delayRender } from "remotion";
 import * as THREE from "three";
 import type { ShotProps } from "./Cards";
 import type { MapSpec } from "../types";
-import { GOLD, MONO, RED, SANS, clamp, ease } from "../theme";
+import { GOLD, MONO, SANS, clamp, ease } from "../theme";
 import { H, SAFE_TOP, TALL, W, fs } from "../size";
 import { caspian } from "../caspian";
-import { FILL, FillLabel, MapStamp, STYLE, Tag, edgeAlpha, fillAlpha, fitSpan, placeSides } from "./Map";
+import { FILL, FillLabel, MapStamp, STYLE, Tag, dot, edgeAlpha, fillAlpha, fitSpan, own, placeSides, solid, tone } from "./Map";
 import { clipLine, clipRing, type P3 } from "../near";
 
 // A map shot as 3D relief: elevation tiles (plan.mjs copies them in) become a lit mesh, tinted in the
@@ -229,7 +229,7 @@ export const TerrainShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
       ctx.beginPath();
       for (const r of rings) { ring(r, 0.6).forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); }
       const c = FILL[f.color] ?? FILL.red;
-      ctx.globalAlpha = a; ctx.fillStyle = c.fill; ctx.fill("evenodd");
+      ctx.globalAlpha = a; ctx.fillStyle = f.inside ? solid(f.color) : c.fill; ctx.fill("evenodd");
       ctx.lineJoin = "round"; ctx.globalAlpha = e; ctx.strokeStyle = c.edge; ctx.lineWidth = 2.4; ctx.stroke(); ctx.globalAlpha = 1;
     });
     // Sourced lines draw on in turn, draped on the ground.
@@ -246,7 +246,7 @@ export const TerrainShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
         part.push([pts[k][0] + (pts[k + 1][0] - pts[k][0]) * f, pts[k][1] + (pts[k + 1][1] - pts[k][1]) * f]); left -= segs[k];
       }
       stroke(part); ctx.strokeStyle = "#000000aa"; ctx.lineWidth = st.width + 5; ctx.stroke();
-      ctx.setLineDash(st.dash); ctx.strokeStyle = st.color; ctx.lineWidth = st.width; ctx.stroke(); ctx.setLineDash([]);
+      ctx.setLineDash(st.dash); ctx.strokeStyle = own(ln, st.color); ctx.lineWidth = st.width; ctx.stroke(); ctx.setLineDash([]);
     });
     // Arrows: an arc lifted off the ground, drawn out over a second, with a head.
     const byName = Object.fromEntries((m.places ?? []).map((p) => [p.name, p]));
@@ -261,10 +261,10 @@ export const TerrainShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
         v.y = base + 2 + rise * Math.sin(Math.PI * f);
         pts.push(proj(v, cam));
       }
-      stroke(pts); ctx.strokeStyle = "#000000cc"; ctx.lineWidth = 10; ctx.stroke(); ctx.strokeStyle = GOLD; ctx.lineWidth = 5; ctx.stroke();
+      stroke(pts); ctx.strokeStyle = "#000000cc"; ctx.lineWidth = 10; ctx.stroke(); ctx.strokeStyle = own(ar, GOLD); ctx.lineWidth = 5; ctx.stroke();
       if (p > 0.97 && pts.length > 3) {
         const [hx, hy] = pts[pts.length - 1], [qx, qy] = pts[pts.length - 4], ang = Math.atan2(hy - qy, hx - qx);
-        ctx.fillStyle = GOLD; ctx.beginPath(); ctx.moveTo(hx, hy);
+        ctx.fillStyle = own(ar, GOLD); ctx.beginPath(); ctx.moveTo(hx, hy);
         ctx.lineTo(hx - 24 * Math.cos(ang - 0.45), hy - 24 * Math.sin(ang - 0.45)); ctx.lineTo(hx - 24 * Math.cos(ang + 0.45), hy - 24 * Math.sin(ang + 0.45)); ctx.fill();
       }
     });
@@ -274,7 +274,7 @@ export const TerrainShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
       const [x, y, z] = P(pl.lon, pl.lat, 0.5); if (z >= 1) return;
       ctx.globalAlpha = a;
       ctx.fillStyle = "#f1ece2"; ctx.beginPath(); ctx.arc(x, y, 10, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = RED; ctx.beginPath(); ctx.arc(x, y, 6.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = dot(pl); ctx.beginPath(); ctx.arc(x, y, 6.5, 0, Math.PI * 2); ctx.fill();
       ctx.globalAlpha = 1;
     });
   });
@@ -304,7 +304,7 @@ export const TerrainShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
       {labels.regions.map((r, i) => (
         <div key={`r${i}`} style={{ position: "absolute", left: r.x, top: r.y, transform: "translate(-50%, -50%)", whiteSpace: "nowrap", opacity: r.a * (r.water ? 0.7 : 0.82),
           fontFamily: SANS, fontWeight: r.water ? 500 : 600, fontSize: fs(r.water ? 17 : 22), letterSpacing: r.water ? 5 : 9, textTransform: "uppercase",
-          color: r.water ? "#a9a8a2" : "#ece6da", textShadow: "0 1px 8px #000000cc" }}>{r.name}</div>
+          color: r.water ? "#a9a8a2" : tone(r) ?? "#ece6da", textShadow: "0 1px 8px #000000cc" }}>{r.name}</div>
       ))}
       {labels.places.map((p, i) => (
         <div key={`p${i}`} style={{ position: "absolute", top: p.y - fs(22) * 0.68, ...(p.left ? { right: W - p.x + 20 } : { left: p.x + 20 }), opacity: p.a, whiteSpace: "nowrap",
@@ -333,7 +333,7 @@ function layout(m: MapSpec, t: number, P: (lon: number, lat: number, lift?: numb
     const half = r.name.length * (water ? 8 : 11.5);
     for (let k = 0; k < 3 && boxes.some((b) => x + half > b.x0 && x - half < b.x1 && y + 20 > b.y0 && y - 20 < b.y1); k++) y += 48;
     const edge = Math.min(x - half - 40, W - 40 - half - x, y - (TALL ? 400 : 150), H - (TALL ? 680 : 230) - y) / 60;
-    return { name: r.name, x, y, water, a: z < 1 ? ease(0.2 + i * 0.2, 0.9 + i * 0.2, t) * clamp(edge, 0, 1) : 0 };
+    return { name: r.name, color: r.color, x, y, water, a: z < 1 ? ease(0.2 + i * 0.2, 0.9 + i * 0.2, t) * clamp(edge, 0, 1) : 0 };
   });
   const lines = (m.lines ?? []).flatMap((ln, i) => {
     const p = ease(0.6 + i * 0.9, 1.9 + i * 0.9, t);
@@ -346,7 +346,7 @@ function layout(m: MapSpec, t: number, P: (lon: number, lat: number, lift?: numb
     const clear = ([sx, sy]: number[]) => sx > 40 && sx + tw < W - 40 && sy - th / 2 > (TALL ? 400 : 140) && sy + th / 2 < H - (TALL ? 680 : 230)
       && !boxes.some((b) => sx + tw > b.x0 && sx < b.x1 && sy + th / 2 > b.y0 && sy - th / 2 < b.y1);
     const [sx, sy] = spots.find(clear) ?? spots[0];
-    return [{ text: ln.label, x: sx, y: clamp(sy, TALL ? 400 : 140, H - (TALL ? 690 : 240)), color: (STYLE[ln.style] ?? STYLE.border).color, a: ease(0.6, 1, p) }];
+    return [{ text: ln.label, x: sx, y: clamp(sy, TALL ? 400 : 140, H - (TALL ? 690 : 240)), color: own(ln, (STYLE[ln.style] ?? STYLE.border).color), a: ease(0.6, 1, p) }];
   });
   return { regions, places, lines };
 }

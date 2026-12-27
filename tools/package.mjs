@@ -19,6 +19,7 @@ import { startRun } from "./lib/runlog.mjs";
 import { ROOT } from "./lib/checks.mjs";
 import { PAGE_LOCK, filmOf, saveLock } from "./lib/editor.mjs";
 import { mustCredit } from "./lib/film.mjs";
+import { sidesOf, thumbColor } from "./lib/sides.mjs";
 import { checkWords, LIMITS } from "./lib/package.mjs";
 import { checkSearch, searchOf } from "./lib/search.mjs";
 import { nameForUpload } from "./lib/upload-file.mjs";
@@ -38,6 +39,7 @@ const clip = Object.fromEntries(tl.clips.map((c) => [c.id, c]));
 const problems = checkWords(pack);
 
 // ---------------------------------------------------------------- thumbnails
+const sides = sidesOf(project);
 const work = path.join(pub, "package"); fs.mkdirSync(work, { recursive: true });
 function cutout(id) {
   const photo = assets[id]?.images?.[0] && P("assets", assets[id].images[0]);
@@ -58,7 +60,7 @@ function still(id, at = 0.6) {
 // What the design needs, from the plan's scene ids. A missing picture falls back to a plain ground and is reported.
 function design(t) {
   const miss = (what) => problems.push({ level: "warn", name: `Thumbnail ${t.id}`, detail: what });
-  const th = { layout: t.layout, lines: t.lines, accent: t.accent ?? t.lines.length - 1, side: t.side ?? "left", color: t.color ?? "red", focusY: t.focus_y, map: null };
+  const th = { layout: t.layout, lines: t.lines, accent: t.accent ?? t.lines.length - 1, side: t.side ?? "left", color: thumbColor(t.color, [clip[t.ground], clip[t.person], clip[t.page]].filter(Boolean).flatMap((c) => [...(t.ground === c.id ? (c.map?.fills ?? []).flatMap((f) => f.countries ?? []) : []), ...(t.person === c.id ? c.text ?? [] : [])]), sides), focusY: t.focus_y, map: null };
   if (t.ground) {
     if (clip[t.ground]?.map) th.map = clip[t.ground];
     else { th.image = still(t.ground, t.at); if (!th.image) miss(`${t.ground} has no picture for the background`); }

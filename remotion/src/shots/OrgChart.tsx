@@ -1,6 +1,6 @@
 import { AbsoluteFill } from "remotion";
 import type { OrgSpec } from "../types";
-import { GOLD, INK, MONO, PAPER, RED, SANS, clamp, ease } from "../theme";
+import { GOLD, INK, MONO, PAPER, RED, SANS, SIDE, clamp, ease } from "../theme";
 import { H, TALL, W } from "../size";
 import { MapStamp } from "./Map";
 
@@ -20,7 +20,7 @@ const tallLabel = (label: string, w: number, sub: boolean) => {
   return 16;
 };
 
-type Placed = { id: string; label: string; sub: string; x: number; y: number; w: number; level: number; parent: string | null; link: string; linkLabel: string };
+type Placed = { id: string; label: string; sub: string; x: number; y: number; w: number; level: number; color?: string; parent: string | null; link: string; linkLabel: string };
 
 function layout(org: OrgSpec): Placed[] {
   const nodes = org.nodes;
@@ -39,7 +39,7 @@ function layout(org: OrgSpec): Placed[] {
     const k = kids(n.id), span = leaves(n.id) * slot;
     let f = from;
     for (const c of k) { place(c, level + 1, f); f += leaves(c.id) * slot; }
-    out.push({ id: n.id, label: n.label, sub: n.sub ?? "", x: from + span / 2, y: TOP + level * gapY + (levels === 1 ? (BOTTOM - TOP - BOX_H) / 2 : 0), w: boxW, level,
+    out.push({ id: n.id, label: n.label, sub: n.sub ?? "", x: from + span / 2, y: TOP + level * gapY + (levels === 1 ? (BOTTOM - TOP - BOX_H) / 2 : 0), w: boxW, level, color: n.color,
       parent: n.parent && nodes.some((m) => m.id === n.parent) ? n.parent : null, link: n.link ?? "solid", linkLabel: n.link_label ?? "" });
   };
   for (const r of roots) { place(r, 0, cursor); cursor += leaves(r.id) * slot; }
@@ -98,7 +98,7 @@ export const OrgChartShot: React.FC<{ org: OrgSpec; t: number; D: number; top: n
               background: PAPER, boxShadow: `0 10px 30px #000000aa, 0 0 0 ${3 + 2 * h}px ${h ? `rgba(255,74,50,${h})` : "#00000000"}, 0 0 ${40 * h}px rgba(255,74,50,${0.45 * h})`,
               display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", textAlign: "center", padding: "0 18px",
               transform: `rotate(${((n.x * 7 + n.y * 3) % 5 - 2) * 0.25}deg) scale(${1 + 0.03 * h})` }}>
-              <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 8, background: h ? RED : n.level === 0 ? GOLD : "#8c8273" }} />
+              <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: n.color ? 14 : 8, background: n.color ? SIDE[n.color] : h ? RED : n.level === 0 ? GOLD : "#8c8273" }} />
               <div style={{ fontFamily: MONO, fontWeight: 700, fontSize: TALL ? tallLabel(n.label, n.w, !!n.sub) : n.label.length > 22 ? 22 : 26, letterSpacing: TALL ? 0 : 1.5, color: "#1b1915", textTransform: "uppercase", lineHeight: 1.15 }}>{n.label}</div>
               {n.sub && <div style={{ marginTop: 8, fontFamily: SANS, fontWeight: TALL ? 600 : 500, fontSize: TALL ? 24 : 17, letterSpacing: TALL ? 0 : 1.5, color: h ? "#b3261e" : "#5d564b", textTransform: "uppercase" }}>{n.sub}</div>}
             </div>

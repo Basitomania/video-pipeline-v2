@@ -29,6 +29,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "selftest-")), slug = path.bas
 const made = [path.join(root, "remotion", "public", slug), path.join(root, "out", "package", slug)]; // what the tools write outside the project
 const shown = path.join(root, "out", "selftest"), expectedFile = path.join(here, "expected", "shots.json");
 const P = (...a) => path.join(project, ...a), J = (f) => JSON.parse(fs.readFileSync(f, "utf8")), W = (f, x) => fs.writeFileSync(f, JSON.stringify(x, null, 2));
+process.env.OWN_SETS = path.join(tmp, "own-sets"); // 3D sets of your own (projects/_sets) are not part of the test
 const env = { ...process.env, SELFTEST_DIR: tmp, NODE_OPTIONS: `--import=${pathToFileURL(path.join(here, "stand-ins.mjs"))}`, ANTHROPIC_API_KEY: "test", ELEVENLABS_API_KEY: "test", EUROPEANA_API_KEY: "", NATIONAL_ARCHIVES_API_KEY: "", ARCHIVE_WAITS: "0,0", ARCHIVE_PAUSE: "0", PYTHONDONTWRITEBYTECODE: "1" };
 for (const k of ["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_PROFILE"]) delete env[k];
 
@@ -67,7 +68,7 @@ async function step(name, fn) {
 function cleanUp() {
   for (const c of running) stop(c);
   if (flag("keep")) return;
-  for (const d of [...made, tmp, `${tmp}-2`, `${tmp}-3`, `${tmp}-4`, `${tmp}-5`, `${tmp}-5b`, `${tmp}-5c`, `${tmp}-shots`]) if (path.basename(d).startsWith("selftest-")) fs.rmSync(d, { recursive: true, force: true });
+  for (const d of [...made, tmp, `${tmp}-2`, `${tmp}-3`, `${tmp}-4`, `${tmp}-5`, `${tmp}-5b`, `${tmp}-5c`, `${tmp}-shots`, `${tmp}-sides`, path.join(root, "remotion", "public", `${slug}-sides`)]) if (path.basename(d).startsWith("selftest-")) fs.rmSync(d, { recursive: true, force: true });
 }
 for (const s of ["SIGINT", "SIGTERM"]) process.on(s, () => { cleanUp(); process.exit(130); });
 
@@ -119,11 +120,13 @@ async function parts() {
   const { tooMany, nearer } = await import(path.join(root, "tools/lib/target.mjs")), as_ = (n, more = {}) => ten.map((s, i) => ({ ...s, visual: i < n ? "document" : i < 8 ? "archive_photo" : "map", ...more }));
   is("a chapter with far too much of one kind is noticed", [tooMany(as_(6), tenLines, aim).map((g) => [g.kind, g.shots]), tooMany(as_(3), tenLines, aim)], [[["pages", 3]], []]);
   is("its second plan is kept only if it is nearer, loses no film or read-out page, and is not just fewer shots", [nearer(as_(6), as_(3), tenLines, aim), nearer(as_(6), as_(7), tenLines, aim), nearer(as_(6).map((s, i) => (i === 7 ? { ...s, footage_film: "A1" } : s)), as_(3), tenLines, aim), nearer(as_(6), as_(3).map((s, i) => (i ? s : { ...s, visual: "archive_photo" })), tenLines, aim), nearer(as_(6), as_(3).filter((_, i) => i % 2), tenLines, aim)], [true, false, false, false, false]);
+  const { calmer } = await import(path.join(root, "tools/lib/target.mjs")), in_ = (s) => ten.map((x, i) => ({ ...x, visual: s[i] === "d" ? "document" : s[i] === "m" ? "map" : "archive_photo" }));
+  is("or if it breaks up a long row of things to read, about as near to the target", [calmer(in_("dddpppppmm"), in_("dpdpdpppmm"), tenLines, aim), calmer(in_("dpdpdpppmm"), in_("dddpppppmm"), tenLines, aim), calmer(in_("dddpppppmm"), in_("dppppppppp"), tenLines, aim)], [true, false, false]);
   is("what still misses is listed, with its reason or without", misses(aim, mixOf(ten, tenLines), [{ kind: "3d", why: "No set." }]).map((m) => [m.kind, m.now, m.why]), [["3d", 0, "No set."], ["documents", 60, ""], ["footage", 0, ""]]);
   const was = [{ id: "A", visual: "map", map: { label: "X" }, description: "d" }, { id: "B", visual: "document", quote: "q", on_screen_text: ["q"], description: "d" }], as = assemble(was, { reconstructions: [{ scene_id: "A", scene3d: { set: "street" }, why: "w" }], photos: [{ scene_id: "B", asset_needed: "Him", asset_query: "him 1903", label: "Him", fact_ids: ["F1"], why: "w" }] });
   is("a shot that becomes another kind leaves nothing behind", as.map((s) => [s.visual, s.map ?? null, s.quote ?? "", s.on_screen_text ?? []]), [["scene3d", null, "", []], ["archive_photo", null, "", ["Him"]]]);
   // The dig: one cutting at work and years later. The same view of each is two pictures; the same view twice is not.
-  const { assignViews, looks, lookOf } = await import(path.join(root, "tools/lib/coverage.mjs")), { SETS, yearsFor } = await import(path.join(root, "tools/render3d/clips.mjs"));
+  const { assignViews, looks, lookOf } = await import(path.join(root, "tools/lib/coverage.mjs")), { SETS, ownSets, scriptFor, yearsFor } = await import(path.join(root, "tools/render3d/clips.mjs"));
   const dug = (scene_id, at, state, view, place = "Here") => ({ scene_id, at, scene3d: { set: "dig", state, land: "jungle", view, place } }), digs = assignViews([dug("a", 0, "working", "wide"), dug("b", 8, "abandoned", "wide"), dug("c", 60, "working", "wide"), dug("d", 120, "working", "rim", "There")]).map((x) => x.scene3d);
   is("the same cutting can be shown at work, then left", [digs[0].view, digs[1].view, digs[1].variant ?? 0, lookOf(digs[0]) === lookOf(digs[1])], ["wide", "wide", 0, false]);
   is("but not twice in one state, and another place is another cutting", [digs[2].view !== "wide", digs[3].variant], [true, 1]);
@@ -139,7 +142,11 @@ async function parts() {
   is("the streets of a town are asked for like a city shot's", streetShots([town("A", { lon: -150.5, lat: -45.5, radius: 600, place: "Nowhere" }), town("B"), { id: "C", visual: "city", city: { lon: -150.5, lat: -45.5, radius: 600 } }, { ...town("D", { lon: 1, lat: 1 }), visual: "map" }]).map((s) => [s.id, s.city.radius, s.city.label ?? "", s.osm]), [["A", 1200, "Nowhere", null], ["C", 600, "", null]]);
   is("whoever drew the streets is credited for both", [town("A"), { city: {} }, { scene3d: { set: "street" } }, {}].map(onStreets), [true, true, false, false]);
   is("two towns are two pictures, the same town is not", assignViews([[0, 10, 45], [60, 20, 45], [120, 10, 45]].map(([at, lon, lat], i) => ({ scene_id: `${i}`, at, scene3d: { set: "town", view: "wide", lon, lat } }))).map((x) => x.scene3d.view), ["wide", "wide", "low"]);
-  is("every set has its script, and each view of the list its camera", Object.entries(SETS).flatMap(([k, v]) => { const py = fs.readFileSync(path.join(root, "tools/render3d", `${k}.py`), "utf8"); return Object.keys(v.views).filter((x) => !new RegExp(`"${x}"\\s*:|"${x}"`).test(py)).map((x) => `${k} ${x}`); }), []);
+  is("every set has its script, and each view of the list its camera", [...Object.entries(SETS), ...Object.entries(ownSets(path.join(root, "projects/_sets"), SETS))].flatMap(([k, v]) => { const py = fs.readFileSync(v.script ?? path.join(root, "tools/render3d", `${k}.py`), "utf8"); return Object.keys(v.views).filter((x) => !new RegExp(`"${x}"\\s*:|"${x}"`).test(py)).map((x) => `${k} ${x}`); }), []);
+  { const dir = path.join(tmp, "some-sets"), said = [], warn = console.warn; fs.mkdirSync(dir); fs.writeFileSync(path.join(dir, "yard.py"), "from common import args\n"); const good = { what: "A yard", only: true, views: { gate: "the gate" } };
+    W(path.join(dir, "sets.json"), { yard: good, study: good, "../x": good, bare: { what: "No views" }, lost: good }); console.warn = (t) => said.push(t); const got = ownSets(dir, SETS); fs.writeFileSync(path.join(dir, "sets.json"), "{"); const broken = ownSets(dir, SETS); console.warn = warn;
+    is("a set of your own is known with its script, and one that cannot be used says why", [got, said.slice(0, 4).map((t) => t.match(/engine has|small letters|needs|no lost\.py/)?.[0]), broken, /cannot be read/.test(said[4]), ownSets(path.join(tmp, "nowhere"))], [{ yard: { ...good, script: path.join(dir, "yard.py") } }, ["engine has", "small letters", "needs", "no lost.py"], {}, true, {}]);
+    is("the engine's own sets stay where they are", [scriptFor("study"), scriptFor("nothing")], ["study", "nothing"].map((k) => path.join(root, "tools/render3d", `${k}.py`))); }
   is("post addresses are recognised", ["https://x.com/a/status/12", "https://bsky.app/profile/a.b/post/3k", "https://example.org/a"].map((u) => platformOf(u)?.name ?? null), ["X", "Bluesky", null]);
   is("a post's words must be its own", [says("El Canal es, y seguirá siendo, de Panamá", "es y seguira siendo"), says("El Canal es de Panamá", "es y seguirá")], [true, false]);
   const { pinnedBefore, shown, markOf } = await import(path.join(root, "tools/lib/onscreen.mjs")), { around } = await import(path.join(root, "tools/script-agent/onscreen.mjs"));
@@ -191,6 +198,8 @@ async function parts() {
   is("and as much is gone as the town takes", [Math.round(100 * area(cut(0, 2)[1]) / disc), Math.round(100 * (whole - area(cut(5 * 1.609344 / 110.574, 2)[0])) / disc), Math.round(100 * area(cut(0.5, 2)[0]) / whole)].map((x, i) => Math.abs(x - [100, 50, 100][i]) <= 2), [true, true, true]);
   const zone = mapFills({ id: "M", map: { center: [0, 0], span: 3, fills: [{ strip: { points: [{ lon: 0, lat: 0 }, { lon: 1, lat: 0 }], miles: 10 }, label: "ZONE", say: "", ends: "It ended", fact_ids: ["F1"] }, { countries: ["Panama"], label: "PANAMA", say: "Panama", fact_ids: [] }] } }, (w) => ({ "It ended": 6, Panama: 2 })[w] ?? null);
   is("it ends with its words; a country without any stays", zone.spec.map((f) => [f.at, f.until ?? null]), [[0.6, 6], [2, null]]);
+  await sidesAndDives();
+  await oneMap();
   // What the editor measures. Frames are 64 x 36 in grey.
   const { flashesIn, stillIn, scraps, lineLevels, tooBrief } = await import(path.join(root, "tools/lib/measure.mjs")), gray = (fn) => Uint8Array.from({ length: 64 * 36 }, (_, i) => fn(i % 64, i >> 6)), reel = (fn) => Array.from({ length: 30 }, (_, f) => gray((x, y) => fn(f, x, y)));
   is("a lamp that flashes is found, also for three frames", [flashesIn(reel((f, x) => (f === 10 && x < 9 ? 90 : 40)), 0, 30), flashesIn(reel((f, x) => (f >= 10 && f < 13 && x < 9 ? 90 : 40)), 0, 30).includes(10)], [[10], true]);
@@ -232,6 +241,9 @@ async function parts() {
   const set = settleOutline(crowded, { leave_out: [2, 5, 6].map((beat) => ({ chapter: "C2", beat })), questions: [q("who", "no_beat", 1, { fact_ids: ["F1"] }), q("why", "covered", 3, { fact_ids: ["F99"] }), q("told", "covered", 1, { fact_ids: ["F1"] })] }, ["F1"]).outline.chapters[1];
   is("beats go and come in their places, and the new ones count", [set.beats, set.fact_ids, set.gaps], [["1", "who", "3", "why", "4"], ["F1"], ["why"]]);
   const thousand = [{ id: "L1", chapter: "C1", text: "w ".repeat(500) }, { id: "L2", chapter: "C2", text: "w ".repeat(500) }]; is("a script grows only where something is missing, within bounds", [roomFor([{ line: "L2" }], thousand), roomFor([1, 2, 3, 4, 5].map(() => ({ line: "L1" })), thousand)], [{ C2: 50 }, { C1: 200 }]);
+  const { titleNotes } = await import(path.join(root, "tools/lib/package.mjs"));
+  is("a topic before a colon is pointed out, a time of day is not", titleNotes(["Arland Canal: the secret papers", "Nobody Signed It at 6:40"]).map((n) => n.i), [0]);
+  is("so are titles of which none holds a contradiction", [titleNotes(["How Arland Got a Canal", "Who Owns Arland?"]).map((n) => n.i), titleNotes(["How Arland Got a Canal", "Why Didn't Arland Sign?"])], [[null], []]);
   is("a title over YouTube's limit fails", checkWords({ titles: [{ text: "x".repeat(101) }] }).some((p) => p.level === "fail"));
   {
   // What keeps people watching, measured in the words.
@@ -239,7 +251,14 @@ async function parts() {
   is("an opening that asks early passes; a late question, none, and a pile of figures do not", [
     keep.openingNotes([say("a", "On the night of March 4, 1890, two men reached Bex by boat. A stranger met them."), say("b", "So how did a stranger get to sign for Arland?")]), kinds(keep.openingNotes([say("a", pad(90)), say("b", "Who had given him the power to sign?")])),
     kinds(keep.openingNotes([say("a", "Two men sign. The price? Ten million.")])), kinds(keep.openingNotes([say("a", "March 4, 1890, 5:20 p.m. The price is $30,000,000, then $700,000 a year."), say("b", "Who had given him the power to sign?")]))], [[], ["b"], ["a"], ["a"]]);
-  is("an ending that asks again or runs long is noticed, the question in the opening is not", [kinds(keep.endingNotes([say("a", "So how did he get to sign it?"), say("b", pad(60)), say("c", "So how did a stranger sell the island? He asked."), say("d", pad(20))])), keep.endingNotes([say("a", "So how did he get to sign it?"), say("b", pad(10)), say("c", "Forever lasted seventy-six years.")])], [["c", "d"], []]);
+  is("an ending that asks again or runs long is noticed, the question in the opening is not", [kinds(keep.endingNotes([say("a", "So how did he get to sign it?"), say("b", pad(60)), say("c", "So how did a stranger sell the bridge? He asked."), say("d", pad(20))])), keep.endingNotes([say("a", "So how did he get to sign it?"), say("b", pad(10)), say("c", "Forever lasted seventy-six years.")])], [["c", "d"], []]);
+  { const three = [say("a", "He said no. Remember that idea."), say("b", "It was “remote”. Hold on to both words."), say("c", "They remember it well. “Remember me,” he wrote."), say("d", "Now, remember that line. It comes back.")];
+    is("people are told to remember something twice at the most, and a third time is named", [keep.signpostsIn(three).map((s) => s.line), keep.signpostNotes(three.slice(0, 3)), keep.retentionNotes({ lines: three }).filter((n) => /remember that line/.test(n.text)).map((n) => [n.line, /also a, b/.test(n.text)])], [["a", "b", "d"], [], [["d", true]]]); }
+  { const plan = { chapters: [{ id: "C1" }, { id: "C2" }, { id: "C3" }], official: { account: "The bridge was sold", said_by: "the governor", fact_ids: ["F1", "F99"], broken_by: ["F2"] }, pattern: { what: "He promises, then leaves.", cases: [{ chapter: "C1", what: "Bex", fact_ids: ["F3"] }, { chapter: "C3", what: "Arl", fact_ids: ["F4"] }] } }, ids = ["F1", "F2", "F3", "F4"], g = keep.groundedPlan(plan, ids);
+    is("an official version and a pattern stay in the plan only with facts, and a pattern only with two cases", [g.official.fact_ids, g.pattern.cases.length, keep.groundedPlan({ ...plan, official: { ...plan.official, fact_ids: ["F99"] } }, ids).official, keep.groundedPlan(plan, ["F1", "F2", "F3"]).pattern, keep.groundedPlan({ chapters: [] }, ids).official], [["F1"], 2, null, null, null]);
+    const l = (id, chapter, ...fact_ids) => ({ id, chapter, text: "He left.", fact_ids }), told = (...x) => keep.officialNotes(g.official, x).map((n) => n.line);
+    is("the official version comes before what breaks it, except in the opening", [told(l("a", "C1", "F2"), l("b", "C2", "F1"), l("c", "C3", "F2")), told(l("a", "C1"), l("b", "C2", "F2"), l("c", "C3", "F1")), told(l("a", "C1", "F2")), told(l("a", "C1", "F1"), l("b", "C2")), keep.officialNotes(null, [l("a", "C1")])], [[], ["b"], [null], ["a"], []]);
+    const met = (...x) => keep.patternNotes(g.pattern, x).map((n) => n.line); is("a pattern is shown early and met again where the plan says", [met(l("a", "C1", "F3"), l("b", "C2"), l("c", "C3", "F4")), met(l("a", "C1", "F3"), l("b", "C2"), l("c", "C3")), met(l("a", "C1"), l("b", "C2"), l("c", "C3", "F4"))], [[], [null], ["c", null]]); }
   is("a plan with too many names is noticed, one without a cast is not", [keep.castNotes(Array(9).fill({}), 10).length, keep.castNotes(Array(7).fill({}), 10).length, keep.castNotes(undefined, 10).length], [1, 0, 0]);
   // The main search phrase: where the words say it, and which real searches are about the film.
   const named = await import(path.join(root, "tools/lib/upload-file.mjs")), se = await import(path.join(root, "tools/lib/search.mjs")), says = (titles, hook) => se.checkSearch({ titles: titles.map((text) => ({ text })), description: { hook } }, "Arland canal").map((x) => x.name);
@@ -287,6 +306,7 @@ async function script() {
   is("the writer never sees a fact only a blog makes", requests("claude").filter((r) => r.blog).map((r) => r.stage).filter((s) => s !== "facts"), []);
   is("gap research gets its own fact numbers", [J(P("facts.json")).facts.at(-1).id, J(P("facts.json")).facts.at(-1).source_ids], ["F8", ["S3"]]);
   is("a map line that rests on no fact is dropped", [by["C1-S3"].map.lines.length, by["C1-S3"].map.fills.length], [0, 1]);
+  is("moments that make no story of their own are left out, and a scene that asks for one stays an ordinary map", [J(P("outline.json")).moments, by["C2-S7"].map.moment, by["C2-S7"].map.label], [[], null, "THE CANAL"]);
   is("a scene starting on words not spoken is moved", by["C1-S4"].starts_at, "So who had given");
   is("no film is planned with a pinboard", [by["C1-S4"].visual, "shots" in J(P("board.json"))], ["title_card", false]);
   is("a 1900 warship is not staged in 1780", [by["C2-S4"].visual, by["C1-S1"].visual, by["C1-S1"].scene3d?.set], ["timeline", "scene3d", "study"]);
@@ -386,6 +406,7 @@ async function linesChecked() {
   is("a quotation is found on its page, whatever its marks, breaks and links", ["The two Governments agree that Arland shall pay 1,200 crowns each year", "“shall pay 1,200 crowns … Done at Bex, the fifth day of May”", 'Article 1 says "Arland shall pay 1,200 crowns [a year] each year for ever" (S1). "Senora Ruiz signed" (S1).'].map((x) => onPages(x, [page]).found), [true, true, true]);
   is("one changed word, number or date is not", ["Arland shall pay 1,300 crowns each year", "Arland may pay 1,200 crowns each year", "the sixth day of May, 1890"].map((x) => onPages(x, [page]).found), [false, false, false]);
   is("a list of phrases is found one by one, and each has to be there", ["Done at Bex, the fifth day of May; Señora Ruiz; for ever", "Done at Bex, the fifth day of May; Señor Ruiz", "Señora Ruiz; for ever; at Bex"].map((x) => onPages(x, [page]).found), [true, false, false]);
+  is("quotations set side by side are looked for one by one, and the one that is missing is named", ["Done at Bex, the fifth day of May / Arland shall pay 1,200 crowns", "Done at Bex, the fifth day of May / Arland shall pay 9 crowns"].map((x) => { const r = onPages(x, [page]); return [r.found, r.missing]; }), [[true, []], [false, ["Arland shall pay 9 crowns"]]]);
   is("what is missing is named, and two words prove nothing", [onPages('"Done at Bex, the fifth day of May" and "in the presence of the king"', [page]).missing, onPages("Ruiz signed", [page]).found], [["in the presence of the king"], null]);
   const got2 = pagesIn([use("a", "https://a.org/1"), back("a", doc(page)), use("b", "https://b.org/shut"), back("b", { type: "web_fetch_tool_result_error", error_code: "url_not_allowed" }), use("c", "https://c.org/long"), back("c", doc("word ".repeat(100))), use("d", "https://d.org/pdf"), back("d", { type: "web_fetch_result", content: { type: "document", source: { type: "base64", media_type: "application/pdf", data: "JVBE" } } })], 100), kept = path.join(tmp, "pages");
   is("a page that did not open, was cut or is a PDF is known for it", got2.map((p) => [!!p.text, p.cut, p.error]), [[true, false, ""], [false, false, "url_not_allowed"], [true, true, ""], [false, false, ""]].map((x, i) => (i ? x : [true, page.length >= 250, ""])));
@@ -411,8 +432,22 @@ async function linesChecked() {
   is("adding the fact it named keeps the check, another fact does not", [holds(chk, l1, sheet3), holds(chk, { ...l1, fact_ids: ["F1", "F2"] }, sheet3), holds(chk, { ...l1, fact_ids: ["F1", "F3"] }, sheet3), holds(undefined, l1, sheet3)], [true, true, false, false]);
   is("and until then the line says so", [/also rests on F2/.test(sayAlso({ also: ["F2"] }).text), sayAlso({ also: [] }), sayAlso(null)], [true, null, null]);
 
-  // Runs of pages, seen in the plan.
-  const { pagesInARow } = await import(path.join(root, "tools/lib/checks.mjs")), shots = (s) => [...s].map((c, i) => ({ id: `${i}`, visual: c === "d" ? "document" : "map" })); is("four pages in a row are pointed out, three are not", ["dddmd", "mdddd", "ddddmdddd"].map((s) => pagesInARow(shots(s)).map((r) => r.length)), [[], [4], [4, 4]]);
+  // What keeps people looking, seen in the plan (viewing.mjs).
+  const { cardTimes, closerLook, firstShotNotes, litOf, quietIn, quietNotes, readingNotes, readingRuns } = await import(path.join(root, "tools/lib/viewing.mjs")), KIND = { d: "document", c: "data_card", m: "map", p: "archive_photo", x: "chapter_card" }, shots = (s, seconds = 5) => [...s].map((c, i) => ({ id: `${i}`, visual: KIND[c], seconds }));
+  is("three things to read in a row are pointed out, two are not, and a chapter card does not end the row", ["ddmdc", "mdcd", "dcxdmddd"].map((s) => readingRuns(shots(s)).map((r) => r.length)), [[], [3], [3, 3]]);
+  is("a film that is mostly things to read says so, unless its own mix asks for that", [readingNotes(shots("dmdpdc")).map((n) => n.id), readingNotes(shots("dmdpdp"), { documents: 45, data: 5, quotes: 0 }), readingNotes(shots("dmpmp"))], [[null], [], []]);
+  const opens = (list, more) => firstShotNotes(list, more).map((n) => n.text.split(" ").slice(0, 5).join(" ")), named = { id: "A", visual: "archive_photo", seconds: 5, text: ["North Rock, 1911"] }, rock = { id: "B", visual: "map", seconds: 5, map: { places: [{ name: "North Rock" }] } };
+  is("a bright first picture that names the place is fine", opens([named, rock], { lit: 60 }), []);
+  is("a card, a long stay, a black room and no place are each said", [opens([{ ...rock, visual: "data_card" }, rock]), opens([{ ...named, seconds: 11 }, rock]), opens([named, rock], { lit: 2 }), opens([{ ...named, text: ["A man"] }, rock])], [["The film opens on a", "Nothing says where we are"], ["The first picture stays up"], ["The first picture is nearly"], ["Nothing says where we are"]]);
+  is("a map within three seconds says where we are, and a chapter card in front is pointed out", [opens([{ ...named, text: [], seconds: 2 }, rock]), opens([{ id: "X", visual: "chapter_card", seconds: 3 }, named, rock])], [[], ["The film opens on a"]]);
+  const grey = (name, c) => { const f = P(`${name}.png`); execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", `color=0x101010:s=640x360,drawbox=w=160:h=360:c=${c}:t=fill`, "-frames:v", "1", f]); const n = Math.round(litOf(f)); fs.rmSync(f); return n; };
+  is("how much of a picture is lit is measured", [grey("lit", "white"), grey("dark", "0x202020")], [25, 0]);
+  const still = (visual, seconds, more = {}) => ({ id: "S", visual, frames: seconds * 30, text: [], images: [], ...more }), quiet_ = (c) => { const q = quietIn(c, 30); return q && +q.seconds.toFixed(1); };
+  is("nothing new is counted from the last thing that came in; film and 3D move by themselves", [quiet_(still("data_card", 12, { text: ["9", "a"] })), quiet_(still("data_card", 12, { text: ["9", "a"], textAt: [null, 6] })), quiet_(still("document", 12, { images: [{ size: [9, 9] }], highlights: [[0, 0, 1, 1, 7]] })), quiet_(still("scene3d", 12))], [11.4, 6, 7, null]);
+  is("and only a long wait is pointed out", [still("archive_photo", 8), still("archive_photo", 12), still("archive_photo", 12, { closer: { at: 6, zoom: 1.3 } })].map((c) => quietNotes([c], 30).length), [0, 1, 0]);
+  is("a long photo is seen again closer, from a caption near its middle, if it is short enough of neither time nor pixels", [closerLook({ seconds: 12, size: [1600, 1200], cues: [1, 5, 9] }), closerLook({ seconds: 6, size: [1600, 1200], cues: [3] }), closerLook({ seconds: 12, size: [500, 400], cues: [6] })], [{ at: 5, zoom: 1.32 }, null, null]);
+  const saidAt = (o) => (w) => o[w] ?? null;
+  is("a card's lines come in as they are said, in order, and stay long enough to read", [cardTimes(["US: 3", "Britain: four"], 12, saidAt({ "Britain:": 7 })), cardTimes(["9", "Later words", "Early words"], 12, saidAt({ Later: 6, Early: 2 })), cardTimes(["9", "Later words"], 8, saidAt({ Later: 7.5 })), cardTimes(["9", "Unsaid thing"], 12, saidAt({}))], [{ textAt: [null, 6.85] }, { textAt: [null, 5.85, 6.15] }, { textAt: [null, 6.5] }, {}]);
 
   // What can be seen without understanding it.
   const { doubts } = await import(path.join(root, "tools/lib/claims.mjs")), F = [{ id: "F1", claim: "Ana Ruiz signed for Arland on 5 May 1890", evidence: "signed this fifth day of May by Ana Ruiz", when: "1890-05-05", note: "Another copy says 12 pages", confidence: "high" }, { id: "F2", claim: "Arland paid", evidence: "it is said that Arland paid", when: "1890", note: "", confidence: "low", disputed: true }];
@@ -913,14 +948,16 @@ async function voice() {
 
 let timeline;
 const readTimeline = () => J(path.join(made[0], "timeline.json"));
-const KINDS = { "C1-CARD": "chapter_card", "C1-S1": "scene3d", "C1-S2": "archive_photo", "C1-S3": "map", "C1-S4": "title_card", "C2-CARD": "chapter_card", "C2-S1": "city", "C2-S2": "document", "C2-S3": "data_card", "C2-S4": "timeline", "C2-S5": "org_chart", "C2-S6": "footage", "C2-S7": "map", "C2-S8": "quote_card" };
+const KINDS = { "C1-S1": "scene3d", "C1-S2": "archive_photo", "C1-S3": "map", "C1-S4": "title_card", "C2-CARD": "chapter_card", "C2-S1": "city", "C2-S2": "document", "C2-S3": "data_card", "C2-S4": "timeline", "C2-S5": "org_chart", "C2-S6": "footage", "C2-S7": "map", "C2-S8": "quote_card" };
 async function plan() {
+  W(P("film.json"), { chapter_cards: "skip-first" });   // this film has asked for cards, so that they are drawn too
   await tool("assemble/plan.mjs", "--remotion");
   timeline = readTimeline();
   const clip = Object.fromEntries(timeline.clips.map((c) => [c.id, c]));
   const { spokenYears } = await import(path.join(root, "tools/assemble/plan.mjs")), dated = { sc: { on_screen_text: ["1903: One", "1979: Two"] } };
   is("a date on a timeline waits until its year is said", [spokenYears("timeline", dated, (y) => (y === "1979" ? 3.7 : null)), spokenYears("timeline", dated, () => null), spokenYears("data_card", dated, () => 1)], [{ textAt: [null, 3.7] }, {}, {}]);
-  is("the last picture is held after the last word", Math.round(10 * (timeline.durationInFrames / timeline.fps - J(P("audio", "captions.json")).duration - 6)) / 10, 3); // 6: two chapter cards
+  is("a timeline does not stay bare while its first date is still to be said", [spokenYears("timeline", dated, (y) => (y === "1903" ? 6.8 : 7.4)), spokenYears("timeline", dated, (y) => (y === "1903" ? 1.9 : 7.4))], [{ textAt: [0.8, 7.4] }, { textAt: [1.9, 7.4] }]);
+  is("the last picture is held after the last word", Math.round(10 * (timeline.durationInFrames / timeline.fps - J(P("audio", "captions.json")).duration - 3)) / 10, 3); // the other 3: the second chapter's card
   is("every shot is there, in its kind", Object.fromEntries(timeline.clips.map((c) => [c.id, c.visual])), KINDS);
   const { cardsOf, mustCredit, nameOf } = await import(path.join(root, "tools/lib/film.mjs")), { buildPlan } = await import(path.join(root, "tools/assemble/plan.mjs"));
   is("only what is free without a credit goes without", ["A. Public domain, via X", "CC0, via X", "No restrictions, via X", "B. CC BY 4.0, via X", "C. CC BY-SA 3.0, public domain in the US", "© Me", "Me. Mine", ""].map(mustCredit), [false, false, false, true, true, true, true, true]);
@@ -939,12 +976,13 @@ async function plan() {
   // No cards, but the music still has its moment: the first shot starts at once and the voice comes after the same pause.
   const o = buildPlan(project, { chapterCards: "opening" }), voiceAt = J(P("audio", "captions.json")).lines[0].start, n = o.clips.length;
   is("the opening plays over the first shot", [o.clips[0].sc.id, o.clips[0].start, Math.round(o.cap.lines[0].start - voiceAt), o.gaps.length], ["C1-S1", 0, 3, 1]);
-  is("with no cards and no chapter titles", [n, o.clips.some((c) => c.card || c.chapter), o.chapterList.map((c) => c.start)[0], o.chapterList.length], [timeline.clips.length - 2, false, 0, 2]);
-  W(P("film.json"), { chapter_cards: "opening" }); is("a film keeps its own choice, and a flag wins", [cardsOf(project), cardsOf(project, "none")], ["opening", "none"]); fs.rmSync(P("film.json")); is("the usual is a card for each", cardsOf(project), "all");
+  is("with no cards and no chapter titles", [n, o.clips.some((c) => c.card || c.chapter), o.chapterList.map((c) => c.start)[0], o.chapterList.length], [timeline.clips.length - 1, false, 0, 2]);
+  { const every = buildPlan(project, { chapterCards: "all" }); is("a card in front of the first chapter too, if it is asked for", [every.clips[0].sc.id, every.gaps.length], ["C1-CARD", 2]); }
+  W(P("film.json"), { chapter_cards: "opening" }); is("a film keeps its own choice, and a flag wins", [cardsOf(project), cardsOf(project, "none")], ["opening", "none"]); fs.rmSync(P("film.json")); is("the usual has no cards", cardsOf(project), "opening"); W(P("film.json"), { chapter_cards: "skip-first" });
   const words = J(P("audio", "captions.json")).words, sec = (c) => c.from / timeline.fps;
   const spoken = (phrase, pause) => { const w = phrase.split(" "), i = words.findIndex((_, k) => w.every((x, j) => words[k + j]?.text === x)); return words[i].start + pause; };
-  // Chapter cards open a 3 s pause before each chapter.
-  const late = [["C1-S2", "One of them,", 3], ["C2-S3", "a zone ten", 6], ["C2-S8", "One word had", 6]].filter(([id, phrase, pause]) => Math.abs(sec(clip[id]) - spoken(phrase, pause)) > 0.35).map(([id]) => id);
+  // A chapter card opens a 3 s pause before each chapter but the first.
+  const late = [["C1-S2", "One of them,", 0], ["C2-S3", "a zone ten", 3], ["C2-S8", "One word had", 3]].filter(([id, phrase, pause]) => Math.abs(sec(clip[id]) - spoken(phrase, pause)) > 0.35).map(([id]) => id);
   is("pictures change on the words they show", late, []);
   const { checkPlan } = await import(path.join(root, "tools/lib/checks.mjs"));
   is("the plan's own checks pass", checkPlan(project).filter((c) => c.level === "fail"), []);
@@ -972,19 +1010,134 @@ function thumb(film, c, jpg) {
   execFileSync("ffmpeg", ["-v", "error", "-y", "-ss", at, "-i", film, "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "3", jpg]);
   return execFileSync("ffmpeg", ["-v", "error", "-i", jpg, "-vf", `scale=${GW}:${GH}:flags=area,format=gray`, "-f", "rawvideo", "pipe:1"]);
 }
+// Each side's one colour, the way down to a place, and the words that fill the screen: what decides them, without drawing.
+async function sidesAndDives() {
+  const s = await import(path.join(root, "tools/lib/sides.mjs")), { look, depth, isle, inFrame } = await import(path.join(root, "remotion/src/dive.ts")), { DIVE, diveOf, fitSpan, keyOf, mapFills } = await import(path.join(root, "tools/assemble/plan.mjs")), { quietIn, readingNotes } = await import(path.join(root, "tools/lib/viewing.mjs"));
+  const two = [{ name: "France", countries: ["France"], also: ["French", "Paris"] }, { name: "Britain", countries: ["United Kingdom"], also: ["British", "London"] }], sides = s.withColors(two), color = (list) => s.withColors(list).map((x) => x.color);
+  is("sides get their colours in order, and one chosen by hand is kept free for it", [color(two), color([{ name: "A" }, { name: "B", color: "red" }]), color([{ name: "A", color: "red" }, { name: "B", color: "red" }]), color([{ name: "A", color: "pink" }, { name: "B" }])], [["red", "blue"], ["blue", "red"], ["red", "blue"], ["red", "blue"]]);
+  is("a text belongs to the one side it names", ["The French army", "LONDON", "London to Paris", "Vienna", "Parisian", ""].map((t) => s.sideIn(t, sides)?.name ?? null), ["France", "Britain", null, null, null, null]);
+  const near = s.withColors([{ name: "United States", countries: ["United States of America"] }, { name: "Colombia", also: ["United States of Colombia"] }]); is("a longer name is not mistaken for the shorter one inside it", ["United States of Colombia", "United States"].map((t) => s.sideIn(t, near)?.name), ["Colombia", "United States"]);
+  const map = { center: [5, 48], span: 30, places: [{ name: "Paris", lon: 2, lat: 49 }, { name: "London", lon: 0, lat: 51 }, { name: "Vienna", lon: 16, lat: 48 }], arrows: [{ from: "Paris", to: "Vienna" }, { from: "Vienna", to: "Paris" }], regions: [{ name: "FRENCH EMPIRE", lon: 3, lat: 45 }], lines: [{ label: "The front", points: [] }], fills: [{ countries: ["United Kingdom"], label: "The enemy of the French", color: "red" }, { countries: ["France", "United Kingdom"] }, { countries: ["Spain"], label: "SPAIN", color: "gold" }] }, done = s.colorMap(map, sides);
+  is("on a map everything has its side's colour, an arrow that of who sets out, and what is nobody's stays plain", ["places", "arrows", "regions", "lines", "fills"].map((k) => done[k].map((x) => x.color)), [["red", "blue", "plain"], ["red", "plain"], ["red"], ["plain"], ["blue", "plain", "plain"]]);
+  is("the plan gives a fill the same, whatever its scene asked for", [mapFills({ id: "M", map: { ...map, fills: [map.fills[0]] } }, null, sides), mapFills({ id: "M", map: { ...map, fills: [map.fills[0]] } })].map((x) => x.spec[0].color), ["blue", "red"]);
+  is("without sides nothing is touched", [s.colorMap(map, []) === map, s.tints(["French"], []), s.thumbColor("gold", ["France"], []), s.thumbColor(undefined, [], [])], [true, {}, "gold", "red"]);
+  is("a card is in the colour of the side it is about, and each line of its own", [s.tints(["600,000 men", "The French army"], sides), s.tints(["1 million", "French", "British"], sides), s.tints(["Vienna"], sides)].map((x) => x.tints), [["red", "red"], [null, "red", "blue"], [null]]);
+  is("the thumbnail shows the side in its picture, and no other side's colour by accident", [s.thumbColor("gold", ["United Kingdom"], sides), s.thumbColor("red", ["Vienna"], sides), s.thumbColor("gold", [], sides)], ["blue", "gold", "gold"]);
+  const dir = path.join(tmp, "sided"), clip = (id, c) => ({ id, map: { fills: [{ countries: ["Panama"], color: c }] } }), notes = (list, clips = []) => { W(path.join(dir, "film.json"), { sides: list }); return [s.sidesOf(dir).length, s.sideNotes(dir, clips).length]; }; fs.mkdirSync(dir);
+  is("a list that cannot work says so", [notes(two), notes([two[0]]), notes([{ ...two[0], color: "blue" }, { ...two[1], color: "blue" }]), notes([two[0], { ...two[1], also: ["Paris"] }]), notes(["A", "B", "C", "D", "E"].map((name) => ({ name })))], [[2, 0], [0, 1], [2, 1], [2, 1], [4, 1]]);
+  is("a country that changes colour is found in a film without a list", [notes([], [clip("C1-S1", "red"), clip("C1-S2", "gold"), clip("C1-S3", "gold")]), s.sideNotes(dir, [clip("C1-S1", "red"), clip("C1-S2", "gold")])[0].id, notes([], [clip("C1-S1", "red"), clip("C1-S2", "red")]), notes([], [{ id: "C1-S1", map: { fills: ["gold", "red"].map((color) => ({ countries: ["Panama"], color })) } }, clip("C1-S2", "red")])], [[0, 1], "C1-S2", [0, 0], [0, 0]]);
+  is("a strip of one side inside the land of another is not mixed with it", [mapFills({ id: "M", map: { ...map, fills: [{ strip: { points: [{ lon: 0, lat: 50 }, { lon: 1, lat: 50 }], miles: 10 }, label: "British zone" }] } }, null, sides)].map((x) => [x.spec[0].color, x.spec[0].inside])[0], ["blue", true]);
+  W(path.join(dir, "outline.json"), { sides: two }); is("the outline's sides count, unless the film has its own", [notes(undefined)[0], notes([])[0]], [2, 0]);
+
+  // The way down.
+  const wide = { center: [-8, 18], span: 80, places: [{ name: "Saint Helena", lon: -5.72, lat: -15.96 }], arrows: [], regions: [] }, go = (dive, seconds = 9, said = null) => diveOf({ ...wide, dive }, seconds, () => said), d = go({ place: "saint helena", span: 0.7, say: "x" }, 9, 4).dive, from = fitSpan(wide);
+  is("a dive starts with the words, and is over in two seconds at most", [d.at, d.seconds > 1.1 && d.seconds <= 2, d.to, d.name], [3.7, true, [-5.72, -15.96], "Saint Helena"]);
+  is("however late they are said, there is time to see the place, and time to see where it is", [go({ place: "Saint Helena", span: 0.7, say: "x" }, 9, 8.8), go({ place: "Saint Helena", span: 0.7, say: "x" }, 9, 0.2)].map(({ dive: x }) => [x.at >= DIVE.before, 9 - x.at - x.seconds >= DIVE.after - 0.001]), [[true, true], [true, true]]);
+  is("one that could not be seen is left out, and says why", [go({ place: "Elba", span: 1 }), go({ place: "Saint Helena", span: 100 }), go({ place: "Saint Helena", span: 0.7 }, 3), go(null)].map((x) => [x.dive, x.why?.match(/no place|closer|needs/)?.[0] ?? null]), [[null, "no place"], [null, "closer"], [null, "needs"], [null, null]]);
+  const way = Array.from({ length: 61 }, (_, i) => look(d, wide.center, from, d.at + (i / 60) * d.seconds)), onScreen = way.map((w) => Math.abs((d.to[1] - w.center[1]) / w.span)), end = look(d, wide.center, from, 9);
+  is("it begins as the map was and ends on the place", [look(d, wide.center, from, d.at - 0.1).center, Math.round(look(d, wide.center, from, 0).span), end.center.map((x) => +x.toFixed(6)), end.span < d.span * 1.12 && end.span >= d.span], [wide.center, Math.round(from), d.to, true]);
+  is("it only ever comes closer, and the place never leaves the picture on the way", [way.every((w, i) => !i || w.span <= way[i - 1].span + 1e-9), onScreen.every((x, i) => !i || x <= onScreen[i - 1] + 1e-9), depth(d, 0), depth(d, 9)], [true, true, 0, 1]);
+  is("it takes the short way over the date line", look({ ...d, to: [-179, 0] }, [179, 0], 60, d.at + d.seconds / 2).center[0] > 178 || look({ ...d, to: [-179, 0] }, [179, 0], 60, d.at + d.seconds / 2).center[0] < -178);
+  const square = (x, y, r) => [[x - r, y - r], [x + r, y - r], [x + r, y + r], [x - r, y + r]]; is("the ring finds the island it goes round, and does not take a continent for one", [isle([square(9, 9, 1), square(0, 0, 0.1)], [0, 0], 0.5)?.length, isle([square(0, 0, 30)], [0, 0], 0.5), isle([], [0, 0], 0.5)], [4, null, null]);
+  is("a line far longer than the picture is cut to it, in as many pieces as are in it", [inFrame([[-1e6, 50], [1e6, 50]], 100, 100, 0), inFrame([[-50, 50], [50, 50], [50, 900], [80, 900], [80, 50]], 100, 100, 0).length, inFrame([[-9, -9], [-5, -50]], 100, 100, 0)], [[[[0, 50], [100, 50]]], 2, []]);
+
+  // The words.
+  const word = (text, x, y) => ({ text, box: [x, y, x + 40, y + 20] }), ocr = { lines: [{ words: [word("in", 0, 0), word("perpetuity", 50, 0)] }, { words: [word("granted", 0, 500), word("in", 50, 500), word("perpetuity", 100, 500)] }] }, marks = [[0, 500, 140, 520, 2]], key = (words, more = {}) => keyOf({ key: { words, say: "" }, quote: "granted, in perpetuity, forever", ...more.sc }, { marks, ocr, seconds: 9, say: () => more.said ?? null });
+  is("key words wait for the marker, or for the voice if that is later", [key("in perpetuity").key.at, key("in perpetuity", { said: 5 }).key.at, key("in perpetuity", { said: 8.9 }).key.at], [3.5, 5, 6.9]);
+  is("they come out of the marked line, not from where else they stand", key("“in perpetuity,”").key, { words: "in perpetuity", at: 3.5, box: [50, 500, 140, 520] });
+  is("words the page does not have are never shown as its own", [key("for all time"), key("forever"), key("perpetuity forever"), key("granted in perpetuity forever and"), keyOf({ key: { words: "in perpetuity" }, quote: "in perpetuity" }, { marks, seconds: 3, say: () => null }), keyOf({}, { seconds: 9 })].map((x) => [x.key?.words ?? null, x.why?.match(/not on the page|5 words|no time/)?.[0] ?? null]), [[null, "not on the page"], ["forever", null], ["perpetuity forever", null], [null, "5 words"], [null, "no time"], [null, null]]);
+  const quiet = (c) => +quietIn({ frames: 270, text: [], images: [], ...c }, 30).seconds.toFixed(1); is("both count as something new", [quiet({ visual: "map", map: { places: [] } }), quiet({ visual: "map", map: { places: [], dive: d } }), quiet({ visual: "document", key: { words: "x", at: 5 } })], [9, 3.7, 4.1]);
+  const pages = (n, k) => Array.from({ length: n * 3 }, (_, i) => ({ id: `S${i}`, visual: i % 3 ? "map" : "document", seconds: 5, ...(i % 3 === 0 && i / 3 < k ? { key: { words: "x" } } : {}) })); is("words that fill the screen on most pages are too many, and they add nothing to what there is to read", [readingNotes(pages(4, 3)).length, readingNotes(pages(4, 2)).length, readingNotes(pages(4, 0)).length], [1, 0, 0]);
+}
+
+// The one map that carries through a film: what is on it at each visit, and where the camera goes. Without drawing.
+async function oneMap() {
+  const o = await import(path.join(root, "tools/lib/onemap.mjs")), { travel } = await import(path.join(root, "remotion/src/onemap.ts")), { oneMapShot } = await import(path.join(root, "tools/assemble/plan.mjs")), { withColors } = await import(path.join(root, "tools/lib/sides.mjs")), { shown, refsOf, applyFixes } = await import(path.join(root, "tools/lib/onscreen.mjs"));
+  const sides = withColors([{ name: "France", countries: ["France"], also: ["French", "Toulon"] }, { name: "Britain", countries: ["United Kingdom"], also: ["British"] }]), at = (name, lon, lat) => ({ name, lon, lat }), isle = at("Corsica", 9.1, 42.15), town = at("Bastia", 9.45, 42.7);
+  const M = (id, date, holds, more = {}) => ({ id, date, event: `Event ${id}`, center: [9.1, 42.1], span: 4.5, places: [isle, town], fact_ids: ["F1"], holds, ...more }), h = (side, ...land) => ({ land, side });
+  const list = [M("M1", "1768", [h("France", "France", "Corsica")], { center: [7, 43.5], span: 14, places: [isle, at("Toulon", 5.93, 43.12)] }), M("M2", "June 1794", [h("Britain", "Corsica")]), M("M3", "October 1796", [h("French", "Corsica")])], settle = (l, ids) => o.settle(l, sides, ids), ok = settle(list, ["F1"]).moments;
+  is("dates are read, and shortened so that no two look the same", [o.dateOf("3 November 1903"), o.dateOf("June 1794"), o.dateOf("soon"), ["1902", "3 November 1903", "18 November 1903", "1 October 1979"].map((d, _, all) => o.shortDate(d, all)), o.shortDate("May 1940", ["May 1940", "June 1940"])], [{ y: 1903, m: 11, d: 3 }, { y: 1794, m: 6, d: 0 }, null, ["1902", "3 NOV 1903", "18 NOV 1903", "1979"], "MAY 1940"]);
+  is("the moments are put in the order of time, and every change of hands is kept", [settle([list[2], list[0], list[1]]).moments.map((m) => m.id), ok.map((m) => m.holds.map((x) => `${x.name} ${x.color}`))], [["M1", "M2", "M3"], [["France red", "Corsica red"], ["Corsica blue"], ["Corsica red"]]]);
+  const why = (m, ids) => settle([...list, m], ids).notes.join(" ").match(/no year|no fact|where the map looks|twice|none of the sides|no land changes|there are 6/g);
+  is("a moment that cannot be shown says why", [why(M("M4", "later", [h("Britain", "Corsica")])), why(M("M4", "1800", [h("Britain", "Corsica")], { fact_ids: ["F9"] }), ["F1"]), why(M("M4", "1800", [h("Britain", "Corsica")], { center: [900, 0] })), why(M("M3", "1800", [h("Britain", "Corsica")])), why(M("M4", "1800", [h("Spain", "Corsica")])), why(M("M4", "1800", [h("France", "Corsica")]))], [["no year"], ["no fact"], ["where the map looks"], ["twice"], ["none of the sides", "no land changes"], ["no land changes"]]);
+  is("too few of them are no story, too many do not fit, and nobody can hold land in a film without sides", [settle(list.slice(0, 2)).moments.length, settle(Array.from({ length: 8 }, (_, i) => M(`N${i}`, String(1800 + i), [h(i % 2 ? "Britain" : "France", "Corsica")]))).moments.length, o.settle(list, []).moments.length, o.settle([], []).notes.length], [0, 6, 0, 0]);
+  is("who had it before comes from the moments before", [o.heldAt(ok, -1), o.heldAt(ok, 1), o.heldAt(ok, 2).corsica], [{}, { france: "red", corsica: "blue" }, "red"]);
+
+  // A scene may only say which moment it shows.
+  const sc = { id: "C2-S1", visual: "map", on_screen_text: ["x"], fact_ids: [], map: { center: [0, 0], span: 99, label: "MINE", places: [at("Calvi", 8.76, 42.57)], arrows: [], regions: [at("SPAIN", 0, 40)], lines: [], fills: [{ countries: ["France"] }], dive: { place: "Calvi" }, moment: { id: "M2", say: "the British king" } } }, put = (x, text) => o.placeMoment({ ...sc, map: { ...sc.map, moment: x } }, ok, sides, text).scene.map;
+  const placed = put(sc.map.moment, "It took the British king.");
+  is("its view, year and words come from the moment, and nothing speaks against them", [placed.center, placed.span, placed.year, placed.label, placed.regions, placed.fills, placed.dive, placed.places.length, placed.moment], [[9.1, 42.1], 4.5, 1794, "", [], [], null, 1, { id: "M2", say: "the British king", date: "June 1794", event: "Event M2", holds: ["Corsica: Britain"], fact_ids: ["F1"] }]);
+  is("words that are not spoken time nothing, and an unknown moment leaves an ordinary map", [put({ id: "M2", say: "the Spanish king" }, "It took the British king.").moment.say, put({ id: "M7", say: "" }, "").moment, put({ id: "M7", say: "" }, "").label], ["", null, "MINE"]);
+  const screen = { ...sc, map: placed }, items = shown(screen).filter((i) => i.path.startsWith("map.moment"));
+  is("the date, the event and the holders are checked like any words on screen, against the moment's facts", [items.map((i) => [i.path, i.text, i.claim]), refsOf(screen)], [[["map.moment.date", "June 1794", true], ["map.moment.event", "Event M2", true], ["map.moment.holds", "Corsica: Britain", true]], ["F1"]]);
+  const dir = path.join(tmp, "onemap"), fixed = applyFixes([screen], [{ at: "C2-S1", path: "map.moment.event", was: "Event M2", now: "Corsica changes king" }, { at: "C2-S1", path: "map.moment.holds", was: "Corsica: Britain", now: "x" }]); fs.mkdirSync(dir); W(path.join(dir, "film.json"), { sides: [{ name: "France" }, { name: "Britain" }], moments: list.map((m) => ({ ...m, holds: m.holds.map((x) => ({ ...x, side: x.side === "French" ? "France" : x.side })) })) });
+  is("a correction of the words is what the strip shows; the holders cannot be reworded away", [o.momentsOf(dir, fixed).map((m) => m.event), fixed[0].map.moment.holds], [["Event M1", "Corsica changes king", "Event M3"], ["Corsica: Britain"]]);
+  is("a moment nobody sees is pointed out", [o.momentNotes(dir, fixed).map((n) => n.text.match(/\(M\d\)/g)), o.momentNotes(dir, ["M1", "M2", "M3"].map((id) => ({ ...sc, id, map: { ...placed, moment: { id } } })))], [[["(M1)", "(M3)"]], []]);
+
+  // The visits, one after another.
+  const visits = [], go = (id, more = {}) => { const s = oneMapShot({ id, map: { ...sc.map, places: [], moment: { id, say: "" } } }, ok, sides, { prev: visits.at(-1), seconds: 8, ...more }); visits.push(s.visit); return s; }, a = go("M1"), b = go("M2", { said: 4 }), c = go("M3", { said: 0.1, joined: true }), again = go("M3", { seen: true });
+  const see = (s) => s.map.fills.map((f) => [f.countries[0], f.color, f.at < 0 ? "is" : f.at, f.until ?? null]);
+  is("the first visit only shows how it stood", [see(a), a.map.one.from, a.map.one.at, a.map.one.was], [[["France", "red", 0.5, null], ["Corsica", "red", 0.5, null]], null, null, null]);
+  is("on the next the island changes hands as the narrator says so, and its towns with it", [see(b).slice(1), b.map.places.map((p) => [p.name, p.color, p.was]), b.map.one.now, b.map.one.was, b.map.one.sides.map((s) => [s.had, s.on])], [[["Corsica", "red", "is", 4], ["Corsica", "blue", 4, null]], [["Corsica", "blue", "red"], ["Bastia", "blue", "red"]], 1, 0, [[true, true], [false, true]]]);
+  is("said too early, it waits until it can be seen; shown again, nothing changes any more", [c.map.one.at >= 0.8, again.map.one.at, see(again).every((f) => f[2] === "is" && f[3] == null), again.map.one.was], [true, null, true, null]);
+  is("an island listed for itself is no longer part of its country, so it never has two colours", a.files.fills[0].some((r) => o.within([isle.lon, isle.lat], [r])), false);
+  is("each visit begins exactly where the last one ended", [b, c].map((s, i) => { const from = travel(s.map.one, 0, 8), was = travel([a, b][i].map.one, 8, 8); return Math.abs(from.span - was.span) < 1e-6 && Math.hypot(from.center[0] - was.center[0], from.center[1] - was.center[1]) < 1e-6; }), [true, true]);
+  const far = { from: { center: [9, 42], span: 4 }, view: { center: [14, 36], span: 30 }, move: { at: 0.25, seconds: 2 } }, way = Array.from({ length: 80 }, (_, i) => travel(far, i / 10, 8)), step = way.slice(1).map((v, i) => Math.hypot(v.center[0] - way[i].center[0], v.center[1] - way[i].center[1]) / way[i].span);
+  is("it goes wider as smoothly as it comes closer, without a jump", [way[0].span, +way[79].span.toFixed(1), Math.max(...step) < 0.12, travel(far, 8, 8).center.map((x) => +x.toFixed(6))], [4, 30, true, [14, 36]]);
+  is("it creeps on where it already stands", [travel(c.map.one, 0, 8).span > travel(c.map.one, 4, 8).span, travel(c.map.one, 4, 8).span > travel(c.map.one, 8, 8).span], [true, true]);
+  const [W0, H0] = [1920, 1080], spread = [at("North", 0, 10), at("South", 6, -10), at("West", -15, 0)], v = o.viewOf({ center: [0, 0], span: 5 }, spread, W0, H0), P0 = o.onScreen(v, W0, H0), room = o.roomOf(W0, H0);
+  is("every place stands between the strip and the captions, upright too", [spread.every((p) => { const [x, y] = P0(p.lon, p.lat); return x > 60 && x < W0 - 60 && y > room.top && y < room.low; }), [1080, 1920].every((w) => { const h = 3000 - w, u = o.viewOf({ center: [0, 0], span: 5 }, spread, w, h), Q = o.onScreen(u, w, h), r = o.roomOf(w, h); return spread.every((p) => { const y = Q(p.lon, p.lat)[1]; return y > r.top && y < r.low; }); })], [true, true]);
+  const box = [[0, 0], [10, 0], [10, 10], [0, 10]], spot = o.labelSpot([box], "LAND", { center: [5, 5], span: 25 }, [], W0, H0), tiny = o.labelSpot([box.map(([x, y]) => [x / 40, y / 40])], "ROCK", { center: [0, 0], span: 25 }, [], W0, H0);
+  is("the name of a land stands on it, that of a rock beside it, and none where there is no room", [o.within(spot, [box]), !!tiny && !o.within(tiny, [box.map(([x, y]) => [x / 40, y / 40])]), o.labelSpot([box], "LAND", { center: [5, 5], span: 25 }, [[0, 0, W0, H0]], W0, H0)], [true, true, null]);
+  is("the list of the sides goes where fewer places are", [o.keyBox(["A", "B"], [[200, 800]], W0, H0).right, o.keyBox(["A", "B"], [[1800, 800]], W0, H0).right], [true, false]);
+  const zone = { name: "Zone", strip: { points: [at("", 2, 46), at("", 3, 46)], miles: 20 } }, z = o.settle([list[0], M("M2", "1800", [{ ...zone, side: "Britain" }], { center: [2.5, 46], span: 6, places: [] }), M("M3", "1900", [{ ...zone, side: "France" }], { center: [2.5, 46], span: 6, places: [] })], sides).moments, zs = (id) => oneMapShot({ id, map: { places: [], moment: { id, say: "" } } }, z, sides, { seconds: 8, said: 4 }).map.fills.filter((f) => f.inside).map((f) => [f.color, f.at, f.until ?? null, !!f.gone]);
+  is("a zone given back to those around it melts away, and leaves its outline", [zs("M2"), zs("M3")], [[["blue", 4, null, false]], [["blue", -5, 4, false]]]);
+  const { newIn: _, quietIn } = await import(path.join(root, "tools/lib/viewing.mjs")), { settle: change } = await import(path.join(root, "tools/lib/target.mjs"));
+  is("the camera's arrival and the change count as something new", +quietIn({ frames: 240, text: [], images: [], visual: "map", map: { places: [], one: { there: 2, at: 4 } } }, 30).seconds.toFixed(1), 4);
+  is("nothing else takes the place of a moment", change([{ scene_id: "A", to: "3d" }], { scenes: [{ id: "A", line_id: "L", starts_at: "It", visual: "map", map: { moment: { id: "M1" } } }], lines: [{ id: "L", text: "It fell." }], target: { "3d": 100, maps: 0 } }).dropped[0]?.why, "it is a moment of the one map");
+}
+
+// The same film with its sides listed, a dive and key words: drawn, and compared like the others. A copy, so that the film itself goes on
+// proving that a film without them looks as it always did.
+async function sided() {
+  const dir = `${tmp}-sides`, D = (...a) => path.join(dir, ...a), run = (file, ...args) => sh("node", [path.join(root, "tools", file), ...args, "--project", dir]); fs.cpSync(project, dir, { recursive: true, filter: (f) => !/\/runs$/.test(f) });
+  const COL = { name: "Colón", lon: -79.9, lat: 9.36 }, PAN = { name: "Panama City", lon: -79.52, lat: 8.98 }, sc = J(D("scenes.json")), one = (id) => sc.scenes.find((s) => s.id === id); for (const [id, moment, say] of [["C1-S1", "M1", ""], ["C2-S1", "M2", "declared its independence"], ["C2-S7", "M3", "the canal passed"]]) Object.assign(one(id), { visual: "map", on_screen_text: [], map: { places: [], arrows: [], moment: { id: moment, say } } });
+  one("C1-S3").map.dive = { place: "Colón", span: 3, say: "a country" }; one("C2-S2").key = { words: "occupation and control", say: "" }; one("C2-S4").on_screen_text = ["1903: Panama is paid", "1913: Washington pays yearly"]; sc.scenes = sc.scenes.filter((s) => !["C1-S4", "C2-S3"].includes(s.id)); W(D("scenes.json"), sc);
+  W(D("film.json"), { chapter_cards: "skip-first", sides: [{ name: "Panama", countries: ["Panama"], also: ["Panamanian", "Colón", "the envoy"] }, { name: "The United States", countries: ["United States of America"], also: ["Washington", "John Hay"] }, { name: "Colombia", countries: ["Colombia"] }], moments: [
+    { id: "M1", date: "1902", event: "Panama is part of Colombia", center: [-77.2, 8.3], span: 15, places: [COL, PAN], holds: [{ land: ["Colombia", "Panama"], side: "Colombia" }] },
+    { id: "M2", date: "3 November 1903", event: "Panama declares independence", center: [-78.9, 8.9], span: 9, places: [COL, PAN], holds: [{ land: ["Panama"], side: "Panama" }] },
+    { id: "M3", date: "18 November 1903", event: "A treaty grants a zone", center: [-79.72, 9.14], span: 2.1, places: [COL, PAN], holds: [{ name: "Canal Zone", strip: { points: [COL, PAN], miles: 10 }, side: "The United States" }] }] });
+  await run("assemble/plan.mjs", "--remotion"); const film = D("film-out.mp4"), t = J(path.join(root, "remotion/public", path.basename(dir), "timeline.json")), clip = Object.fromEntries(t.clips.map((c) => [c.id, c]));
+  is("the plan carries the sides, the dive and the words", [clip["C1-S3"].map.fills[0].color, clip["C1-S3"].map.arrows[0].color, clip["C1-S3"].map.dive?.name, clip["C2-S2"].key?.words, clip["C1-S2"].tints[0], clip["C2-S4"].tints], ["red", "blue", "Colón", "occupation and control", "blue", ["red", "blue"]]);
+  is("the one map carries on from visit to visit", ["C1-S1", "C2-S1", "C2-S7"].map((id) => [clip[id].map.one?.now, clip[id].map.one?.was, clip[id].map.one?.from?.span === (id === "C2-S1" ? clip["C1-S1"] : clip["C2-S1"]).map.span, clip[id].map.fills.at(-1).color]), [[0, null, false, "green"], [1, 0, true, "red"], [2, 1, true, "blue"]]);
+  if (quick) return "planned, not drawn";
+  await run("assemble/remotion.mjs", "--draft", "--no-3d", "--out", film);
+  const expected = fs.existsSync(expectedFile) ? J(expectedFile) : {}, ids = ["C1-S1", "C1-S2", "C1-S3", "C2-S1", "C2-S2", "C2-S4", "C2-S5", "C2-S7"];
+  for (const id of ids) {
+    const px = thumb(film, clip[id], path.join(shown, `sides-${id}.jpg`)), name = `sides:${id}`; if (flag("update")) { expected[name] = packed(px); continue; }
+    if (!expected[name]) { is(`${name} has an expected picture: npm test -- --update`, false); continue; }
+    const share = changed(px, unpacked(expected[name])); if (share) failures.push(`${name} looks different: about ${share}% of the picture changed. See out/selftest/sides-${id}.jpg; if you meant it: npm test -- --update`); else passed++;
+  }
+  if (flag("update")) W(expectedFile, expected);
+  return `${ids.length} pictures compared`;
+}
+
 // Blender, played by a stand-in that can fail in every way the real one has: nothing half done is taken for a clip.
 async function blender() {
   const dir = `${tmp}-blender`, slug = path.basename(dir), D = (...a) => path.join(dir, ...a), pub = path.join(root, "remotion", "public", slug); fs.cpSync(project, dir, { recursive: true, filter: (f) => !/\/(runs|cache|render3d)$/.test(f) }); fs.mkdirSync(pub, { recursive: true });
   try {
     fs.copyFileSync(path.join(root, "remotion", "public", path.basename(project), "timeline.json"), path.join(pub, "timeline.json"));
     const fake = D("blender.sh"), dot = D("dot.png"); execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=64x36", "-frames:v", "1", dot]);
-    fs.writeFileSync(D("fake.mjs"), `import fs from "node:fs"; const a = process.argv.slice(2), of = (k) => a[a.indexOf(k) + 1], n = Math.round(of("--seconds") * of("--fps")), how = process.env.FAKE, draw = (k) => { for (let i = 1; i <= k; i++) fs.copyFileSync(${JSON.stringify(dot)}, of("--out") + "/frame_" + String(i).padStart(4, "0") + ".png"); };
+    fs.writeFileSync(D("fake.mjs"), `import fs from "node:fs"; const a = process.argv.slice(2), of = (k) => a[a.indexOf(k) + 1], n = Math.round(of("--seconds") * of("--fps")), how = process.env.FAKE; fs.writeFileSync(${JSON.stringify(D("asked.json"))}, JSON.stringify(a)); const draw = (k) => { for (let i = 1; i <= k; i++) fs.copyFileSync(${JSON.stringify(dot)}, of("--out") + "/frame_" + String(i).padStart(4, "0") + ".png"); };
 draw(how === "ok" ? n : Math.floor(n / 2)); if (how === "crash") { console.error("Traceback (most recent call last):\\n  File x\\nKeyError: 'lamp'\\n\\nBlender quit"); process.exit(a.includes("--python-exit-code") ? 1 : 0); } if (how === "killed") process.kill(process.pid, "SIGKILL");`);
     fs.writeFileSync(fake, `#!/bin/sh\nexec "${process.execPath}" "${D("fake.mjs")}" "$@"\n`); fs.chmodSync(fake, 0o755);
     const go = (FAKE, only = "C1-S1") => sh("node", [path.join(root, "tools/render3d/render.mjs"), "--project", dir, "--only", only, "--draft"], { env: { ...env, SELFTEST_DIR: dir, BLENDER: fake, FAKE, NODE_OPTIONS: "" } }), clip = D("assets", "render3d", "draft", "C1-S1.mp4"), rec = () => (fs.existsSync(D("assets", "render3d", "draft", "render3d.json")) ? Object.keys(J(D("assets", "render3d", "draft", "render3d.json"))) : []);
     is("a script that stops halfway is a failure, with its reason", [await refused(() => go("crash"), /C1-S1: Blender stopped \(code 1\): KeyError: 'lamp'[^]*1 3D scene was not rendered/), fs.existsSync(clip), rec()], [true, false, []]);
     is("so is one that was killed, or drew only half and said all was well", [await refused(() => go("killed"), /Blender stopped \(SIGKILL\)/), await refused(() => go("half"), /Blender drew \d+ of \d+ pictures/), rec()], [true, true, []]);
     await go("ok"); const good = fs.readFileSync(clip); is("a whole one is kept", [good.length > 0, rec()], [true, ["C1-S1"]]);
+    { const own = process.env.OWN_SETS, plan = J(D("scenes.json")), s = plan.scenes.find((x) => x.id === "C1-S1"), before = s.scene3d, plain = J(D("asked.json")).includes("--python-expr"); fs.mkdirSync(own); fs.writeFileSync(path.join(own, "yard.py"), "from common import args\n"); W(path.join(own, "sets.json"), { yard: { what: "A yard", only: true, views: { gate: "the gate" } } });
+      s.scene3d = { set: "yard", view: "gate" }; W(D("scenes.json"), plan); await go("ok"); const a = J(D("asked.json")), at = (k) => a[a.indexOf(k) + 1]; is("a set of your own is drawn by its own script, which finds the engine's modules", [plain, at("--python"), at("--python-expr").includes(path.join(root, "tools/render3d")), a.indexOf("--python-expr") < a.indexOf("--python")], [false, path.join(own, "yard.py"), true, true]);
+      s.scene3d = before; W(D("scenes.json"), plan); fs.rmSync(own, { recursive: true }); await go("ok"); }
     const all = J(D("scenes.json")), s1 = all.scenes.find((s) => s.id === "C1-S1"), other = all.scenes.find((s) => s.visual === "title_card" || s.visual === "data_card"), was = s1.scene3d; s1.scene3d = { ...was, view: "high" }; W(D("scenes.json"), all);
     is("a failure later leaves the clip and its record as they were", [await refused(() => go("crash"), /was not rendered/), fs.readFileSync(clip).equals(good), rec()], [true, true, ["C1-S1"]]);
     Object.assign(other, { visual: "scene3d", scene3d: { set: "town" } }); W(D("scenes.json"), all);
@@ -1312,7 +1465,8 @@ try {
       await step("Notes and corrections", notes);
       await step("Changes to a shot", shots); await step("Blender, when it fails", blender);
       await apart; // the render gets the machine to itself
-      if (!quick) { const drawn = await step("Render every kind of shot", render); if (drawn) { await step("Fix one shot", correction); await step("Upload package", pack); await step("The editor and the lock", editor); } }
+      if (!quick) { const drawn = await step("Render every kind of shot", render); if (drawn) { await step("Sides, a dive and key words", sided); await step("Fix one shot", correction); await step("Upload package", pack); await step("The editor and the lock", editor); } }
+      else await step("Sides, a dive and key words", sided);
       await step("Status page", status);
     }
   }

@@ -25,7 +25,7 @@ export function assemble(chapterScenes, board) {
   const by = (list) => Object.fromEntries((list ?? []).map((x) => [x.scene_id, x]));
   const shots = by(board.shots), backdrops = by(board.backdrops), film = by(board.footage), sets = by(board.reconstructions), photos = by(board.photos), maps = by(board.maps);
   // A page, map or chart that becomes something else leaves nothing of itself behind.
-  const noFilm = ({ footage_film, footage_query, footage_years, ...s }) => s, clean = (x) => { const s = noFilm(x); return { ...s, ...(s.map ? { map: null } : {}), ...(s.org ? { org: null } : {}), ...(s.quote ? { quote: "" } : {}) }; };
+  const noFilm = ({ footage_film, footage_query, footage_years, ...s }) => s, clean = (x) => { const s = noFilm(x); return { ...s, ...(s.map ? { map: null } : {}), ...(s.org ? { org: null } : {}), ...(s.quote ? { quote: "" } : {}), ...(s.key ? { key: null } : {}) }; };
   const refs = (s, x) => ([...new Set([...(s.fact_ids ?? []), ...(x.fact_ids ?? [])])]);
   const withRefs = (s, x) => (refs(s, x).length ? { fact_ids: refs(s, x) } : {});
   return chapterScenes.map((s) => {

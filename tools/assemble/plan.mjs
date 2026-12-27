@@ -13,9 +13,13 @@ import { terrainTiles, MAX_TERRAIN_SPAN, TERRAIN_CREDIT } from "../maps/terrain.
 import { findOsm, buildCity } from "../maps/city.mjs";
 import { createBoard, addToBoard, boardPhoto } from "./board.mjs";
 import { clipFor } from "../render3d/clips.mjs";
+import { locate } from "../assets/locate.mjs";
 import { startRun } from "../lib/runlog.mjs";
 import { checkPlan } from "../lib/checks.mjs";
-import { cardsOf, mustCredit, nameOf } from "../lib/film.mjs";
+import { PAUSE, cardsOf, mustCredit, nameOf } from "../lib/film.mjs";
+import { cardTimes, closerLook } from "../lib/viewing.mjs";
+import { colorMap, fillColor, sideIn, sidesOf, tints } from "../lib/sides.mjs";
+import { coverOf, heldAt, islandOf, labelSpot, landOf, momentsOf, onScreen, keyBox, placeColor, roomOf, shortDate, dateOf, visit, within as inside } from "../lib/onemap.mjs";
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 // The audio mixer taken from the explainer-video kit (MIT; see tools/audio/vendor/README.md).
@@ -37,7 +41,7 @@ export function buildPlan(project, opts = {}) {
     throw new Error(`captions.json has ${cap.lines?.length ?? "no"} line spans but the script has ${lineList.length} lines. Re-run tools/voice/run.mjs.`);
   }
   // Chapter cards: pauses opened in the narration, each just before a chapter's first words.
-  const cardMode = opts.chapterCards ?? "none", CARD = opts.cardSeconds ?? 3, LEAD = 0.5;
+  const cardMode = opts.chapterCards ?? "none", CARD = opts.cardSeconds ?? PAUSE, LEAD = 0.5;
   const gaps = [];
   if (cardMode !== "none") {
     const seen = new Set();
@@ -150,15 +154,43 @@ export function buildPlan(project, opts = {}) {
   return { clips, chapterList, total, cap, assets, assetDir, timeHighlights, timeSay, gaps };
 }
 
+// The few words of a page that fill the screen once they have been marked: { "key": { "words": "in perpetuity", "say": "..." } } on a
+// document. Only words that stand there: in the quote, or on the page as it was read. They wait until the marker is through, and until
+// they are said; and they are left out, with the reason, where that leaves no time to read them.
+export const KEY = { words: 4, after: 1.5, stay: 1.5 };   // at most; seconds after the last mark begins (it takes 0.7 to draw); seconds they stay up
+const tokens = (s) => String(s ?? "").toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const within = (part, whole) => { const a = tokens(part), b = tokens(whole); return a.length > 0 && b.some((_, i) => a.every((w, j) => b[i + j] === w)); };
+export function keyOf(sc, { marks = [], ocr = null, seconds, say }) {
+  const want = sc.key, words = String(want?.words ?? "").trim().replace(/^["“'‘]+|["”'’.,;:]+$/g, "").replace(/\s+/g, " ");
+  if (!words) return { key: null };
+  const none = (why) => ({ key: null, why });
+  if (words.split(" ").length > KEY.words) return none(`"${words}" is ${words.split(" ").length} words, and ${KEY.words} is the most that fill a screen`);
+  // On the page: first where it is marked, then anywhere.
+  const [top, low] = marks.length ? [Math.min(...marks.map((b) => b[1])), Math.max(...marks.map((b) => b[3]))] : [0, Infinity], near = ocr && { lines: ocr.lines.filter((l) => l.words.some((w) => w.box[3] > top && w.box[1] < low)) };
+  const found = ocr && (locate(near, words) ?? locate(ocr, words));
+  if (!found && !within(words, sc.quote)) return none(`"${words}" is not on the page, nor in the words quoted from it`);
+  let last = null; marks.forEach((b, i) => { last = b[4] ?? (last !== null ? last + 0.8 : Math.min(1.4, seconds * 0.3) + i * 0.7); });
+  const ready = (last ?? 0.9) + KEY.after, said = say(want.say || words), at = Math.max(ready, said ?? 0), latest = seconds - KEY.stay - 0.6;
+  if (ready > latest) return none(`the page is up for ${seconds.toFixed(1)} s and is marked until ${(ready - 0.8).toFixed(1)}, which leaves no time for "${words}"`);
+  return { key: { words, at: +Math.min(at, latest).toFixed(4), box: found?.[0] ?? null } };
+}
+const readPage = (image) => { const f = `${image}.ocr.json`; return image && fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : null; };
+
 // A post captured in dark mode: a marker that darkens the paper would not show on it (Document.tsx).
 export const pageIsDark = (file) => { const px = execFileSync("ffmpeg", ["-v", "error", "-i", file, "-vf", "scale=16:16,format=gray", "-frames:v", "1", "-f", "rawvideo", "-"]); return px.reduce((n, v) => n + v, 0) / px.length < 90; };
 
 // A date on a timeline comes in when its year is said, not before: { textAt: [seconds or null] }, if any year is spoken.
+const BARE = 2.5; // seconds a timeline may wait for its first date
 export function spokenYears(visual, c, timeSay) {
   if (visual !== "timeline") return {};
   const at = (c.sc.on_screen_text ?? []).map((s) => { const y = s.split(":")[0].match(/\b\d{4}\b/)?.[0]; return y ? timeSay(y, c, true) : null; });
-  return at.some((t) => t !== null) ? { textAt: at } : {};
+  if (at.every((t) => t === null)) return {};
+  // The line may not stay bare while the narrator gets there: the first date is up at once when its year comes late.
+  if (at[0] > BARE) at[0] = 0.8;
+  return { textAt: at };
 }
+
+const TINTED = new Set(["data_card", "timeline", "archive_photo", "archive_footage", "footage"]);   // the shots whose words can show whose they are
 
 // The world outlines a map shot should use: detailed for close-ups, medium for wide views.
 export function worldFileFor(map) {
@@ -248,23 +280,48 @@ export function fitSpan(map, W = 1920, H = 1080) {
 // Only the outlines a shot can show (at its widest, during the push-in), thinned to about a pixel,
 // so a map shot loads kilobytes, not the 9 MB world file.
 const worldCache = {};
-export function cropWorld(map, W = 1920, H = 1080) {
+export function cropWorld(map, W = 1920, H = 1080, reach = 1) {
   const file = worldFileFor(map);
   const world = (worldCache[file] ??= JSON.parse(fs.readFileSync(file, "utf8")));
   const span = fitSpan(map, W, H) * 1.35;
   const [lon0, lat0] = map.center;
   const cos0 = Math.cos((Math.max(-60, Math.min(60, lat0)) * Math.PI) / 180);
   if (span >= 300) return { land: world.land, lakes: world.lakes, lake_years: world.lake_years, borders: world.borders };
-  const halfLon = span / 2 * 1.25, halfLat = (span * cos0) * (H / W) / 2 * 1.6;
+  const halfLon = span / 2 * 1.25 * reach, halfLat = (span * cos0) * (H / W) / 2 * 1.6 * reach;
   const tol = span / W * 0.8; // degrees per pixel, a little under
   const wrap = (lon) => ((lon - lon0 + 540) % 360) - 180;
   const keep = (r) => r.some(([lo, la]) => Math.abs(wrap(lo)) <= halfLon && Math.abs(la - lat0) <= halfLat)
     || (Math.min(...r.map((p) => p[1])) <= lat0 + halfLat && Math.max(...r.map((p) => p[1])) >= lat0 - halfLat && r.length > 50 && Math.max(...r.map((p) => wrap(p[0]))) >= -halfLon && Math.min(...r.map((p) => wrap(p[0]))) <= halfLon);
   const thin = (r) => r.filter((p, i) => i === 0 || i === r.length - 1 || Math.hypot(p[0] - r[i - 1][0], p[1] - r[i - 1][1]) >= tol);
   const lakes = [], lake_years = [];
+  if (reach > 1) {
+    // Fine only where it is looked at: a continent's coast further off is kept rough, or one shot would load megabytes.
+    const rough = tol * 40, far = (p) => Math.max(0, Math.abs(wrap(p[0])) - halfLon - 2 * rough, Math.abs(p[1] - lat0) - halfLat - 2 * rough) > 0;
+    const cut = (r) => { let last = r[0]; return r.filter((p, i) => { const ok = i === 0 || i === r.length - 1 || Math.hypot(p[0] - last[0], p[1] - last[1]) >= (far(p) && far(last) ? rough : tol); if (ok) last = p; return ok; }); };
+    world.lakes.forEach((r, i) => { if (keep(r)) { lakes.push(cut(r)); lake_years.push(world.lake_years?.[i] ?? 0); } });
+    return { land: world.land.filter(keep).map(cut), lakes, lake_years, borders: world.borders.filter(keep).map(cut), half: [halfLon, halfLat] };
+  }
   world.lakes.forEach((r, i) => { if (keep(r)) { lakes.push(thin(r)); lake_years.push(world.lake_years?.[i] ?? 0); } });
   return { land: world.land.filter(keep).map(thin), lakes, lake_years, borders: world.borders.filter(keep).map(thin) };
 }
+
+// ---------------------------------------------------------------- a dive
+// A map's "dive": { place: "one of its places", span: 1.5, say: "words at which it starts" }: wide first, then fast down to that place
+// (remotion/src/dive.ts). Left out, with the reason, where it could not be seen: hardly any closer, or no time for it.
+export const DIVE = { closest: 0.5, factor: 2.5, before: 1.2, after: 1.2 };   // degrees across at the closest; times closer at least; seconds wide before it, and there after it
+export function diveOf(map, seconds, timeSayFn, frame = [1920, 1080]) {
+  const want = map.dive, name = (s) => String(s ?? "").toLowerCase().trim(), p = want && (map.places ?? []).find((x) => name(x.name) === name(want.place));
+  if (!want) return { dive: null };
+  if (!p) return { dive: null, why: `no place called "${want.place}" on the map` };
+  const span = Math.max(DIVE.closest, want.span || map.span / 12), times = fitSpan(map, ...frame) / span;
+  if (times < DIVE.factor) return { dive: null, why: `it would come only ${times.toFixed(1)} times closer` };
+  const long = +Math.min(2, Math.max(1.1, 0.9 + 0.16 * Math.log2(times))).toFixed(2), last = seconds - long - DIVE.after;
+  if (last < DIVE.before) return { dive: null, why: `the shot is ${seconds.toFixed(1)} s, and it needs ${(DIVE.before + long + DIVE.after).toFixed(1)}` };
+  const said = want.say && timeSayFn ? timeSayFn(want.say) : null;
+  return { dive: { at: +Math.min(last, Math.max(DIVE.before, said != null ? said - 0.3 : seconds * 0.35)).toFixed(4), seconds: long, to: [p.lon, p.lat], span, name: p.name } };
+}
+// The map as it is down there, for its outlines.
+export const downThere = (map, dive) => ({ ...map, center: dive.to, span: dive.span * 1.12, places: [], regions: [] });
 
 // ---------------------------------------------------------------- country fills
 // A map's "fills": [{ countries: ["Panama"], label, color: "red"|"gold", say: "words that bring it in", fact_ids }]
@@ -300,7 +357,7 @@ export function stripRings(strip) {
   }
   return [ring, ...holes];
 }
-export function mapFills(sc, timeSayFn) {
+export function mapFills(sc, timeSayFn, sides = [], again = false) {   // again: the same shapes once more, finer: what is wrong with them has been said
   const m = sc.map, list = m.fills ?? [];
   if (!list.length) return { spec: [], rings: [] };
   const file = path.join(root, "tools", "maps", m.span > 40 ? "countries-50m.json" : "countries-10m.json");
@@ -319,18 +376,73 @@ export function mapFills(sc, timeSayFn) {
   list.forEach((f, i) => {
     const names = f.countries ?? (f.country ? [f.country] : []);
     const label = f.label || names.join(" and ");
-    if (period && !(f.fact_ids ?? []).length) { console.warn(`  ${sc.id}: fill "${label}" dropped: on a period map a fill needs fact_ids`); return; }
+    if (period && !(f.fact_ids ?? []).length) { if (!again) console.warn(`  ${sc.id}: fill "${label}" dropped: on a period map a fill needs fact_ids`); return; }
     const found = names.map((n) => countries.find((c) => [c.name, c.long, c.admin, c.iso].some((v) => norm(v) === norm(n))));
-    names.forEach((n, k) => { if (!found[k]) console.warn(`  ${sc.id}: fill country "${n}" not in Natural Earth; left out`); });
-    const all = f.strip ? stripRings(f.strip) : found.filter(Boolean).flatMap((c) => c.rings).map(thin).filter((r) => r.length >= 3);
+    names.forEach((n, k) => { if (!found[k] && !again) console.warn(`  ${sc.id}: fill country "${n}" not in Natural Earth; left out`); });
+    const all = f.strip ? stripRings(f.strip) : f.area ? [f.area.map((p) => [p.lon, p.lat])] : found.filter(Boolean).flatMap((c) => c.rings).map(thin).filter((r) => r.length >= 3);
     if (!all.length) return;
     const biggest = all.reduce((a, r) => (Math.abs(area(r)) > Math.abs(area(a)) ? r : a));
     const at = f.say && timeSayFn ? timeSayFn(f.say) : null, until = f.ends && timeSayFn ? timeSayFn(f.ends) : null;
-    spec.push({ label: f.label === "" ? "" : label, color: f.color === "gold" ? "gold" : "red", at: at ?? 0.6 + i * 0.9, ...(until == null ? {} : { until }),
+    spec.push({ label: f.label === "" ? "" : label, color: sides.length ? fillColor(f, sides) : f.color === "gold" ? "gold" : "red", ...(sides.length && f.strip ? { inside: true } : {}), at: at ?? 0.6 + i * 0.9, ...(until == null ? {} : { until }),
       labelAt: f.label_at ?? centroid(biggest), countries: names });
     rings.push(all);
   });
   return { spec, rings };
+}
+
+// ---------------------------------------------------------------- the one map
+// A visit to the one map that carries through the film (lib/onemap.mjs): { map, files, view }. What it shows comes from the film's
+// moments; of the scene's own map only arrows, drawn lines and further places are added. `files`: its outlines.
+export function oneMapShot(sc, moments, sides, { prev = null, seen = false, joined = false, seconds, said = null, frame: [W, H] = [1920, 1080] }) {
+  const k = moments.findIndex((m) => m.id === sc.map.moment.id), m = moments[k], name = (s) => String(s).toLowerCase().trim();
+  const places = [...m.places, ...(sc.map.places ?? []).filter((p) => !m.places.some((q) => name(q.name) === name(p.name)))];
+  const v = visit(moments, k, { prev, seen, joined, seconds, said, places, W, H }), cover = coverOf([v.view, ...(v.from ? [v.from] : [{ ...v.view, span: v.view.span * 1.3 }])]);
+  // The land at each scale it is seen in: the whole way there, and finer for the closer end of it. A crop reaches past its span by itself.
+  const bare = (x) => ({ center: x.center, span: x.span / 1.25, places: [], regions: [], year: null }), crops = [cropWorld(bare(cover.wide), W, H, 1.02), ...(cover.near ? [cropWorld(bare(cover.near), W, H, 1.6)] : [])], views = [cover.wide, cover.near].filter(Boolean);
+  // The same for a country: only what is in or near the picture, and rough where it is far outside, or Russia comes with every village.
+  const trim = (rings, x) => {
+    const lon = (p) => ((p[0] - x.center[0] + 540) % 360) - 180, w = x.span * 0.8, h = w * H / W * 1.3, tol = x.span / W * 0.8, far = (p) => Math.abs(lon(p)) > w || Math.abs(p[1] - x.center[1]) > h, size = (v) => [Math.min(...v), Math.max(...v)];
+    return rings.filter((r) => { const [a, b] = size(r.map(lon)), [c, d] = size(r.map((p) => p[1] - x.center[1])); return a < w && b > -w && c < h && d > -h; })
+      .map((r) => { let last = r[0]; return r.filter((p, i) => { const ok = i === 0 || i === r.length - 1 || Math.hypot(p[0] - last[0], p[1] - last[1]) >= (far(p) && far(last) ? tol * 30 : tol); if (ok) last = p; return ok; }); }).filter((r) => r.length > 3);
+  };
+  const lands = landOf(moments).filter((l) => heldAt(moments, k)[l.key]).map((l) => {
+    const rings = views.map((x, i) => {
+      const got = mapFills({ id: sc.id, map: { ...bare(x), fills: [{ ...(l.strip ? { strip: l.strip } : l.area ? { area: l.area } : { countries: [l.name] }), label: l.name }] } }, null, [], true).rings[0];
+      if (got) return l.strip || l.area ? got : trim(got, x);
+      const p = moments.flatMap((q) => q.places).find((q) => name(q.name) === name(l.name)), isle = p && islandOf(crops[i].land, p); return isle ? [isle] : [];
+    });
+    if (!seen && !prev && !rings.some((r) => r.length) && !moments.some((q) => q.places.some((p) => name(p.name) === name(l.name)))) console.warn(`  the one map: "${l.name}" is no country by today's name and no place on the map, so nobody is seen holding it`);
+    return { ...l, rings: rings[cover.near === v.view ? 1 : 0], each: rings, inside: !!(l.strip || l.area) };
+  });
+  // An island that is listed for itself is cut out of its country, whose shape has it by today's borders.
+  for (const l of lands.filter((x) => !x.inside)) {
+    const p = moments.flatMap((q) => q.places).find((q) => name(q.name) === name(l.name)), isle = p && l.each.some((r) => r.length === 1 && inside([p.lon, p.lat], r)); if (!isle) continue;
+    for (const c of lands) if (c !== l && !c.inside) { c.each = c.each.map((rings) => (rings.length > 1 ? rings.filter((r) => !inside([p.lon, p.lat], [r])) : rings)); c.rings = c.each[cover.near === v.view ? 1 : 0]; }
+  }
+  const now = heldAt(moments, k), was = v.at == null ? now : heldAt(moments, k - 1), P = onScreen(v.view, W, H), wide = H > W ? 26 : 19;
+  const spots = places.map((p) => { const [x, y] = P(p.lon, p.lat), n = p.name.length * wide + 34; return [x - n, y - 26, x + n, y + 26]; }), named = [], ever = new Set(moments.flatMap((x) => x.holds.map((h) => h.color)).concat((sc.map.places ?? []).map((p) => sideIn(p.name, sides)?.color))), listed = sides.filter((s) => ever.has(s.color));
+  const corner = keyBox(listed.map((s) => s.name), places.map((p) => P(p.lon, p.lat)), W, H); named.push(corner.box);
+  const fills = [], shapes = views.map(() => []), add = (l, f) => { fills.push({ label: "", labelAt: [0, 0], countries: l.strip || l.area ? [] : [l.name], ...(l.inside ? { inside: true } : {}), ...f }); l.each.forEach((r, i) => shapes[i].push(r)); };
+  // A zone whose holder has the land around it too is no zone any more: its colour goes, and for that shot a faint outline stays.
+  const around = (l, held) => { const p = l.strip ? l.strip.points[l.strip.points.length >> 1] : l.area[0]; return placeColor({ name: "", ...p }, lands.filter((x) => !x.inside), held, 0); }, melts = (l, held) => l.inside && held[l.key] === around(l, held);
+  const zones = lands.filter((l) => l.inside && !melts(l, now)).flatMap((l) => l.rings);   // cut out of the land around them, so that its name does not stand on them
+  for (const l of lands.filter((x) => x.each.some((r) => r.length))) {
+    if (melts(l, now)) { if (was[l.key] && was[l.key] !== now[l.key] && !melts(l, was)) add(l, { color: was[l.key], at: -5, until: v.at }); continue; }
+    const own = places.some((p) => name(p.name) === name(l.name)), spot = own ? null : labelSpot(l.inside ? l.rings : [...l.rings, ...zones], l.name, v.view, [...spots, ...named], W, H, l.inside);
+    if (spot) { const [x, y] = P(...spot), n = l.name.length * (H > W ? 18 : 14.5) + 20; named.push([x - n, y - 70, x + n, y + 70]); }
+    const label = spot ? { label: l.name, labelAt: spot } : {}, turns = was[l.key] !== now[l.key];
+    if (turns && was[l.key]) add(l, { color: was[l.key], at: -5, until: v.at, gone: true });
+    add(l, { color: now[l.key], at: turns ? v.at : k === 0 && !seen && !prev ? 0.5 : -5, ...(turns ? { turns: true } : {}), ...label });
+  }
+  const near = v.view.span * 0.02, own = colorMap({ places, arrows: sc.map.arrows ?? [], lines: sc.map.lines ?? [] }, sides);
+  const dots = places.map((p, i) => { const a = placeColor(p, lands, now, near) ?? own.places[i].color, b = placeColor(p, lands, was, near) ?? own.places[i].color; return { ...p, color: a, ...(a !== b ? { was: b } : {}), ...(prev?.names?.includes(name(p.name)) ? { kept: true } : {}) }; });
+  const holds = (held, of) => new Set([...Object.values(held), ...dots.map(of)]), after = holds(now, (p) => p.color), before = holds(was, (p) => p.was ?? p.color);
+  const all = moments.map((x) => x.date), one = { ...v, mid: roomOf(W, H).mid, joined, date: m.date, event: sc.map.moment.event ?? m.event, now: k, size: H > W ? 38 : 30,
+    dates: moments.map((x) => ({ short: shortDate(x.date, all), year: String(dateOf(x.date).y), color: x.holds[0].color })),
+    right: corner.right, sides: listed.map((s) => ({ name: s.name, color: s.color, on: after.has(s.color), had: before.has(s.color) })) };
+  // Today's borders are drawn on none of the visits if the story begins before them: they would come and go with the years.
+  const old = dateOf(all[0]).y < 1995, year = old ? Math.min(1994, dateOf(m.date).y) : null, [world, close] = crops.map((c, i) => ({ ...c, fills: shapes[i] }));
+  return { map: { center: v.view.center, span: v.view.span, places: dots, arrows: own.arrows, lines: own.lines, regions: [], label: "", year, fills, one }, files: { ...world, ...(close ? { close: { ...close, center: cover.near.center } } : {}) }, visit: { k, view: v.view, names: places.map((p) => name(p.name)) } };
 }
 
 // ---------------------------------------------------------------- image sizes (for page-scan highlights)
@@ -381,7 +493,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   // The source behind each scene, for document cards that have no scan (shown as "text as published by").
   const factsFile = path.join(project, "facts.json");
   const sourceById = fs.existsSync(factsFile) ? Object.fromEntries(JSON.parse(fs.readFileSync(factsFile, "utf8")).sources.map((s) => [s.id, s])) : {};
-  const T = Number(args.transition ?? 10);
+  const T = Number(args.transition ?? 10), sides = sidesOf(project);   // each side of the story in its own colour, if the film lists them
+  const moments = momentsOf(project, clips.map((c) => c.sc), sides), visits = [];   // the one map: its dated moments, and where it has been so far
   const out = [], blender = {}; // blender: which Blender clip each 3D shot plays (final, draft, old or live)
   // The pinboard of films made before it was dropped: its shots pin items up in timeline order. Nothing plans one any more.
   const board = createBoard(), photoFor = boardPhoto(assets, assetDir, pub);
@@ -447,7 +560,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         visual = (c.sc.on_screen_text ?? []).length ? "data_card" : "title_card";
         console.warn(`  ${c.sc.id}: org chart with fewer than 2 nodes; ${visual}`);
       } else {
-        org = { title: o.title ?? "", nodes: o.nodes.map((n) => ({ ...n, parent: ids.has(n.parent) ? n.parent : null })),
+        org = { title: o.title ?? "", nodes: o.nodes.map((n) => { const s = sides.length ? sideIn(n.label, sides) ?? sideIn(n.sub, sides) : null; return { ...n, parent: ids.has(n.parent) ? n.parent : null, ...(s ? { color: s.color } : {}) }; }),
           highlights: (o.highlights ?? []).filter((h) => ids.has(h.node)).map((h, i) => ({ node: h.node, at: (h.say ? timeSay(h.say, c) : null) ?? 1.8 + i * 0.8 })) };
       }
     }
@@ -462,14 +575,22 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         if (c.sc.map) visual = "map";
       }
     }
-    if (visual === "map" && c.sc.map) {
-      const fills = mapFills(c.sc, (say) => timeSay(say, c));
-      fs.writeFileSync(path.join(pub, "maps", `${c.sc.id}.json`), JSON.stringify({ ...cropWorld(c.sc.map, W, H), fills: fills.rings }));
-      map = { ...c.sc.map, world: `maps/${c.sc.id}.json`, fills: fills.spec };
+    const moment = visual === "map" && c.sc.map?.moment && moments.some((m) => m.id === c.sc.map.moment.id);
+    if (moment) {
+      const shot = oneMapShot(c.sc, moments, sides, { prev: visits.at(-1), seen: visits.some((v) => v.id === c.sc.map.moment.id), joined: visits.at(-1)?.end === c.f0, seconds: (c.f1 - c.f0) / FPS, said: c.sc.map.moment.say ? timeSay(c.sc.map.moment.say, c) : null, frame: [W, H] });
+      fs.writeFileSync(path.join(pub, "maps", `${c.sc.id}.json`), JSON.stringify(shot.files));
+      map = { ...shot.map, world: `maps/${c.sc.id}.json` }; visits.push({ ...shot.visit, id: c.sc.map.moment.id, end: c.f1 });
+    } else if (visual === "map" && c.sc.map) {
+      const fills = mapFills(c.sc, (say) => timeSay(say, c), sides), { dive, why } = diveOf(c.sc.map, (c.f1 - c.f0) / FPS, (say) => timeSay(say, c), [W, H]);
+      if (why) console.warn(`  ${c.sc.id}: no dive to ${c.sc.map.dive.place || "a place"}: ${why}`);
+      const there = dive && downThere(c.sc.map, dive), close = dive && { ...cropWorld(there, W, H, 3), fills: mapFills({ ...c.sc, map: there }, null, sides, true).rings };
+      fs.writeFileSync(path.join(pub, "maps", `${c.sc.id}.json`), JSON.stringify({ ...cropWorld(c.sc.map, W, H), fills: fills.rings, ...(close ? { close } : {}) }));
+      const { dive: _, moment: __, ...flat } = colorMap(c.sc.map, sides);
+      map = { ...flat, ...(dive ? { dive } : {}), world: `maps/${c.sc.id}.json`, fills: fills.spec };
       const span = fitSpan(c.sc.map);
       // Upright, the relief shows about a third of its width: only for a map whose places all fit in that.
       const near = (m) => !(m.fills ?? []).length && (m.places ?? []).length > 0 && m.places.every((p) => Math.abs(p.lon - m.center[0]) < span * 0.13);
-      if (!args["flat-maps"] && span <= MAX_TERRAIN_SPAN && (!tall || near(c.sc.map))) {
+      if (!args["flat-maps"] && !dive && span <= MAX_TERRAIN_SPAN && (!tall || near(c.sc.map))) {
         const t = terrainTiles(c.sc.map.center, span);
         const missing = t.tiles.filter((q) => !q.exists).length;
         if (missing) console.warn(`  ${c.sc.id}: ${missing} terrain tiles missing, flat map (node tools/maps/terrain.mjs --project ${path.relative(root, project)})`);
@@ -488,12 +609,16 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     // An org chart shows no photo, so it carries no photo credit (nor a leftover backdrop).
     const made = org ? "" : scene3dCredit ?? (a.credit || backdropCredit), credit = mustCredit(made) ? made : "";
     // A page whose credit is left out and that has no label of its own says what it is.
-    const words = c.sc.on_screen_text ?? [], nameless = visual === "document" && images.length && !credit && !words.some((w) => !/^["“]/.test(w.trim())) && nameOf(made);
+    const words = map?.one ? [] : c.sc.on_screen_text ?? [], nameless = visual === "document" && images.length && !credit && !words.some((w) => !/^["“]/.test(w.trim())) && nameOf(made);
+    // One photo on screen for long is looked at twice: whole, then closer.
+    const closer = visual === "archive_photo" && images.length === 1 && !tall ? closerLook({ seconds: (c.f1 - c.f0) / FPS, size: images[0].size, cues: cap.cues.map((q) => q.start).filter((t) => t > c.start && t < c.start + c.duration).map((t) => +((frames(t) - c.f0) / FPS).toFixed(4)) }) : null;
+    const highlights = timeHighlights(a.highlights, c) ?? [], { key, why: noKey } = visual === "document" ? keyOf(c.sc, { marks: images[0]?.size ? highlights : [], ocr: images[0] ? readPage(path.join(assetDir, images[0].file)) : null, seconds: (c.f1 - c.f0) / FPS, say: (w) => timeSay(w, c, true) }) : {};
+    if (noKey) console.warn(`  ${c.sc.id}: no key words: ${noKey}`);
     out.push({
       id: c.sc.id, visual, from: c.f0, frames: c.f1 - c.f0, city, board: boardShot,
-      text: nameless ? [...words, nameless] : words, ...(a.post && images[0] && pageIsDark(path.join(assetDir, images[0].file)) ? { dark: true } : {}), ...spokenYears(visual, c, timeSay), asset: c.sc.asset_needed ?? "", images, label: a.label ?? "",
+      text: nameless ? [...words, nameless] : words, ...(a.post && images[0] && pageIsDark(path.join(assetDir, images[0].file)) ? { dark: true } : {}), ...spokenYears(visual, c, timeSay), ...(visual === "data_card" && !tall ? cardTimes(words, (c.f1 - c.f0) / FPS, (w) => timeSay(w, c, true)) : {}), ...(TINTED.has(visual) ? tints(nameless ? [...words, nameless] : words, sides) : {}), ...(closer ? { closer } : {}), asset: c.sc.asset_needed ?? "", images, label: a.label ?? "",
       credit, backdrop: org ? null : backdrop,
-      highlights: timeHighlights(a.highlights, c) ?? [], chapter: c.chapter ?? null, map, video: null, footage, post: a.post ?? null, scene3d,
+      highlights, ...(key ? { key } : {}), chapter: c.chapter ?? null, map, video: null, footage, post: a.post ?? null, scene3d,
       quote: c.sc.quote ?? "", org,
       planned: c.sc.visual,
       source: (() => { const s = sourceById[(c.sc.source_ids ?? [])[0]]; return s ? { title: s.title, publisher: s.publisher, url: s.url } : null; })(),

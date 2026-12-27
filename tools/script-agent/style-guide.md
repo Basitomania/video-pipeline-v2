@@ -20,8 +20,11 @@ This file is sent to the script writer on every run. Edit it to change the chann
 - The first time a name comes up, say who it is in a few words. Never bring in two new names in one sentence.
 
 ## Techniques to use
-- Plant and pay off. When something will matter later, say so ("Remember that one. It comes back."). Every plant must pay off, and every payoff must have been planted.
-- End every chapter with a tease that pulls into the next one.
+- Plant and pay off. Show the detail once, clearly, inside the action, and move on. When it returns, say the detail again in the same words, next to the new fact, so that the viewer makes the link alone. Every plant must pay off, and every payoff must have been planted.
+- Telling the viewer to remember something ("remember that", "hold on to that", "keep that in mind", "it comes back") is for the one plant the whole film turns on: once in a film, twice at the very most, never in the words of an earlier film. All other plants go without.
+- Tell the official version first. If the facts record an account given in public that the evidence contradicts, tell it fairly, as the person who gave it would, and break it only afterwards, with the evidence alone. If no fact records one, there is none: never write "everyone thought" or "the official story was" without a source.
+- One pattern. If the same thing happens more than once in the story, show the first case early and tell the next ones in words that echo it. The viewer sees the likeness; the narrator does not point at it.
+- End every chapter on what failed, was refused or went wrong in it, if something did, and let the tease that pulls into the next one grow out of that. Never bend a success into a failure.
 - Specific details over generalities: exact dates, amounts, addresses, numbers of people.
 - Quote primary sources word for word when a source says something better than paraphrase could. Keep quotes short and attributed.
 - Show both sides. Where historians disagree, or a source is one-sided, say so plainly. Where a number is disputed, give the range and who says what.
@@ -33,7 +36,7 @@ Write for the ear. Every line is read aloud once, over pictures, by one narrator
 - Lead with the person and the action: "Grey wanted Russia on side." Not "According to the history of British policy, the Foreign Secretary's motivation was..."
 - Attribute once, lightly, then move on. Name the historian or the document the first time ("the historian Firuz Kazemzadeh"), then just say what they found. Never name an encyclopaedia, a journal or a website in the narration unless the source itself is part of the story. Source names live in the fact IDs, not in the voice.
 - Hedge only once per claim, and only as much as the evidence needs. "About 14,000 people" beats "accounts range, by most estimates, from about". When sources disagree, say it in plain words: "Nobody agrees on the number: somewhere between 10,000 and 16,000."
-- Spoken signposts are fine but rare: at most two in the whole script ("Here's the thing.", "Now, remember that compound."). Never start a line with "Okay", "So:" or "In practice".
+- Spoken signposts are fine but rare: at most two in the whole script ("Here's the thing."), the ones that ask the viewer to remember something included. Never start a line with "Okay", "So:" or "In practice".
 - No recap lines that repeat what was just said. That holds for the close as well.
 - Payoffs land as a fact, not a comment. Put the planted detail next to the new fact and let the viewer feel the irony; never explain it.
 - The last line is short, concrete and quotable. Six to twelve words.

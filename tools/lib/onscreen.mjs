@@ -33,6 +33,8 @@ export function shown(s, pinned = {}) {
     (maps.lines ?? []).forEach((l, i) => add(`map.lines.${i}.label`, `${l.style} drawn on a map`, l.label, true, `${when}; a ${l.style} through ${l.points.map((p) => `${p.lat},${p.lon}`).join(" > ")}`));
     (maps.fills ?? []).forEach((f, i) => (f.strip ? add(`map.fills.${i}.label`, "strip of land marked on a map", f.label, true, `${when}; a strip ${f.strip.miles} miles wide along ${f.strip.points.map((p) => `${p.lat},${p.lon}`).join(" > ")}${f.strip.without?.length ? `, with the land around ${f.strip.without.map((w) => w.name).join(" and ")} cut out of it` : ""}${f.ends ? `; its colour goes when the narrator says "${f.ends}"` : ""}`)
       : add(`map.fills.${i}.label`, "country filled in on a map", f.label, !!maps.year, `${when}; filled with today's borders: ${f.countries.join(", ")}`)));
+    // A visit to the one map (lib/onemap.mjs). Who holds what is not words that could be corrected here: it is in the film's list.
+    if (maps.moment) { add("map.moment.date", "date over a map", maps.moment.date, true); add("map.moment.event", "what happened on that date, over a map", maps.moment.event, true); if (maps.moment.holds?.length) add("map.moment.holds", "who holds which land from that date on, shown by its colour", maps.moment.holds.join("; "), true, `${when}; countries are filled with today's borders`); }
     (maps.arrows ?? []).forEach((a, i) => add(`map.arrows.${i}`, "arrow on a map", `${a.from} > ${a.to}`, true));
   }
   if (city) { add("city.date", "date stamp on a city view", city.date, true); add("city.place", "place stamp on a city view", city.place, true); add("city.label", "label on a city view", city.label, true, city.glow ? "marked as the exact spot of the event" : undefined); }
@@ -55,7 +57,7 @@ const pins = (board) => Object.fromEntries((board.add ?? []).map((i) => [i.id, i
 export function pinnedBefore(scenes) { const out = {}; let on = {}; for (const s of scenes) if (s.visual === "board" && s.board) { out[s.id] = on; on = { ...on, ...pins(s.board) }; } return out; }
 
 // The facts a scene names for what it shows, wherever it names them.
-export const refsOf = (s) => [...new Set([...(s.fact_ids ?? []), ...(s.visual === "org_chart" ? s.org?.fact_ids ?? [] : []), ...(s.visual === "map" ? [...(s.map?.lines ?? []), ...(s.map?.fills ?? [])].flatMap((x) => x.fact_ids ?? []) : [])])];
+export const refsOf = (s) => [...new Set([...(s.fact_ids ?? []), ...(s.visual === "org_chart" ? s.org?.fact_ids ?? [] : []), ...(s.visual === "map" ? [...(s.map?.lines ?? []), ...(s.map?.fills ?? []), s.map?.moment ?? {}].flatMap((x) => x.fact_ids ?? []) : [])])];
 // Changes when the words on screen, the line under them or the facts change: then the check no longer holds.
 export const markOf = (s, line) => crypto.createHash("sha256").update(JSON.stringify([shown(s).map((i) => [i.path, i.text, i.at ?? ""]), refsOf(s), line?.text ?? "", line?.fact_ids ?? []])).digest("hex").slice(0, 16);
 

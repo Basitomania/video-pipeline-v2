@@ -41,8 +41,8 @@ const tidy = (s) => String(s ?? "").replace(/\]\([^)\s]*\)/g, "] ").replace(/<[^
 const wordsIn = (s) => plain(s).split(" ").filter(Boolean);
 const LEAST = 3; // fewer words than this are found on any page
 // The stretches of a fact's evidence that should be on the page word for word: as it stands, without what was left out ("...") or
-// put in by the researcher ("[the treaty]"); and if it reads "He wrote "so" (S2). "And so" (S3)", what is between the marks.
-const cutUp = (s) => s.split(/\.\.\.|…|\[[^\]]*\]/).map((x) => x.trim()).filter((x) => wordsIn(x).length >= LEAST);
+// put in by the researcher ("[the treaty]"), and one by one where several are set side by side ("this / that"); and if it reads "He wrote "so" (S2). "And so" (S3)", what is between the marks.
+const cutUp = (s) => s.split(/\.\.\.|…|\[[^\]]*\]|\s\/\s/).map((x) => x.trim()).filter((x) => wordsIn(x).length >= LEAST);
 const quoted = (s) => [...String(s).replace(/[“”]/g, '"').matchAll(/"([^"]+)"/g)].flatMap((m) => cutUp(m[1]));
 // "one phrase; another phrase" can be a list of phrases from one page: then each has to be on it, and one of them has to be long enough.
 export function onPages(evidence, texts) {

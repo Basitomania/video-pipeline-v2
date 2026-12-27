@@ -71,6 +71,35 @@ export const Outline = z.object({
     who: z.string().describe("Who they are, in the few words a viewer hears the first time"),
     lead: z.boolean().describe("true for the one or two people the film follows"),
   })).describe("The only people named in the narration, most important first"),
+  official: z.object({
+    account: z.string().describe("What was said in public at the time, or is still said, that the evidence contradicts: as its speaker would put it. Empty if the facts hold no such account"),
+    said_by: z.string().describe("Who said it, or empty"),
+    fact_ids: z.array(z.string()).describe("The facts that record it being said; empty if there is none"),
+    broken_by: z.array(z.string()).describe("The facts that contradict it; empty if there is none"),
+  }),
+  pattern: z.object({
+    what: z.string().describe("Something that happens the same way more than once in the story, in one plain sentence. Empty if the facts show it only once"),
+    cases: z.array(z.object({ chapter: z.string(), what: z.string().describe("What happens this time, one sentence"), fact_ids: z.array(z.string()) })).describe("Each time it happens, in the order of the film; empty if there is no pattern"),
+  }),
+  sides: z.array(z.object({
+    name: z.string().describe("The side in one or two words, as the narration will call it, e.g. 'Panama'"),
+    countries: z.array(z.string()).describe("The countries that are this side, by today's name; empty if it is not a state"),
+    also: z.array(z.string()).describe("Every other name for it that may stand on a map, a card or under a photo: the state of the time, its people ('Panamanian'), its capital, its leading people"),
+  })).describe("The 2 to 4 sides whose contest the story is, the one it is most about first: each has one colour through the film. Empty if there is no contest, or if it is not clear who is on which side. Land that is disputed belongs to no side"),
+  moments: z.array(z.object({
+    id: z.string().describe("M1, M2, ... in the order of time"),
+    date: z.string().describe("As the facts give it, always with the year: '3 November 1903', 'June 1794' or '1902'"),
+    event: z.string().describe("What happens to the land then, as a plain sentence of at most 6 words, e.g. 'Panama declares independence'"),
+    chapter: z.string().describe("The chapter that tells it, e.g. 'C2'"),
+    center: z.array(z.number()).describe("[longitude, latitude] the map looks at"),
+    span: z.number().describe("Degrees of longitude across the frame: 2 for a small island or a zone, 9 for a small country, 25 for a large one"),
+    places: z.array(z.object({ name: z.string(), lon: z.number(), lat: z.number() })).describe("1 to 4 towns or islands that matter at this moment, with accurate coordinates"),
+    holds: z.array(z.object({
+      land: z.array(z.string()).describe("Countries by today's name, or an island or town exactly as it is named in places"),
+      side: z.string().describe("The name of the side in sides that holds it from this moment on; empty if nobody does or it is disputed"),
+    })).describe("Only the land whose holder changes at this moment. In the first: who holds what as the story begins, for all the land that changes hands later"),
+    fact_ids: z.array(z.string()).describe("The facts that say so"),
+  })).describe("The 3 to 6 dated moments at which land changes hands, for one map that comes back through the film. Empty if there are fewer than 3, or if the land can be named neither as a country with about today's borders nor as an island or town"),
   chapters: z.array(z.object({
     id: z.string().describe("C1, C2, ..."),
     title: z.string().describe("Short chapter title for YouTube chapters, max 6 words"),
@@ -78,7 +107,7 @@ export const Outline = z.object({
     beats: z.array(z.string()).describe("The specific events, documents or ideas in order, each one sentence"),
     fact_ids: z.array(z.string()).describe("Facts this chapter will draw on"),
     words: z.number().describe("Word budget for this chapter"),
-    ends_with: z.string().describe("The tease or question that pulls into the next chapter"),
+    ends_with: z.string().describe("What failed, was refused or went wrong here, if the facts hold such a thing, and the tease that grows out of it and pulls into the next chapter"),
     gaps: z.array(z.string()).describe("Specific facts this chapter needs that the fact sheet lacks; empty if none"),
   })),
   plants: z.array(z.object({
@@ -125,6 +154,10 @@ export const ChapterScenes = z.object({
     asset_query: z.string().describe("For archive_photo and document: 2 to 6 search words for an archive (Wikimedia Commons, Library of Congress, Internet Archive), e.g. 'Edward Grey portrait 1906'; else empty"),
     film: z.string().describe("For archive_footage: the id of a film in <film>, e.g. 'A1'; else empty"),
     quote: z.string().describe("For document: the exact words to highlight on the page, copied from a fact's evidence; else empty"),
+    key: z.object({
+      words: z.string().describe("1 to 4 consecutive words out of quote, spelled as they are there: the ones the whole passage turns on, e.g. 'in perpetuity'"),
+      say: z.string().describe("2 to 5 consecutive words of the narration, copied exactly, at which they come; empty if the narrator says the words themselves"),
+    }).nullable().describe("For document: these few words then fill the screen, lifted out of the marked line. Only where a handful of words is the point, for fewer than half of the pages, and in a scene of at least 6 seconds. It is the end of this page and never a scene of its own. Else null"),
     map: z.object({
       center: z.array(z.number()).describe("[longitude, latitude]"),
       span: z.number().describe("Degrees of longitude across the frame: 4 for a city region, 15 for a country, 40 for a region, 120 for a continent pair, 360 for the world"),
@@ -143,10 +176,19 @@ export const ChapterScenes = z.object({
       fills: z.array(z.object({
         countries: z.array(z.string()).describe("Countries by today's name, e.g. ['Panama'], or ['Germany', 'Italy'] for one combined fill"),
         label: z.string().describe("Label at its centre, e.g. 'PANAMA'; empty for none (use none when map.regions already names it)"),
-        color: z.enum(["red", "gold"]).describe("red for the subject; gold for a second party"),
+        color: z.enum(["red", "gold"]).describe("red for the subject; gold for a second party. In a film with <sides> each keeps its own colour whatever is chosen here"),
         say: z.string().describe("2 to 5 consecutive words of the narration, copied exactly, at which the fill appears; empty to appear at the start"),
         fact_ids: z.array(z.string()).describe("The facts that support this fill; required on a period map"),
       })).describe("Countries washed in colour as the narrator names them, drawn with TODAY's borders. On a period map, fill only a state whose borders then were about the same as today, with fact_ids; never an empire or a state that no longer exists (label those with regions). Else empty"),
+      dive: z.object({
+        place: z.string().describe("The one place it goes to, exactly as it is named in places"),
+        span: z.number().describe("Degrees of longitude across the frame down there: 0.7 for a small island or a town, 2 for a bay or a large island, 5 for a province"),
+        say: z.string().describe("2 to 5 consecutive words of the narration, copied exactly, at which the camera goes down: usually the place's name"),
+      }).nullable().describe("The map holds wide, then goes down fast to one exact place: only where the narration goes from the region to that place in this scene, and the scene lasts at least 5 seconds. Else null"),
+      moment: z.object({
+        id: z.string().describe("The id of a moment in <moments>, e.g. 'M2'"),
+        say: z.string().describe("2 to 5 consecutive words of the narration, copied exactly, at which the land changes hands"),
+      }).nullable().describe("This scene is that visit to the film's one map. Its view, places, colours and date come by themselves; give only arrows, drawn lines and further places here. Else null"),
     }).nullable().describe("Required for visual 'map'; for 'city', an optional fallback map; else null"),
     city: z.object({
       lon: z.number().describe("Longitude of the focus point: the square, building or quarter the narration is about"),

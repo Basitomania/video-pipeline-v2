@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { AbsoluteFill, Composition, Img, continueRender, delayRender, registerRoot, staticFile } from "remotion";
 import type { Clip } from "./types";
-import { GOLD, RED } from "./theme";
+import { GOLD, RED, SIDE } from "./theme";
 import { TerrainShot } from "./shots/Terrain";
 import { MapShot } from "./shots/Map";
 
@@ -16,22 +16,29 @@ export type Thumb = {
   layout: "person" | "scene" | "document"; lines: string[]; accent: number;   // which line is on the coloured block
   side: "left" | "right";                                                       // where the words go
   cutout?: string; image?: string; page?: string; pageSize?: [number, number]; boxes?: number[][];
-  map?: Clip | null; color?: "red" | "gold"; focusY?: number;
+  map?: Clip | null; color?: "red" | "gold" | "blue" | "green" | "plain"; focusY?: number;
 };
 const W = 1920, H = 1080;
+// The colour of the block, the rule and a plain ground: a side's, else red or gold as before.
+const BLOCK: Record<string, { on: string; ink: string; glow: string }> = {
+  red: { on: RED, ink: "#fff", glow: "radial-gradient(circle at 62% 40%, #7c2619, #170b08 75%)" }, gold: { on: GOLD, ink: "#15120a", glow: "radial-gradient(circle at 60% 40%, #6b5417, #15110a 75%)" },
+  blue: { on: "#1f7fe8", ink: "#fff", glow: "radial-gradient(circle at 62% 40%, #1a4675, #080d15 75%)" }, green: { on: SIDE.green, ink: "#07150f", glow: "radial-gradient(circle at 62% 40%, #1c5a47, #07120e 75%)" },
+  plain: { on: "#f1ece2", ink: "#15120a", glow: "radial-gradient(circle at 62% 40%, #4a453b, #100f0d 75%)" },
+};
+const block = (th: Thumb) => BLOCK[th.color ?? "red"] ?? BLOCK.red;
 const FONT = '"Avenir Next Condensed", "HelveticaNeue-CondensedBlack", "Arial Narrow", Impact, sans-serif';
 
 // The film's own map without its names, stamp and credit: drawn a little larger, so the strip that carries them is cut off.
 const Ground: React.FC<{ th: Thumb; src: (f: string) => string }> = ({ th, src }) => {
   if (th.map?.map) {
-    const m = { ...th.map.map, places: [], regions: [], lines: [], arrows: [], label: "", fills: (th.map.map.fills ?? []).map((f) => ({ ...f, label: "", at: -2, until: null })) };
+    const m = { ...th.map.map, places: [], regions: [], lines: [], arrows: [], label: "", dive: undefined, one: undefined, fills: (th.map.map.fills ?? []).map((f) => ({ ...f, label: "", at: f.gone ? 1e6 : -2, until: null })) };
     const clip = { ...th.map, map: m, text: [], credit: "", chapter: null } as Clip, P = m.terrain ? TerrainShot : MapShot;
     // Filling the frame, the country sits high, above its words.
     return <AbsoluteFill style={{ transform: th.layout === "scene" ? "translateY(-11%) scale(1.24)" : "scale(1.24)", transformOrigin: "50% 100%", filter: "saturate(1.4) brightness(1.5) contrast(1.06)" }}><P clip={clip} t={30} D={30} src={src} /></AbsoluteFill>;
   }
   if (th.image) return <Img src={src(th.image)} style={{ position: "absolute", width: "100%", height: "100%", objectFit: "cover", objectPosition: `50% ${th.focusY ?? 45}%`,
     filter: th.layout === "scene" ? "contrast(1.12) saturate(1.2) brightness(1.12)" : "brightness(0.5) saturate(0.8) blur(5px)" }} />;
-  return <AbsoluteFill style={{ background: th.color === "gold" ? "radial-gradient(circle at 60% 40%, #6b5417, #15110a 75%)" : "radial-gradient(circle at 62% 40%, #7c2619, #170b08 75%)" }} />;
+  return <AbsoluteFill style={{ background: block(th).glow }} />;
 };
 
 // Each line as large as its space allows, so short lines shout.
@@ -52,7 +59,7 @@ const Words: React.FC<{ th: Thumb; width: number; row?: boolean }> = ({ th, widt
       : { top: 0, bottom: 0, [th.side]: 74, width, flexDirection: "column", justifyContent: "center", gap: 14, alignItems: th.side === "left" ? "flex-start" : "flex-end" }) }}>
       {size && th.lines.map((l, i) => (
         <div key={i} style={{ fontFamily: FONT, fontWeight: 900, fontSize: size[i], lineHeight: 0.92, letterSpacing: -1, whiteSpace: "nowrap", textTransform: "uppercase",
-          ...(i === th.accent ? { background: th.color === "gold" ? GOLD : RED, color: th.color === "gold" ? "#15120a" : "#fff", padding: "10px 34px 2px", transform: "rotate(-1.6deg)", boxShadow: "0 14px 40px #000b" }
+          ...(i === th.accent ? { background: block(th).on, color: block(th).ink, padding: "10px 34px 2px", transform: "rotate(-1.6deg)", boxShadow: "0 14px 40px #000b" }
             : { color: "#fff", textShadow: "0 5px 0 #0009, 0 0 46px #000, 0 10px 30px #000d" }) }}>{l}</div>
       ))}
     </div>
@@ -86,7 +93,7 @@ const Thumbnail: React.FC<{ project: string; thumb: Thumb | null }> = ({ project
           filter: "grayscale(0.55) contrast(1.18) brightness(1.12) drop-shadow(0 0 2px #fff6e2) drop-shadow(0 0 3px #fff6e2) drop-shadow(0 0 60px #000)" }} />
       )}
       <Words th={th} width={row ? W * 0.7 : th.layout === "scene" ? W * 0.56 : W * 0.5} row={row} />
-      <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 12, background: th.color === "gold" ? GOLD : RED }} />
+      <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 12, background: block(th).on }} />
     </AbsoluteFill>
   );
 };

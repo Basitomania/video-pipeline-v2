@@ -48,7 +48,7 @@ import { checkOnScreen } from "./onscreen.mjs";
 import { askTarget } from "./target.mjs";
 import { findFilm, filmList } from "./film.mjs";
 import { FIRST_FILM, chapterOf, filmFields, filmMost, filmPlaced, fitFilm, lastYear, spare, uses } from "../lib/archive-film.mjs";
-import { askedOf, counted, misses, mixOf, nearer, planned, settle, tooMany, withTarget } from "../lib/target.mjs";
+import { askedOf, calmer, counted, misses, mixOf, nearer, planned, settle, tooMany, withTarget } from "../lib/target.mjs";
 import { checkOutline, checkStory, tell } from "./story.mjs";
 import { mended, roomFor, saySo } from "../lib/story.mjs";
 import { checkScript } from "../lib/checks.mjs";
@@ -56,7 +56,11 @@ import { confirmPosts, postScene } from "../lib/posts.mjs";
 import { checkWords } from "../lib/package.mjs";
 import { EARLY, checkSearch, saysHow, searchOf, searchesFor } from "../lib/search.mjs";
 import { IDEAS } from "../lib/ideas.mjs";
-import { HOOK_SECONDS, LAST_SENTENCE, OPENING, castMost, castNotes, endingNotes, hookWords, openingNotes, tellNotes } from "../lib/retention.mjs";
+import { musicFirst } from "../lib/film.mjs";
+import { sidesOf, withColors } from "../lib/sides.mjs";
+import { carried, momentsOf, placeMoment, settle as settleMoments } from "../lib/onemap.mjs";
+import { FIRST, QUIET, READ, readingRuns } from "../lib/viewing.mjs";
+import { HOOK_SECONDS, LAST_SENTENCE, OPENING, castMost, castNotes, endingNotes, groundedPlan, hookWords, officialNotes, openingNotes, SIGNPOSTS, signpostNotes, signpostsIn, tellNotes } from "../lib/retention.mjs";
 import { SETS, whereSpec, yearsFor } from "../render3d/clips.mjs";
 import { assignViews, fitMix, coverLine } from "../lib/coverage.mjs";
 import { KINDS, parseMix, saveMix, loadMix, fromScenes, sceneSeconds, mixTable } from "../lib/mix.mjs";
@@ -323,12 +327,16 @@ ${args.angle ? `Angle: ${args.angle}\n` : ""}
 - opening: look through every fact for the strongest scene in the whole story, not the first one in time and not the signing or the vote if somebody's reaction to it is stronger. The film opens on it.
 - cast: one or two leads the film follows, and at most ${castMost(minutes)} named people in all. Everyone else is called by what they are.
 - Follow the style guide's structure across the whole video. ${budget.chapters > 1 ? `C1 is the cold open (${OPENING.min} to ${OPENING.max} words): the opening scene, the central question within the first ${hookWords} words, then the step back in time. The last chapter is the close.` : "There is one chapter, so it holds the cold open and the close as well."}
-- Each chapter answers one part of the central question and ends with a tease into the next.
+- official: is there an account given in public, then or now, that other facts contradict? Then the film tells it first, fairly, and breaks it afterwards. Only one that a fact records somebody giving; never what people "probably believed". Leave it empty if there is none.
+- pattern: does the same thing happen more than once in this story (a promise before each retreat, a warning filed each time)? Then show the first case early and let the film meet it again. Every case needs its own facts. Leave it empty if it happens only once.
+- sides: who is against whom? List the 2 to 4 sides, and every name by which each may appear on screen: its colour is given out by those names, the same on every map, card and thumbnail. Someone who changes sides, or whose loyalty is the question of the film, stands under none.
+- moments: does land change hands in this story, at least three times counting how it stood at the start (a country breaks away, an island is taken, given back)? Then list those moments: the film shows them on one map that comes back each time, moves on from where it stood, and gives the land its new holder's colour. Who had it before is worked out from the earlier moments, so give each change once. Every moment needs its own facts. A country is filled with today's borders, so name one only if its borders then were about the same; land that is neither such a country nor an island or a town cannot be shown, and its moment is left out. Leave the list empty rather than stretch it: a meeting, a law or a battle that moved no land is no moment.
+- Each chapter answers one part of the central question. Where the facts allow, its last beat is what failed, was refused or went wrong, and the tease into the next chapter grows out of that. Never make a success look like a failure.
 - Give each chapter a word budget; the budgets add up to ${budget.words}.
 - List the facts each chapter will use. A fact may appear in more than one chapter only if a later chapter pays it off.
 - Plants must be planted in an earlier chapter than their payoff.
 - Under gaps, name specific missing facts a chapter needs (a date, a figure, a quote, who said what). Leave it empty if the fact sheet covers the chapter.
-- Give 5 title options (specific and curious, never a promise the video does not keep) and 3 thumbnail texts of at most 3 words (4 if one is a number). A thumbnail text is plain and concrete, read in half a second: "15 DAYS OLD", never a legal or foreign term such as "IN PERPETUITY". It adds to the title and shares no word with it.
+- Give 5 title options (specific and curious, never a promise the video does not keep). Each is one sentence or question, never "Topic: the rest", and leaves something to wonder: a plain label of the subject is not a title. At least two turn on a contradiction the facts bear out: what did not happen, who was never asked, what should not have been possible ("Why didn't ...", "... nobody signed"). Name a place or thing a stranger can picture. Also give 3 thumbnail texts of at most 3 words (4 if one is a number). A thumbnail text is plain and concrete, read in half a second: "15 DAYS OLD", never a legal or foreign term such as "IN PERPETUITY". It adds to the title and shares no word with it.
 
 <fact_sheet>
 ${JSON.stringify(sheet)}
@@ -346,7 +354,13 @@ ${section("plant")}
     const checked = await checkOutline({ topic: args.topic, outline: plan, facts: sheet }); plan = checked.outline;
     for (const n of checked.notes) (/ is still crowded: /.test(n) ? console.warn : console.log)(`  ${n}`);
   }
+  const drawn = plan; plan = groundedPlan(plan, sheet.facts.map((f) => f.id));
+  for (const [k, name, was] of [["official", "official version", drawn.official?.account], ["pattern", "pattern", drawn.pattern?.what]]) if (was && !plan[k]) console.warn(`  The plan's ${name} rests on too few facts and is left out: ${was}`);
   for (const n of castNotes(plan.cast, minutes)) console.warn(`  ${n.text}`);
+  const map = settleMoments(plan.moments ?? [], withColors((plan.sides ?? []).length > 1 ? plan.sides : []), sheet.facts.map((f) => f.id)), stays = new Set(map.moments.map((m) => m.id));
+  for (const n of map.notes) console.warn(`  ${n}`);
+  if (map.moments.length) console.log(`  One map through the film: ${map.moments.map((m) => m.date).join(", ")}`);
+  plan = { ...plan, moments: (plan.moments ?? []).filter((m) => stays.has(m.id)) };
   save("outline.base.json", plan);
   save("outline.json", plan);
 }
@@ -403,7 +417,7 @@ if (!args["no-gaps"] && runStage("gaps", "gaps.done")) {
   save("gaps.done", new Date().toISOString());
 }
 const outline = load("outline.json");
-const chapters = outline.chapters;
+const chapters = outline.chapters, sides = sidesOf(out), moments = momentsOf(out);
 const facts = load("facts.json");
 const factById = Object.fromEntries(facts.facts.map((f) => [f.id, f]));
 const srcById = Object.fromEntries(facts.sources.map((s) => [s.id, s]));
@@ -443,15 +457,28 @@ const outlineBrief = (c) => JSON.stringify({ id: c.id, title: c.title, purpose: 
 const questionsOf = (c) => (outline.questions ?? []).filter((q) => q.chapter === c.id).map((q) => q.question);
 // What keeps people watching (tools/lib/retention.mjs): said to the writer, then measured in what was written. Free.
 const isFirst = (c) => c === chapters[0], isLast = (c) => c === chapters.at(-1);
+const besides = (c, lines = []) => chapters.flatMap((x) => (x === c ? lines : has(cdir(x, "draft.json")) ? load(cdir(x, "draft.json")).lines : []));
+// Each chapter is written on its own, so it is told how often the others ask the viewer to remember something.
+const signRule = (c) => { const n = signpostsIn(besides(c)); return `Telling the viewer to remember something ("remember that", "hold on to that", "it comes back"): once in the whole film, ${SIGNPOSTS} times at the very most. ${n.length ? `Other chapters already do: ${n.map((s) => `“${s.text}” (${s.line})`).join(", ")}. ${n.length >= SIGNPOSTS ? "Do not do it here." : "Leave it out here, unless the film turns on what this chapter plants."}` : "No other chapter does so far. Do it here only for the one detail the film turns on."}`; };
+// The shape of the story: the official version, the pattern, and how a chapter ends.
+const shapeRules = (c) => {
+  const { official: o, pattern: p } = outline, mine = (ids) => ids.some((id) => c.fact_ids.includes(id)), k = p ? p.cases.findIndex((x) => x.chapter === c.id) : -1, k0 = k >= 0 && p.cases[k].chapter === p.cases[0].chapter;
+  return [
+    ...(o && !isFirst(c) && (mine(o.fact_ids) || mine(o.broken_by)) ? [`The official version of this story: ${o.account}${o.said_by ? ` (${o.said_by})` : ""}. ${o.fact_ids.join(", ")} record it, ${o.broken_by.join(", ")} contradict it. The first time the film tells it, tell it straight, as the person who gave it would, with no hint that it will not hold. Only then bring the evidence, and let that do the breaking: no "but that was a lie", and no motive that no fact gives.`] : []),
+    ...(k >= 0 ? [`A pattern runs through this film: ${p.what} ${k0 ? `It is shown here for the first time: ${p.cases[k].what} Make this case clear, and do not announce that there will be more.` : `It comes round again here: ${p.cases[k].what} Tell the new case in words that echo the first (${p.cases[0].what}), so that the viewer sees it alone. Do not retell the first and do not explain the likeness.`}`] : []),
+    ...(isLast(c) ? [] : ["If something fails, is refused or goes wrong in this chapter, close on that, and let the tease grow out of it. One movement, two sentences at most. If nothing does, close on the tease alone."]),
+  ];
+};
 const keepRules = (c) => [
+  signRule(c), ...shapeRules(c),
   ...(isFirst(c) ? [`This is the cold open.${outline.opening ? ` Open on this scene, inside the action: ${JSON.stringify(outline.opening)}` : " Open inside the strongest scene, on somebody doing something."} Ask the central question out loud within the first ${hookWords} words (${HOOK_SECONDS} seconds), and use at most ${OPENING.figures} dates and figures before it. Other dates, prices and the wording of documents come after the question.`] : []),
   ...(outline.cast?.length ? [`Named people: ${outline.cast.map((p) => `${p.name} (${p.who}${p.lead ? "; the film follows them" : ""})`).join("; ")}. Call anyone else by what they are, except where a quotation or a disputed claim has to be attributed by name.`] : []),
   ...(isLast(c) ? [`This is the close. The answer comes as the last turn of the story, in one or two sentences; then the strongest counterpoint; then a final sentence of at most ${LAST_SENTENCE} words. Do not ask the central question again and do not sum up.`] : []),
 ].map((x) => `${x}\n`).join("");
 // Said with line ids, to whoever rewrites the chapter next.
 const keepNotes = (c, lines) => {
-  const others = chapters.flatMap((x) => (x === c ? lines : has(cdir(x, "draft.json")) ? load(cdir(x, "draft.json")).lines : [])), mine = new Set(lines.map((l) => l.id));
-  const notes = [...(isFirst(c) ? openingNotes(lines) : []), ...(isLast(c) ? endingNotes(others).filter((n) => mine.has(n.line)) : [])];
+  const others = besides(c, lines), mine = new Set(lines.map((l) => l.id));
+  const notes = [...(isFirst(c) ? openingNotes(lines) : []), ...[...signpostNotes(others), ...officialNotes(outline.official, others)].filter((n) => mine.has(n.line)), ...(isLast(c) ? endingNotes(others).filter((n) => mine.has(n.line)) : [])];
   return notes.length ? `\nMeasured in this chapter, and to be put right in your version without losing a fact the story needs:\n${tellNotes(notes)}\n` : "";
 };
 const plantsFor = (c) => outline.plants.filter((p) => p.plant_chapter === c.id || p.payoff_chapter === c.id);
@@ -570,7 +597,7 @@ ${JSON.stringify(writerFacts)}
       system: styleGuide,
       prompt: `You are the script editor. Chapter ${c.id} ("${c.title}") is fact-checked and accurate, but may read like a report. Rewrite it so it sounds great read aloud, following the Voice section of the style guide.
 
-You may: reword, shorten, split or merge lines; reorder sentences; cut weak lines; replace source names with the author or plain words ("historians") while keeping every claim attributed to the right party; turn hedges into plain statements of the range or the disagreement; sharpen plants and payoffs.
+You may: reword, shorten, split or merge lines; reorder sentences; cut weak lines; replace source names with the author or plain words ("historians") while keeping every claim attributed to the right party; turn hedges into plain statements of the range or the disagreement; sharpen plants and payoffs, by the detail itself.
 You must not: add any fact, number, date, name or quote not already in the chapter or the fact sheet; change what a quote says or who said it to whom; drop the qualifier the fact-checker required on these lines (you may phrase it more simply): ${JSON.stringify(mustKeep)}; remove a dispute or hedge a disputed or low-confidence fact needs.
 
 Keep each line's fact_ids accurate. Keep ids for surviving lines; new lines get new ids after the highest. Land between ${Math.round(c.words * 0.92)} and ${c.words} words. Keep the joins to the neighbouring chapters smooth: ${JSON.stringify(neighbours())}
@@ -627,6 +654,7 @@ if (asks && !args["no-story"] && (STAGES.indexOf("story") >= from || (!has("stor
 - If the facts do not answer a question, leave it open: say nothing rather than guess.
 - A line that stays keeps its id and its exact words. New lines get new ids after the highest, and stand where they are spoken. For a problem of order, move the lines.
 ${isFirst(c) ? `- This is the cold open: the central question stays within its first ${hookWords} words, so what you add comes after it.\n` : ""}${isLast(c) ? "- This is the close: the last line stays last, and nothing you add sums up or asks the central question again.\n" : ""}- The chapter may grow by about ${room[c.id]} words. Cut an aside or a repeated point if that makes room; never a setup's payoff, a dispute, or a qualifier.
+- Do not add a line that tells the viewer to remember something.
 
 <questions>
 ${JSON.stringify(mine.map(({ line, what, why, fact_ids, fix, state }) => ({ after: line, question: what, why, fix, fact_ids: state === "no_fact" ? found : fact_ids })))}
@@ -709,21 +737,25 @@ The rule that matters most: whatever is on screen must show what the narrator is
 
 - Each scene starts at a phrase: give its line_id and starts_at, the first 3 to 6 words of the sentence or clause where the picture should change, copied exactly from the line.
 - The first scene starts at the first words of ${lines[0]?.id}. Scenes follow the narration in order.
-- A scene should last about 4 to 12 seconds of speech (10 to 30 words). Split longer stretches.
-- Never more than three document pages in a row: put a face, a map, a card or a scene between them. Words on screen need time: about three words a second, and a shot of 4 seconds carries at most 10.
+- A scene should last about 4 to 12 seconds of speech (10 to 30 words). Split longer stretches. Something new must come in at least every ${QUIET} seconds: where one picture has to stay longer, give it parts that arrive with the words (map fills with say, org highlights, several dates).
+- Documents, cards, timelines and org charts are all things to read. Never more than ${READ.inARow} of them in a row: then show a person, a place, a map or something happening. ${mix ? "" : `All together at most about ${READ.share}% of the screen time. `}A number or a date that is said clearly often needs no card. Words on screen need time: about three words a second, and a shot of 4 seconds carries at most 10.
 - archive_photo: a real photo of the named person, place or event from the time; give asset_needed and asset_query (2 to 6 words that would find it in Wikimedia Commons or the Library of Congress).
 ${filmsFor[c.id]?.length ? `- archive_footage: real film, found in the archives for this chapter and listed in <film>. It is the strongest proof the channel has, so use every one of them where the narration talks about what it shows, ahead of a photo, a card or a map of the same thing: once, or as often as "shots" allows; keep the scene within 4 to 12 seconds. Give film (its id), and asset_needed and asset_query for a photo of the same subject, which is shown if the film cannot be used. A film of kind "event" may play over that event. One of kind "period" was not filmed there and then: use it only over words about the place, the work or the time in general, never over words that say "this is what happened", and never write in on_screen_text that it shows the event; a label with what it really shows and its year is put on screen by itself. Leave out a film that fits none of the words.
 ` : ""}- document: a real page; give asset_needed with the document's exact title in quotes and its year (e.g. 'Russia and Persia', American Journal of International Law, 1912), asset_query (title words and year), and quote (the exact words to highlight, copied from a fact's evidence: at least 6 consecutive words, distinctive enough to find the right page in a long volume). Nothing else on screen says what page it is, so the first item of on_screen_text names it as short as it can be told apart, with its year (e.g. 'Treaty of Versailles, 1919').
+  Where the whole passage turns on 1 to 4 of its words ("in perpetuity", "without consent"), give them as key: once the line is marked they come out of the page and fill the screen. Keep it for the pages that matter most, fewer than half of them, with at least 6 seconds for the scene. It replaces the card or quote you would have cut to; never add one with the same words after it.
 - map: give map.center [lon, lat], map.span, the places with coordinates, arrows for movements, and a short label. Use accurate coordinates.
   For a map of the past, set map.year. Modern borders are hidden on period maps, so do not rely on them: label the states of that year with map.regions, and draw a border, treaty line, front or route with map.lines only when a cited fact describes it (for example a treaty line running through towns the treaty names). Every line needs its fact_ids; never draw a border from general knowledge.
+  Where the story first comes to a small place that everything turns on (an island, a strait, a village), set map.dive: the map holds wide so that the viewer knows where in the world this is, then goes down fast to that place and rings it. Once per place, in the scene where it is first named, and at most twice a chapter; the camera of every other map stays where it is.
   To make the country the narration is about stand out, fill it with map.fills (today's borders, washed in red as the narrator names it, with say set to those words). On a period map, fill only a country whose borders then were about the same as today, citing the facts; empires and states that no longer exist get a regions label instead.
-- city: an illustrative aerial of a real street plan (today's OpenStreetMap buildings as plain blocks, haze, the camera drifting in on a focus point). Use it to establish where an event happens at street level (a square, a palace, a port, an old quarter), at most about ${CITIES} per chapter, and only for places whose street plan survives roughly as it was; never for open country, battles in the field, or a city rebuilt since. Give city.lon and city.lat at the focus (accurate coordinates), city.radius, city.year for a past event, and city.date and city.place as a short stamp. city.label names only what the cited facts support; set city.glow only when the narrated event happened at that exact point. Also give a map for the same scene when one would do (it is shown if the city data cannot be fetched); else map is null.
+${sides.length ? `  The film's sides are ${sides.map((s) => `${s.name} (${s.color})`).join(", ")}. They get these colours by themselves wherever they are named; what belongs to no side stays plain. So name places and states as the narrator does, and where a side takes part in what the map shows, fill its country.
+` : ""}${moments.length ? `  One map carries through this film: at each of the moments in <moments> it comes back, moves on from where it last stood, and the land takes its new holder's colour. ${moments.some((m) => m.chapter === c.id) ? `This chapter tells ${moments.filter((m) => m.chapter === c.id).map((m) => m.id).join(" and ")}: where the narrator tells it, make that scene a map with map.moment, once each, in place of an ordinary map of the same thing and not besides it. The scene lasts at least 5 seconds. Still give center, span, places, label and year as for any map.` : "None of them is told in this chapter, so map.moment stays null."}
+` : ""}- city: an illustrative aerial of a real street plan (today's OpenStreetMap buildings as plain blocks, haze, the camera drifting in on a focus point). Use it to establish where an event happens at street level (a square, a palace, a port, an old quarter), at most about ${CITIES} per chapter, and only for places whose street plan survives roughly as it was; never for open country, battles in the field, or a city rebuilt since. Give city.lon and city.lat at the focus (accurate coordinates), city.radius, city.year for a past event, and city.date and city.place as a short stamp. city.label names only what the cited facts support; set city.glow only when the narrated event happened at that exact point. Also give a map for the same scene when one would do (it is shown if the city data cannot be fetched); else map is null.
 - org_chart: who answered to whom, or who acted for whom (a chain of command, a delegation, the people behind a deal, a front company and its owners), when the structure itself is the point. Give org.nodes (2 to 10 boxes, each a person, office or body the cited facts name, with its parent), mark a contested, irregular or secret link dashed with a short link_label, light up the box the line is about with highlights (its exact spoken words), and the org.fact_ids it rests on. Never add a box or a link the facts do not support.
 ${posts.length ? `- post: the real social media post itself, shown as a page with the quoted words highlighted. Only for a post in <posts>, at the moment the narration reports or quotes that very post; at most once per chapter, and never for a statement made somewhere else (a speech, an interview). Give post.post_id, post.highlight (3 to 12 consecutive words copied exactly from the post, in its own language) and post.say (2 to 5 consecutive words of the line, copied exactly, at which they are highlighted). Also give on_screen_text (who and when, then the quoted words in single quotes), shown if the post disappears.
 ` : ""}- quote_card for a spoken quotation when no page scan is likely; timeline for a run of dates; data_card for one striking number; title_card only for the chapter's opening question.
 - on_screen_text: at most 3 short items that repeat or label what is said; never new facts.
 - fact_ids: for every scene that shows a number, a date, a name, a label or a border, the facts all of it rests on (not only those of the spoken line). Show nothing that no fact supports. Empty only when nothing of the kind is on screen.
-${isFirst(c) ? `- This is the opening, and most people decide here. The first picture must be clear on a phone in half a second: a face, a real photo or film, or a 3D scene seen close, never a dark wide view, a page of text or a card. Until the central question has been asked, show people, places and what happens; at most one page or card.\n` : ""}${mixBrief()}
+${isFirst(c) ? `- This is the opening, and most people decide here. The first picture must be clear on a phone in half a second: a face, a real photo or film, or a 3D scene seen close, never a dark room, a wide view in the dark, a page of text or a card. It stays up for at most ${FIRST.most} seconds${musicFirst(out) ? `, and the first ${musicFirst(out)} of them are music before the narrator speaks` : ""}: a second picture comes in after about ${Math.round((FIRST.most - musicFirst(out)) * 2.2)} words. Within ${FIRST.place} seconds the viewer sees where this is: write the name of the place first in its on_screen_text, or make it a map. Until the central question has been asked, show people, places and what happens; at most one page or card.\n` : ""}${mixBrief()}
 <lines>
 ${JSON.stringify(lines.map(({ id, text, fact_ids }) => ({ id, text, fact_ids })))}
 </lines>
@@ -734,7 +766,11 @@ ${JSON.stringify(facts.sources.filter((s) => usable.has(s.id)).map(({ id, title,
 
 <posts>
 ${JSON.stringify(posts.map(({ id, author, platform, date, text, fact_ids }) => ({ id, author, platform, date, text, fact_ids })))}
-</posts>` : ""}${filmsFor[c.id]?.length ? `
+</posts>` : ""}${moments.some((m) => m.chapter === c.id) ? `
+
+<moments>
+${JSON.stringify(moments.filter((m) => m.chapter === c.id).map((m) => { const { say: _, fact_ids: __, ...x } = carried(m, "", sides); return x; }))}
+</moments>` : ""}${filmsFor[c.id]?.length ? `
 
 <film>
 ${filmList(filmsFor[c.id])}
@@ -742,12 +778,13 @@ ${filmList(filmsFor[c.id])}
     })).parsed.scenes);
     // The first plan is kept as soon as it is there: a run that stops before the second one does not pay for it again.
     if (!has(cdir(c, "scenes.first.json"))) save(cdir(c, "scenes.first.json"), { scenes: await plan() });
-    const first = load(cdir(c, "scenes.first.json")).scenes, over = mix ? tooMany(first, lines, mix.shares) : []; let scenes = first, again = null;
-    if (over.length) {
-      const says = over.map((g) => `${NAMED[g.kind]} ${Math.round(g.now)}%, aim ${Math.round(g.aim)}%`).join("; "), second = await plan(first), better = nearer(first, second, lines, mix.shares);
+    const first = load(cdir(c, "scenes.first.json")).scenes, over = mix ? tooMany(first, lines, mix.shares) : [], long = mix ? readingRuns(first) : []; let scenes = first, again = null;
+    if (over.length || long.length) {
+      const says = over.map((g) => `${NAMED[g.kind]} ${Math.round(g.now)}%, aim ${Math.round(g.aim)}%`).join("; "), second = await plan(first), better = nearer(first, second, lines, mix.shares) || calmer(first, second, lines, mix.shares);
       if (better) scenes = second;
-      again = { over, kept: better ? "second" : "first", before: planned(first, lines, mix.shares), after: planned(second, lines, mix.shares) };
-      console.log(`  ${c.id} was far off the target (${says}), so it was planned once more. ${better ? `Now ${over.map((g) => `${NAMED[g.kind]} ${Math.round(again.after.find((x) => x.kind === g.kind).now)}%`).join("; ")}` : "The second plan was no better, so the first stays"}`);
+      again = { over: over.length ? over : planned(first, lines, mix.shares).filter((g) => ["pages", "cards"].includes(g.kind)), kept: better ? "second" : "first", before: planned(first, lines, mix.shares), after: planned(second, lines, mix.shares) };
+      if (!over.length) console.log(`  ${c.id} had ${long.map((r) => r.length).join(" and ")} things to read in a row, so it was planned once more. ${better ? "The second plan is kept" : "It was no better, so the first stays"}`);
+      else console.log(`  ${c.id} was far off the target (${says}), so it was planned once more. ${better ? `Now ${over.map((g) => `${NAMED[g.kind]} ${Math.round(again.after.find((x) => x.kind === g.kind).now)}%`).join("; ")}` : "The second plan was no better, so the first stays"}`);
     }
     save(cdir(c, "scenes.json"), { scenes, ...(again ? { again } : {}) });
   }
@@ -808,8 +845,8 @@ function onceMore(first, lines) {
 ${JSON.stringify(first.map(({ chapter: _, footage_film, footage_query: __, footage_years: ___, ...s }, i) => ({ ...s, seconds: Math.round(secs[i]), ...(footage_film ? { visual: "archive_footage", film: footage_film } : {}) })))}
 </first_plan>
 
-That is your first plan for this chapter. Measured in screen time, it has far too much of something: ${tooMany(first, lines, mix.shares).map((g) => `${NAMED[g.kind]} take ${Math.round(g.now)}%, and should take about ${Math.round(g.aim)}% (about ${g.shots} shots too many)`).join("; ")}. All of it: ${planned(first, lines, mix.shares).map((g) => `${NAMED[g.kind]} ${Math.round(g.now)}% of about ${Math.round(g.aim)}%`).join(", ")}.
-Plan the whole chapter once more, nearer to the target:
+That is your first plan for this chapter. ${tooMany(first, lines, mix.shares).length ? "Measured in screen time, it has far too much of something: " : ""}${tooMany(first, lines, mix.shares).map((g) => `${NAMED[g.kind]} take ${Math.round(g.now)}%, and should take about ${Math.round(g.aim)}% (about ${g.shots} shots too many)`).join("; ")}${tooMany(first, lines, mix.shares).length ? ". " : ""}${readingRuns(first).map((r) => `${r[0].id} to ${r.at(-1).id} are ${r.length} things to read in a row; ${READ.inARow} is the most. `).join("")}All of it: ${planned(first, lines, mix.shares).map((g) => `${NAMED[g.kind]} ${Math.round(g.now)}% of about ${Math.round(g.aim)}%`).join(", ")}.
+Plan the whole chapter once more, nearer to the target${readingRuns(first).length ? " and with no such stretch" : ""}:
 - Keep unchanged every scene that is the best picture for its words, every page the narrator reads out, and every film.
 - Look at each of the others of the kinds there are too many of. Ask what a viewer would want to see at that moment: the person, the place, the thing, the movement. Where one of the other kinds shows that as well, use it.
 - Do not reach the target by letting a picture stand longer, or with a picture that does not show what is said. If the story truly needs what is there, leave it.
@@ -850,6 +887,11 @@ function validateScenes(c, lines, scenes) {
       if (!sc.asset_query) sc.asset_query = f?.query ?? "";
     }
     delete sc.film;
+    // Words that fill the screen as the page's own have to be the page's own.
+    if (sc.key && (sc.visual !== "document" || !sc.key.words?.trim() || !` ${norm(sc.quote ?? "")} `.includes(` ${norm(sc.key.words)} `) || sc.key.words.trim().split(/\s+/).length > 4)) {
+      if (sc.visual === "document" && sc.key.words?.trim()) console.warn(`  ${sc.id}: "${sc.key.words}" will not fill the screen (it has to be 1 to 4 words, as they stand in the quote)`);
+      sc.key = null;
+    }
     // A drawn line must rest on a fact the script uses; anything else is dropped, not guessed.
     if (sc.map?.lines?.length) {
       sc.map = { ...sc.map, lines: sc.map.lines.filter((ln) => {
@@ -857,6 +899,11 @@ function validateScenes(c, lines, scenes) {
         if (!ok) console.warn(`  ${sc.id}: map line "${ln.label}" dropped (no valid fact_ids or too few points)`);
         return ok;
       }) };
+    }
+    if (sc.map?.moment) { const { scene, why } = placeMoment(sc, moments, sides, line.text); if (why) console.warn(`  ${sc.id}: ${why}`); sc = scene; }
+    if (sc.map?.dive) {
+      const { place, span } = sc.map.dive, ok = sc.map.places.some((p) => p.name === place) && span > 0 && span * 2.5 <= sc.map.span;
+      if (!ok) { console.warn(`  ${sc.id}: no dive to "${place}" (${sc.map.places.some((p) => p.name === place) ? "it would hardly come closer" : "not a place on this map"})`); sc.map = { ...sc.map, dive: null }; }
     }
     if (sc.visual === "org_chart") {
       const o = sc.org, ids = new Set((o?.nodes ?? []).map((n) => n.id));
@@ -890,8 +937,8 @@ if (asks && runStage("continuity", "continuity.json")) {
     schema: Continuity,
     system: "You are the story editor for a documentary channel. You check that a finished script holds together across chapters.",
     prompt: `For each planned plant and payoff, find the setup line and the payoff line in the script and say whether it lands: the viewer must be able to connect the two from the narration alone. Report "planted_only" if the setup is there but the payoff does not make the link explicit.
-Also list other cross-chapter problems: a point repeated in two chapters, a reference to something never explained, a contradiction.
-For each problem, suggest the smallest fix, quoting the line to change. Do not add facts that are not already in the script.
+Also list other cross-chapter problems: a point repeated in two chapters (a new case of the same pattern is not a repeat), a reference to something never explained, a contradiction.
+For each problem, suggest the smallest fix, quoting the line to change. Never one that tells the viewer to remember something: the detail said again is enough. Do not add facts that are not already in the script.
 
 <plants>
 ${JSON.stringify(outline.plants)}
@@ -944,7 +991,7 @@ ${footageCap < 1 ? "Archive film: none for this video; return an empty list." : 
 ${reconCap < 1 ? "3D reconstructions: none for this video; return an empty list." : `3D reconstructions: stage up to ${reconCap} archive_photo or text-card scenes as illustrative 3D sets, in a simple model style with faceless figures, labelled as reconstructions.${aim(reconCap, "staged scenes")} Only where one of these sets truly shows the moment the narration describes, at a time it fits:
 ${Object.entries(SETS).map(([k, v]) => `- ${k}${v.years ? ` (about ${v.years.join(" to ")})` : ""}: ${v.what}. Views: ${Object.entries(v.views).map(([n, d]) => `${n} (${d})`).join(", ")}.`).join("\n")}
 Give each scene the view that tells its moment best, and never the same view of a set twice: a long video must keep showing new pictures. Two scenes in a row may share a set as two angles on one moment, not three. When a scene is about a crowd or troops, take a view that shows them (not the street's tower, or the harbour's water, across or gangway for troops). Use the same "place" only for a real return to it; another place gets its own street or harbour. Who is in the picture must match the words: no crowd, troops or ships the narration does not mention, and no flag on a ship whose navy it does not name. Two towns are two pictures, so each may have any view; do not show as a town a place that already has a city scene.
-Prefer moments that are about an action (signing, sending ships, voting, marching in, leaving by sea) over moments that are about a person (keep their portrait). Never stage a scene you chose for archive film, or one that plays film. The stamp's date and place, and any figure and lines, must repeat what the narration says in or before that scene; use a figure only when a number is the point. fact_ids: the facts the stamp, figure and lines rest on.`}
+Prefer moments that are about an action (signing, sending ships, voting, marching in, leaving by sea) over moments that are about a person (keep their portrait). Never stage a scene you chose for archive film, or one that plays film. If you stage ${chapterScenes[0].id}, the first picture of the film, take a set and view in daylight or full light, seen close, and give its place: most people see it on a phone. The stamp's date and place, and any figure and lines, must repeat what the narration says in or before that scene; use a figure only when a number is the point. fact_ids: the facts the stamp, figure and lines rest on.`}
 
 Backdrops: every text card you do not stage is shown over a darkened photo or page from another scene. For each, pick the archive_photo or document scene below whose picture shows what the card is about: the person it quotes or counts, the treaty whose terms it lists, the place or event it dates. It may come from anywhere in the video. Leave a card out when no picture fits: a wrong picture is worse than none.
 
@@ -1186,6 +1233,8 @@ if (asks && runStage("package", "upload.json")) {
 
 A thumbnail is seen about 200 pixels wide for under a second: one clear picture, at most 3 words (4 if one is a number), and the words add to the title without repeating any of it. Plain, concrete words: "15 DAYS OLD" works, a legal or foreign term such as "IN PERPETUITY" does not. If the title names the oddity, the picture shows who or where.
 A goes with the strongest title and is the one you would bet on. If any photo shows the person the film follows clearly, A is that face (layout person). A country in colour comes next; a page of text is the weakest at this size, so use it at most once and never for A. Use only the pictures listed, by id.
+
+Each title is one sentence or question, never "Topic: the rest", and not a plain label of the subject. At least one of the first two turns on a contradiction the script bears out: what did not happen, who was never asked, what should not have been possible.
 
 Main search phrase: ${own ? `the channel has chosen "${own}". Return exactly that.` : `choose the 2 to 4 words that someone who wants this story would type into YouTube's search: the plain, common name of the event, place or person, not its formal or foreign one, and not a whole question.${asked.length ? " <searches> holds real searches. Take one of them if this video truly answers it; never one that only shares a word with it." : ""}`}
 The third title is the one for search: it says that phrase word for word within its first ${EARLY} characters, and is still a title people want to click. The first two are there for curiosity, and use the phrase only where it fits by itself. The first two lines of the description say the phrase once, in a natural sentence. Nowhere is it repeated for its own sake.

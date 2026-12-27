@@ -1,12 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AbsoluteFill, continueRender, delayRender, staticFile } from "remotion";
 import type { ShotProps } from "./Cards";
 import type { MapSpec } from "../types";
-import { GOLD, RED, SANS, clamp, ease } from "../theme";
+import { GOLD, RED, SANS, SIDE, clamp, ease } from "../theme";
 import { H as FH, SAFE_TOP, TALL, W as FW, fs } from "../size";
 import { nameLifts, nameSides } from "../sides";
+import { inFrame, isle, look } from "../dive";
+import { travel } from "../onemap";
+import { DateStrip, SideKey } from "./DateStrip";
 
-type World = { land: number[][][]; lakes: number[][][]; lake_years?: number[]; borders: number[][][]; fills?: number[][][][] };
+type Lines = { land: number[][][]; lakes: number[][][]; lake_years?: number[]; borders: number[][][]; fills?: number[][][][] };
+type World = Lines & { close?: Lines & { half: [number, number]; center?: [number, number] } };   // close: the finer outlines round the place a dive goes to (or of the closer view of the one map), and how far they reach
 const W = FW, H = FH;
 const cache: Record<string, Promise<World>> = {};
 
@@ -37,14 +41,23 @@ export function placeSides(m: MapSpec, tilt = 1) {
   return sides.map((left, i) => ({ left, dy: lifts[i] }));
 }
 
+// Down in a dive the names that are still in the picture are placed anew, for the view there. It changes in the middle of the way
+// down, where nobody can see it.
+function sidesAt(m: MapSpec, u: number) {
+  const d = m.dive; if (!d || u <= 0.5) return placeSides(m);
+  const near = m.places.filter((p) => Math.abs(p.lon - d.to[0]) < d.span / 2 && Math.abs(p.lat - d.to[1]) < d.span / 2), has = (n: string) => near.some((p) => p.name === n);
+  const there = placeSides({ ...m, center: d.to, span: d.span, places: near, regions: [], arrows: m.arrows.filter((a) => has(a.from) && has(a.to)), dive: undefined });
+  return m.places.map((p) => there[near.indexOf(p)] ?? { left: null, dy: 0 });
+}
+
 function projection(m: MapSpec, t: number, D: number) {
-  const [lon0, lat0] = m.center;
+  const wide = fitSpan(m) * (1.35 - 0.35 * ease(0, Math.min(D, 6), t)); // slow push-in to the fitted span
+  const { center: [lon0, lat0], span, u } = m.one ? { ...travel(m.one, t, D), u: 0 } : m.dive ? look(m.dive, m.center, wide, t) : { center: m.center, span: wide, u: 0 };
   const cos0 = Math.cos((clamp(lat0, -60, 60) * Math.PI) / 180);
-  const span = fitSpan(m) * (1.35 - 0.35 * ease(0, Math.min(D, 6), t)); // slow push-in to the fitted span
   const K = W / (span * cos0);
   const wrap = (lon: number) => ((lon - lon0 + 540) % 360) - 180;
-  const P = (lon: number, lat: number): [number, number] => [W / 2 + wrap(lon) * cos0 * K, H * (TALL ? 0.41 : 0.47) - (lat - lat0) * K];
-  return { P, wrap, span, K, cos0, lon0, lat0 };
+  const P = (lon: number, lat: number): [number, number] => [W / 2 + wrap(lon) * cos0 * K, H * (m.one?.mid ?? (TALL ? 0.41 : 0.47)) - (lat - lat0) * K];
+  return { P, wrap, span, K, cos0, lon0, lat0, u };
 }
 
 // Country fills: a translucent wash (the land shows through) with a bright edge, coming in when the narrator
@@ -52,17 +65,30 @@ function projection(m: MapSpec, t: number, D: number) {
 export const FILL: Record<string, { fill: string; edge: string; text: string }> = {
   red: { fill: "rgba(255,74,50,0.44)", edge: "#ff7a62", text: "#ffe1da" },
   gold: { fill: "rgba(255,184,28,0.36)", edge: "#ffc93a", text: "#fff1c4" },
+  blue: { fill: "rgba(63,157,255,0.42)", edge: "#7dbcff", text: "#dcecff" },
+  green: { fill: "rgba(79,214,168,0.36)", edge: "#86ecc8", text: "#d6fbee" },
+  plain: { fill: "rgba(217,211,196,0.22)", edge: "#d9d3c4", text: "#f1ece2" },
 };
+// The colour of a dot, an arrow or a drawn line: its side's, else what it always was.
+export const own = (x: { color?: string }, usual: string) => (x.color && SIDE[x.color]) || usual;
+// A strip of one side inside the land of another (`inside`) covers it nearly whole: two washes on top of each other are neither colour.
+export const solid = (color: string) => `${SIDE[color] ?? RED}d0`;
 // One that ends (`until`) loses its colour and its label, and leaves a faint outline of where it was.
 type Timed = { at: number; until?: number | null };
+type Handed = Timed & { gone?: boolean };   // gone: somebody else has it from then on, so nothing of it stays
 const over = (f: Timed, t: number) => (f.until == null ? 0 : ease(f.until, f.until + 1.6, t));
 export const fillAlpha = (f: Timed, t: number) => ease(f.at, f.at + 0.9, t) * (1 - over(f, t));
-export const edgeAlpha = (f: Timed, t: number) => ease(f.at, f.at + 0.9, t) * (1 - 0.65 * over(f, t));
-export const FillLabel: React.FC<{ text: string; x: number; y: number; a: number; color: string }> = ({ text, x, y, a, color }) => (
+export const edgeAlpha = (f: Handed, t: number) => ease(f.at, f.at + 0.9, t) * (1 - (f.gone ? 1 : 0.65) * over(f, t));
+export const FillLabel: React.FC<{ text: string; x: number; y: number; a: number; color: string; size?: number }> = ({ text, x, y, a, color, size = 30 }) => (
   <div style={{ position: "absolute", left: x, top: y, transform: `translate(-50%, -50%) translateY(${(1 - a) * 10}px)`, opacity: a, whiteSpace: "nowrap",
-    fontFamily: SANS, fontWeight: 800, fontSize: 30, letterSpacing: 7, textTransform: "uppercase", color: (FILL[color] ?? FILL.red).text,
+    fontFamily: SANS, fontWeight: 800, fontSize: size, letterSpacing: 7, textTransform: "uppercase", color: (FILL[color] ?? FILL.red).text,
     textShadow: "0 2px 10px #000000ee, 0 0 3px #000" }}>{text}</div>
 );
+
+// A place of nobody's has a dark dot in its white ring, so that no colour on the map is an accident.
+export const dot = (p: { color?: string }) => (p.color === "plain" ? "#2a2722" : own(p, RED));
+// The name of a state that cannot be filled (an empire, say) has its side's colour in the letters.
+export const tone = (r: { color?: string }) => (r.color && r.color !== "plain" ? FILL[r.color]?.edge : undefined);
 
 export const STYLE: Record<string, { color: string; width: number; dash: number[] }> = {
   treaty: { color: RED, width: 5, dash: [] as number[] }, border: { color: "#d8d1c2", width: 2.5, dash: [12, 8] },
@@ -78,13 +104,20 @@ export const MapShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
     (cache[url] ??= fetch(url).then((r) => r.json())).then((w) => { setWorld(w); continueRender(handle); });
   }, [m.world]);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const pr = projection(m, t, D);
+  const pr = projection(m, t, D), d = m.dive, one = m.one;
+  // Down there the finer outlines take over, as soon as they reach past the picture.
+  const near = world?.close, mid = near?.center ?? d?.to, fine = near && mid && pr.span / 2 + Math.abs(pr.wrap(mid[0])) < near.half[0] && pr.span * pr.cos0 * (H / W) * 0.6 + Math.abs(pr.lat0 - mid[1]) < near.half[1];
+  const lines = fine ? near : world;
+  // The place a dive goes to has a ring round it from then on: always large enough to see, and round the whole island if it is one.
+  const small = useMemo(() => (near && d ? isle(near.land, d.to, d.span * 0.5) : null), [world]);
+  const reach = small && d ? Math.max(...small.map(([lo, la]) => Math.hypot((lo - d.to[0]) * pr.cos0, la - d.to[1]))) * pr.K : 0;
+  const ring = Math.max(TALL ? 44 : 34, reach + 20), found = d ? ease(d.at - 0.25, d.at + 0.45, t) : 0;
   const period = !!m.year && m.year < 1995;
-  const a = ease(0, 0.5, t);
+  const a = one?.joined ? 1 : ease(0, 0.5, t), later = one?.from ? one.there * 0.7 : 0;   // what is new on the one map comes once the camera is nearly there
 
   useEffect(() => {
     const ctx = canvas.current?.getContext("2d");
-    if (!ctx || !world) return;
+    if (!ctx || !world || !lines) return;
     const { P, wrap, span, K, cos0, lon0, lat0 } = pr;
     ctx.clearRect(0, 0, W, H);
     // Corvid's palette: a near-black sea, dark grey land with a paper mottle, quiet labels.
@@ -107,27 +140,33 @@ export const MapShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
       const shifts = [0, ...(Math.min(...xs) < 0 ? [worldW] : []), ...(Math.max(...xs) > W ? [-worldW] : [])];
       for (const sh of shifts) { xy.forEach(([x, y], k) => (k ? ctx.lineTo(x + sh, y) : ctx.moveTo(x + sh, y))); if (close) ctx.closePath(); }
     };
-    ctx.beginPath(); for (const r of world.land) if (r.reduce((n, q) => n + q[1], 0) / r.length > -60) trace(r, true);
+    ctx.beginPath(); for (const r of lines.land) if (r.reduce((n, q) => n + q[1], 0) / r.length > -60) trace(r, true);
     ctx.fillStyle = "#5b5a56"; ctx.fill("evenodd");
     ctx.save(); ctx.clip("evenodd"); ctx.globalCompositeOperation = "multiply"; ctx.fillStyle = mottle(ctx); ctx.fillRect(0, 0, W, H); ctx.restore();
     ctx.strokeStyle = "#8a867d66"; ctx.lineWidth = 1.2; ctx.stroke();
-    ctx.beginPath(); world.lakes.forEach((r, i) => { if (!(period && (world.lake_years?.[i] ?? 0) > m.year!)) trace(r, true); });
+    ctx.beginPath(); lines.lakes.forEach((r, i) => { if (!(period && (lines.lake_years?.[i] ?? 0) > m.year!)) trace(r, true); });
     ctx.fillStyle = "#101112"; ctx.fill("evenodd"); ctx.strokeStyle = "#8a867d55"; ctx.lineWidth = 1; ctx.stroke();
     if (!period) {
-      ctx.beginPath(); for (const b of world.borders) trace(b, false);
+      ctx.beginPath();
+      if (d || one) for (const b of lines.borders) for (const r of inFrame(b.map(([lo, la]) => P(lo, la)), W, H)) r.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      else for (const b of lines.borders) trace(b, false);
       ctx.setLineDash([7, 6]); ctx.strokeStyle = "#c9c3b566"; ctx.lineWidth = 1.4; ctx.stroke(); ctx.setLineDash([]);
     }
     (m.fills ?? []).forEach((f, i) => {
-      const fa = fillAlpha(f, t), ea = edgeAlpha(f, t), rings = world.fills?.[i];
+      const fa = fillAlpha(f, t), ea = edgeAlpha(f, t), rings = lines.fills?.[i];
       if (ea <= 0 || !rings) return;
       const c = FILL[f.color] ?? FILL.red;
       ctx.beginPath(); for (const r of rings) trace(r, true);
-      ctx.globalAlpha = fa; ctx.fillStyle = c.fill; ctx.fill("evenodd");
-      ctx.lineJoin = "round"; ctx.globalAlpha = ea; ctx.strokeStyle = c.edge; ctx.lineWidth = 2.2; ctx.stroke(); ctx.globalAlpha = 1;
+      ctx.globalAlpha = fa; ctx.fillStyle = f.inside ? solid(f.color) : c.fill; ctx.fill("evenodd");
+      ctx.lineJoin = "round"; ctx.globalAlpha = ea; ctx.strokeStyle = c.edge; ctx.lineWidth = 2.2; ctx.stroke();
+      // Land that changes hands lights up along its border for a moment: the change itself has to be seen.
+      const lit = f.turns ? ease(f.at, f.at + 0.35, t) * (1 - ease(f.at + 0.5, f.at + 1.8, t)) : 0;
+      if (lit > 0) { ctx.globalAlpha = lit; ctx.strokeStyle = "#fff7ee"; ctx.lineWidth = 2.2 + 3 * lit; ctx.stroke(); }
+      ctx.globalAlpha = 1;
     });
     // Sourced lines draw on in turn.
     (m.lines ?? []).forEach((ln, i) => {
-      const st = STYLE[ln.style] ?? STYLE.border, p = ease(0.6 + i * 0.9, 1.9 + i * 0.9, t);
+      const st = STYLE[ln.style] ?? STYLE.border, p = ease(later + 0.6 + i * 0.9, later + 1.9 + i * 0.9, t);
       if (p <= 0) return;
       const pts = ln.points.map((q) => P(q.lon, q.lat));
       const segs = pts.slice(1).map((q, k) => Math.hypot(q[0] - pts[k][0], q[1] - pts[k][1]));
@@ -139,60 +178,78 @@ export const MapShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
       }
       ctx.lineCap = "round"; ctx.lineJoin = "round";
       ctx.strokeStyle = "#000000aa"; ctx.lineWidth = st.width + 5; ctx.stroke(path);
-      ctx.setLineDash(st.dash); ctx.strokeStyle = st.color; ctx.lineWidth = st.width; ctx.stroke(path); ctx.setLineDash([]);
+      if (!d || pr.u < 0.3) ctx.setLineDash(st.dash); ctx.strokeStyle = own(ln, st.color); ctx.lineWidth = st.width; ctx.stroke(path); ctx.setLineDash([]);
     });
     // Arrows: a lifted arc drawn out over a second, with a head.
     const byName = Object.fromEntries((m.places ?? []).map((p) => [p.name, p]));
     (m.arrows ?? []).forEach((ar, i) => {
       const A = byName[ar.from], B = byName[ar.to];
-      const p = ease(0.8 + i * 0.6, 1.9 + i * 0.6, t);
+      const p = ease(later + 0.8 + i * 0.6, later + 1.9 + i * 0.6, t);
       if (!A || !B || p <= 0) return;
       const [x1, y1] = P(A.lon, A.lat), [x2, y2] = P(B.lon, B.lat);
-      const pts = arc(x1, y1, x2, y2, p);
+      const pts = arc(x1, y1, x2, y2, p); ctx.globalAlpha = 1 - ease(0.5, 1, pr.u);   // the way there is over once the camera has arrived
       ctx.lineCap = "round"; ctx.beginPath(); pts.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
-      ctx.strokeStyle = "#000000cc"; ctx.lineWidth = 9; ctx.stroke(); ctx.strokeStyle = GOLD; ctx.lineWidth = 4.5; ctx.stroke();
+      ctx.strokeStyle = "#000000cc"; ctx.lineWidth = 9; ctx.stroke(); ctx.strokeStyle = own(ar, GOLD); ctx.lineWidth = 4.5; ctx.stroke();
       if (p > 0.97 && pts.length > 2) {
         const [ax, ay] = pts[pts.length - 1], [bx, by] = pts[pts.length - 3], ang = Math.atan2(ay - by, ax - bx);
-        ctx.fillStyle = GOLD; ctx.beginPath(); ctx.moveTo(ax, ay);
+        ctx.fillStyle = own(ar, GOLD); ctx.beginPath(); ctx.moveTo(ax, ay);
         ctx.lineTo(ax - 22 * Math.cos(ang - 0.45), ay - 22 * Math.sin(ang - 0.45)); ctx.lineTo(ax - 22 * Math.cos(ang + 0.45), ay - 22 * Math.sin(ang + 0.45)); ctx.fill();
       }
+      ctx.globalAlpha = 1;
     });
     (m.places ?? []).forEach((p, i) => {
-      const pa = ease(0.3 + i * 0.25, 0.7 + i * 0.25, t), [x, y] = P(p.lon, p.lat);
+      const pa = p.kept ? 1 : ease(later + 0.3 + i * 0.25, later + 0.7 + i * 0.25, t), [x, y] = P(p.lon, p.lat);
       if (pa <= 0) return;
+      if (d && p.name === d.name) {
+        if (found > 0) {
+          const beat = ((t - d.at - d.seconds) % 2.6) / 1.6;   // never in a side's colour: on that side's own land it could not be seen
+          ctx.lineWidth = 9; ctx.strokeStyle = "#000000aa"; ctx.globalAlpha = found; ctx.beginPath(); ctx.arc(x, y, ring + 70 * (1 - found), 0, Math.PI * 2); ctx.stroke();
+          ctx.lineWidth = 4.5; ctx.strokeStyle = "#fff7ee"; ctx.stroke();
+          if (beat > 0 && beat < 1) { ctx.globalAlpha = 0.5 * (1 - beat); ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(x, y, ring + 30 * beat, 0, Math.PI * 2); ctx.stroke(); }
+        }
+        if (reach > 26) { ctx.globalAlpha = 1; return; }   // the island itself is there to see: no dot on top of it
+      }
       ctx.globalAlpha = pa; ctx.fillStyle = "#f1ece2"; ctx.beginPath(); ctx.arc(x, y, 10, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = RED; ctx.beginPath(); ctx.arc(x, y, 6.5, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
+      ctx.fillStyle = dot(p.was && one?.at != null && t < one.at + 0.3 ? { color: p.was } : p); ctx.beginPath(); ctx.arc(x, y, 6.5, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
     });
   });
 
-  const labels = layoutLabels(m, pr, t);
+  const labels = layoutLabels(m, pr, t, later), away = 1 - ease(0, 0.6, pr.u);   // what belongs to the wide view goes with it
   const ty = clip.chapter ? 250 : 90;
   return (
     <AbsoluteFill style={{ opacity: a }}>
       <canvas ref={canvas} width={W} height={H} style={{ position: "absolute", inset: 0 }} />
       {(m.fills ?? []).map((f, i) => {
-        const fa = fillAlpha(f, t);
+        const fa = fillAlpha(f, t) * away * (one?.from ? ease(later, later + 0.6, t) : 1);
         if (!f.label || fa <= 0) return null;
         const [x, y] = pr.P(f.labelAt[0], f.labelAt[1]);
-        return <FillLabel key={`f${i}`} text={f.label} x={x} y={y} a={fa} color={f.color} />;
+        return <FillLabel key={`f${i}`} text={f.label} x={x} y={y} a={fa} color={f.color} size={one?.size} />;
       })}
       {labels.regions.map((r, i) => (
-        <div key={`r${i}`} style={{ position: "absolute", left: r.x, top: r.y, transform: "translate(-50%, -80%)", whiteSpace: "nowrap", opacity: r.a * (r.water ? 0.7 : 0.82),
+        <div key={`r${i}`} style={{ position: "absolute", left: r.x, top: r.y, transform: "translate(-50%, -80%)", whiteSpace: "nowrap", opacity: r.a * away * (r.water ? 0.7 : 0.82),
           fontFamily: SANS, fontWeight: r.water ? 500 : 600, fontSize: r.water ? r.size * 0.7 : r.size * 0.85, letterSpacing: r.water ? r.size * 0.22 : r.size * 0.42,
-          color: r.water ? "#a9a8a2" : "#ece6da", textTransform: "uppercase", textShadow: "0 1px 8px #000000cc" }}>{r.name}</div>
+          color: r.water ? "#a9a8a2" : tone(r) ?? "#ece6da", textTransform: "uppercase", textShadow: "0 1px 8px #000000cc" }}>{r.name}</div>
       ))}
       {labels.places.map((p, i) => (
-        <div key={`p${i}`} style={{ position: "absolute", top: p.y - fs(22) * 0.68, ...(p.left ? { right: W - p.x + 20 } : { left: p.x + 20 }), opacity: p.a, whiteSpace: "nowrap",
-          fontFamily: SANS, fontWeight: TALL ? 700 : 600, fontSize: fs(22), letterSpacing: TALL ? 1 : 3, textTransform: "uppercase", color: "#f4efe6", textShadow: "0 0 8px #000, 0 1px 3px #000" }}>{p.name}</div>
+        <div key={`p${i}`} style={{ position: "absolute", ...placed(p, d && p.name === d.name ? found : 0, ring), opacity: p.a * (d ? clamp((W / 2 + 60 - Math.abs(p.x - W / 2)) / 60, 0, 1) : 1), whiteSpace: "nowrap",
+          fontFamily: SANS, fontWeight: TALL ? 700 : 600, letterSpacing: TALL ? 1 : 3, textTransform: "uppercase", color: "#f4efe6", textShadow: "0 0 8px #000, 0 1px 3px #000" }}>{p.name}</div>
       ))}
       {labels.lines.map((l, i) => (
-        <Tag key={`l${i}`} text={l.text} x={l.x} y={l.y} bar={l.color} opacity={l.a} />
+        <Tag key={`l${i}`} text={l.text} x={l.x} y={l.y} bar={l.color} opacity={l.a * away} />
       ))}
-      <MapStamp label={m.label} text={clip.text.slice(0, 2)} top={ty} t={t} />
+      {!one && <MapStamp label={m.label} text={clip.text.slice(0, 2)} top={ty} t={t} />}
       <AbsoluteFill style={{ background: "radial-gradient(ellipse at 50% 45%, transparent 45%, #000000d0 100%)", pointerEvents: "none" }} />
+      {one && <><DateStrip one={one} t={t} after={clip.chapter ? 3.2 : 0} /><SideKey one={one} t={t} /></>}
     </AbsoluteFill>
   );
 };
+
+// A place's name beside its dot; the one a dive goes to grows with it, and stands clear of the ring.
+function placed(p: { x: number; y: number; left: boolean }, k: number, ring: number) {
+  const size = fs(22) * (1 + 0.9 * k), gap = 20 + (ring + 22) * k;
+  if (TALL && k > 0) return { fontSize: size, left: p.x + 20 * (1 - k), top: p.y - size * 0.68 + (ring + size) * k, transform: `translateX(${-50 * k}%)` };   // upright there is no room beside it: under the ring
+  return { fontSize: size, top: p.y - size * 0.68, ...(p.left ? { right: W - p.x + gap } : { left: p.x + gap }) };
+}
 
 // A faint paper mottle for the land, made once (deterministic, so every frame matches).
 let mottleCanvas: HTMLCanvasElement | null = null;
@@ -236,11 +293,11 @@ export const Tag: React.FC<{ text: string; x: number; y: number; bar: string; op
 
 // Where every label goes: region names kept in frame and off town names and each other;
 // line tags at the spot beside their line with the most room.
-function layoutLabels(m: MapSpec, pr: ReturnType<typeof projection>, t: number) {
+function layoutLabels(m: MapSpec, pr: ReturnType<typeof projection>, t: number, later = 0) {
   const { P, span } = pr;
   const size = TALL ? 38 : clamp(Math.round(W / (span * 1.1)), 20, 40), big = TALL ? 1.35 : 1, floor = TALL ? H - 680 : H - 200, roof = TALL ? 420 : 0;
   const charW = (n: number, s: number) => n * s * 0.95;
-  const sides = placeSides(m), places = (m.places ?? []).map((p, i) => { const [x, y] = P(p.lon, p.lat); return { name: p.name, x, y: y + sides[i].dy, left: sides[i].left ?? x > W * (TALL ? 0.55 : 0.72), a: ease(0.3 + i * 0.25, 0.7 + i * 0.25, t) }; });
+  const sides = sidesAt(m, pr.u), places = (m.places ?? []).map((p, i) => { const [x, y] = P(p.lon, p.lat); return { name: p.name, x, y: y + sides[i].dy, left: sides[i].left ?? x > W * (TALL ? 0.55 : 0.72), a: p.kept ? 1 : ease(later + 0.3 + i * 0.25, later + 0.7 + i * 0.25, t) }; });
   // Two towns close together on a small upright map: the western one's name goes to its left.
   // Judged once, at the shot's widest, so a name never changes sides as the camera moves in.
   if (TALL) {
@@ -248,7 +305,7 @@ function layoutLabels(m: MapSpec, pr: ReturnType<typeof projection>, t: number) 
     list.forEach((p, i) => list.forEach((q, j) => { if (j > i && Math.abs(p.lat - q.lat) * k < 46 && Math.abs(p.lon - q.lon) * k < 300) { const w = p.lon <= q.lon ? i : j; places[w].left = true; places[w === i ? j : i].left = false; } }));
   }
   const placeBoxes = places.map((p) => ({ x0: p.left ? p.x - 30 - p.name.length * 19 * big : p.x - 15, x1: p.left ? p.x + 15 : p.x + 30 + p.name.length * 19 * big, y0: p.y - 28, y1: p.y + 22 }));
-  const regions: { name: string; x: number; y: number; size: number; water: boolean; a: number; half: number }[] = [];
+  const regions: { name: string; color?: string; x: number; y: number; size: number; water: boolean; a: number; half: number }[] = [];
   (m.regions ?? []).forEach((r, i) => {
     const water = /\b(sea|ocean|gulf|bay|strait|channel)\b/i.test(r.name);
     const half = charW(r.name.length, water ? size * 0.8 : size * 1.3) / 2 + 30;
@@ -258,12 +315,12 @@ function layoutLabels(m: MapSpec, pr: ReturnType<typeof projection>, t: number) 
     const hits = (yy: number) => regions.some((b) => Math.abs(b.x - lx) < b.half + half - 40 && Math.abs(b.y - yy) < size * 1.3)
       || placeBoxes.some((b) => lx + half > b.x0 && lx - half < b.x1 && yy > b.y0 - size * 0.4 && yy - size < b.y1);
     for (const dy of [0, 1.6, -1.6, 3.2, -3.2, 4.8].map((k) => k * size)) { if (!hits(ly + dy) || dy === 4.8 * size) { ly += dy; break; } }
-    regions.push({ name: r.name, x: lx, y: ly, size, water, a: ease(0.2 + i * 0.2, 0.9 + i * 0.2, t), half });
+    regions.push({ name: r.name, color: r.color, x: lx, y: ly, size, water, a: ease(0.2 + i * 0.2, 0.9 + i * 0.2, t), half });
   });
   const others = [...regions.map((b) => ({ x0: b.x - b.half, x1: b.x + b.half, y0: b.y - b.size, y1: b.y + 10 })), ...placeBoxes];
   const lines = (m.lines ?? []).flatMap((ln, i) => {
     if (!ln.label) return [];
-    const p = ease(0.6 + i * 0.9, 1.9 + i * 0.9, t);
+    const p = ease(later + 0.6 + i * 0.9, later + 1.9 + i * 0.9, t);
     if (p < 0.6) return [];
     const pts = ln.points.map((q) => P(q.lon, q.lat));
     const tw = charW(ln.label.length, fs(17)) * (TALL ? 0.8 : 1) + 60, th = TALL ? 60 : 44;
@@ -279,7 +336,7 @@ function layoutLabels(m: MapSpec, pr: ReturnType<typeof projection>, t: number) 
       return Math.min(1e6, ...others.map((o) => Math.max(o.x0 - b.x1, b.x0 - o.x1, o.y0 - b.y1, b.y0 - o.y1)));
     };
     const best = spots.reduce((b, q) => (gap(q) > gap(b) ? q : b), spots[0]);
-    return [{ text: ln.label, x: best[0], y: best[1], color: (STYLE[ln.style] ?? STYLE.border).color, a: ease(0.6, 1, p) }];
+    return [{ text: ln.label, x: best[0], y: best[1], color: own(ln, (STYLE[ln.style] ?? STYLE.border).color), a: ease(0.6, 1, p) }];
   });
   return { regions, places, lines };
 }

@@ -24,6 +24,8 @@ import { mixAudio } from "./assemble/plan.mjs";
 import { LENGTH, checkShorts, fullScene, pageMarks, secondsOf, wordsOf } from "./lib/shorts.mjs";
 import { folderOf, postOf, voiceOf } from "./lib/shorts-now.mjs";
 import { mustCredit } from "./lib/film.mjs";
+import { sidesOf } from "./lib/sides.mjs";
+import { listOf } from "./lib/onemap.mjs";
 import { lineKey } from "./lib/takes.mjs";
 import { nameForUpload, nameNow } from "./lib/upload-file.mjs";
 
@@ -50,6 +52,7 @@ for (const s of todo) {
 if (problems.some((p) => p.level === "fail" && todo.some((s) => s.id === p.id))) { console.error("Fix the lines marked fail in shorts.json first."); process.exit(1); }
 
 // ---------------------------------------------------------------- one small project for each
+const sides = sidesOf(film);
 const folder = (s) => folderOf(film, s.id);
 // Written only when it changed, so nothing downstream looks out of date for no reason.
 const put = (f, data) => { const text = typeof data === "string" ? data : JSON.stringify(data, null, 1); if (has(f) && fs.readFileSync(f, "utf8") === text) return; fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
@@ -62,8 +65,9 @@ function build(s) {
   // Anything timed to words only the film says (a country filling in, a box lighting up) comes in early on instead.
   const free = (list, line) => list?.map((x) => (x.say && !heard(x.say, text[line] ?? "") ? { ...x, say: "" } : x));
   const scenes = s.scenes.map((c, n) => fullScene(s, c, n, source)).map((c) => ({ ...c,
-    ...(c.map?.fills ? { map: { ...c.map, fills: free(c.map.fills, c.line_id) } } : {}), ...(c.org?.highlights ? { org: { ...c.org, highlights: free(c.org.highlights, c.line_id) } } : {}) }));
+    ...(c.map?.fills || c.map?.dive || c.map?.moment ? { map: { ...c.map, ...(c.map.fills ? { fills: free(c.map.fills, c.line_id) } : {}), ...(c.map.dive ? { dive: free([c.map.dive], c.line_id)[0] } : {}), ...(c.map.moment ? { moment: free([c.map.moment], c.line_id)[0] } : {}) } } : {}), ...(c.org?.highlights ? { org: { ...c.org, highlights: free(c.org.highlights, c.line_id) } } : {}) }));
   put(P("short.json"), { id: s.id, title: s.title, film: slug });
+  if (sides.length) put(P("film.json"), { sides, ...(scenes.some((c) => c.map?.moment) ? { moments: listOf(film) } : {}) });   // the same colours as in the film, and the same dates on its one map
   put(P("lines.json"), s.lines);
   put(P("scenes.json"), { scenes });
   link(F("facts.json"), P("facts.json"));

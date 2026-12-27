@@ -53,7 +53,7 @@ for (const s of J(path.join(project, "scenes.json")).scenes) {
   const t0 = Date.now();
   console.log(`${s.id}: rendering ${dur} s of the ${spec.set} set in Blender${quality === "draft" ? " (draft)" : ""}...`);
   try {
-    blender(["-b", "--factory-startup", "--python-exit-code", "1", "--python", scriptFor(spec.set), "--", "--spec", specFile, "--out", work, "--seconds", String(dur), "--fps", String(timeline.fps),
+    blender(["-b", "--factory-startup", "--python-exit-code", "1", ...helpers(spec.set), "--python", scriptFor(spec.set), "--", "--spec", specFile, "--out", work, "--seconds", String(dur), "--fps", String(timeline.fps),
       "--samples", String(samples), "--percent", String(QUALITY[quality].percent)], work, dur * timeline.fps);
     // Always full size on disk, so a shot looks the same size whichever clip it plays.
     execFileSync("ffmpeg", ["-v", "error", "-y", "-framerate", String(timeline.fps), "-i", path.join(work, "frame_%04d.png"), "-vf", spec.tall ? "scale=1080:1920" : "scale=1920:1080", "-c:v", "libx264",
@@ -72,6 +72,8 @@ if (failed.length) { console.error(`${failed.length} 3D ${failed.length === 1 ? 
 
 // One scene that fails does not stop the others, but it is never taken for done: its old clip and its record stay as they were.
 function fail(id, why, work, ms) { console.error(`${id}: ${why}`); log.step(id, { status: "failed", ms, cached: false, msg: why.slice(0, 500), data: { quality } }); failed.push(id); fs.rmSync(work, { recursive: true, force: true }); }
+// A set of your own stands outside this folder (ownSets in clips.mjs), so it is told where common.py and the others are.
+function helpers(set) { return path.dirname(scriptFor(set)) === here ? [] : ["--python-expr", `import sys; sys.path.insert(0, ${JSON.stringify(here)})`]; }
 // Blender ends with "all well" even when a set's script stopped halfway, unless it is told not to; and it can be killed, or run out of
 // memory, with some frames done. So it has to end well and every frame has to be there.
 function blender(args, work, frames) {

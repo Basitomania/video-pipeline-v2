@@ -2,17 +2,22 @@
 import fs from "node:fs";
 import path from "node:path";
 
-// all         a full-screen card in a 3 s pause before every chapter (the usual)
-// skip-first  the same, but the film starts straight with the first line
-// opening     no cards and no chapter titles: only the pause at the start, where the music plays alone over the first shot
+// all         a full-screen card in a 3 s pause before every chapter
+// skip-first  the same, but the film starts straight with the first line and its picture
+// opening     no cards and no chapter titles: only the pause at the start, where the music plays alone over the first shot (the usual:
+//             whoever watches should not see that the film was written in chapters; YouTube's list has their titles)
 // none        no pauses: a chapter's title is a banner over its first shot
 export const CARDS = ["all", "skip-first", "opening", "none"];
 // What was asked for on the command line, else the film's own setting, else the usual.
 export function cardsOf(project, asked) {
-  const f = path.join(project, "film.json"), mode = asked ?? (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")).chapter_cards : null) ?? "all";
+  const f = path.join(project, "film.json"), mode = asked ?? (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")).chapter_cards : null) ?? "opening";
   if (!CARDS.includes(mode)) throw new Error(`Chapter cards: one of ${CARDS.join(", ")}, not "${mode}"`);
   return mode;
 }
+
+// Seconds of music before the first word, all of them over the first shot: it is up that much longer than its words take.
+export const PAUSE = 3;
+export const musicFirst = (project) => (cardsOf(project) === "opening" ? PAUSE : 0);
 
 // The one rule for credits in the picture. What may be used without one (public domain, CC0, a collection given for free use, drawn
 // for the film) shows none, whether it is a photo, a page or film: it is listed with the film instead (tools/package.mjs). What stays

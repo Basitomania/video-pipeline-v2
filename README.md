@@ -202,11 +202,31 @@ channel's `style-guide.md`):
 - **The opening** is the strongest scene in the whole story, wherever it falls in time. The question of the film is asked within 30 seconds, with at most
   four dates and figures before it, and the first picture has to be clear on a phone.
 - **The cast**: one or two people to follow, and about one name for every two minutes. Anyone else is called by what they are.
+- **"Remember that"** is said once in a film, twice at the most. A detail that comes back is named again where it matters. Each chapter is written on
+  its own, so it is told what the others already say.
+- **The official version** is told first and fairly, and broken by the evidence afterwards; **one pattern** is shown early and met again; **chapters end** on
+  what failed or was refused, with the tease growing out of it. The plan names the first two with their facts. Without facts, or with one case only, they
+  are left out of the plan. Whether the script tells them in that order is measured; how a chapter ends is not, only asked for.
 - **The ending** gives the answer as the last turn of the story. It does not ask the question again or sum up, and its last sentence is 14 words or fewer.
 - **Title and thumbnail** are written before the plan, as the promise the film has to keep.
 
 What can be measured is measured for free, and given to the editor who polishes the chapter. What is left is on Corrections and in the script's checks
 ("Keeps people watching"). It is advice: you can tick it off, and nothing is held up by it. It also shows on films made before; their scripts are not changed.
+
+### Will people keep looking?
+
+The same for the pictures (`tools/lib/viewing.mjs`), from a comparison with ten channels in this field (Dec 2026). The planner is told these numbers, and a
+chapter with a long row of things to read is planned once more (one more scene plan, like a chapter that is far off the target mix):
+
+- **The first shot** is a picture, not a page or a card; it is bright enough for a phone (at least 10% of it lit), up for at most 8 seconds, and the place is
+  named or shown within 3.
+- **Reading**: pages, cards, timelines and org charts, never more than two in a row, and at most about 35% of the film. A film whose own mix asks for more
+  may have it.
+- **Something new every 8 seconds.** Two things are done by the plan itself: a single photo that stays longer is cut to a closer look half way, and the lines
+  under a data card's figure come in as they are said. Shorts are left as they were.
+- **Titles** (`titleNotes` in `tools/lib/package.mjs`): "Topic: the rest" is pointed out, and so are titles of which none holds a contradiction.
+
+What is left shows in the script's checks and on Corrections until there is a cut, and in the plan's checks after that. It is advice, like the above.
 
 ### Your own changes
 
@@ -503,19 +523,44 @@ sit side by side. Spec (`scene.org`): `{ "title", "nodes": [{ "id", "label", "su
 "highlights": [{ "node", "say" }], "fact_ids" }`. The script agent plans them (2 to 10 boxes, up to 4 levels, every
 box and link from cited facts; otherwise the scene becomes a data card).
 
-**Chapter cards.** Each chapter opens on a full-screen black card ("CHAPTER TWO", a gold rule, the title in a
-large serif) in a 3-second pause that the plan opens in the narration: every word after it moves later and the voice
-track gets the same silence, so the music carries the beat (its chapter crossfade lands there). The chapter list for
-YouTube points at the cards. `--chapter-cards skip-first` keeps the cold open going straight into the first line;
-`--chapter-cards opening` has no cards or chapter titles at all: the music still plays alone for three seconds at the start, over
-the first shot; `--chapter-cards none` goes back to a banner over the chapter's first shot. To keep a choice for a film, put it in
-`projects/<slug>/film.json`: `{ "chapter_cards": "opening" }`. YouTube's chapter list is the same either way.
+**No chapter cards.** A script is written and checked in chapters, but nobody sees them in the film: no cards and no chapter titles. The music plays
+alone for three seconds at the start, over the first shot, and after that the story runs through. The chapters' titles are in the chapter list for
+YouTube. A film can ask for them: `--chapter-cards skip-first` opens each chapter but the first on a full-screen black card ("CHAPTER TWO", a gold
+rule, the title in a large serif) in a 3-second pause in the narration, where the music's crossfade lands; `all` puts one in front of the first
+chapter as well; `none` has no pauses and a banner over each chapter's first shot. To keep a choice for a film, put it in
+`projects/<slug>/film.json`: `{ "chapter_cards": "skip-first" }`. Cards were the usual until Dec 2026.
 
 **Credits on screen.** One rule for photos, pages and film (`mustCredit` in `tools/lib/film.mjs`): what is free to use without a
 credit (public domain, CC0, a collection given for free use, drawn for the film) shows none and is listed with the video instead,
 in full in the package's `sources.txt`. On screen stay the credits that have to be there: a licence that asks for one (CC BY), a
 short excerpt of someone's work, a social post (who and when), anything whose rights are not clear, and the makers of the maps.
 What is on screen is still always named: a page by its label (its own title if it has none), film by a tag with what it really shows.
+
+**One colour for each side.** The outline lists the 2 to 4 sides of the story and every name each may appear under. The first gets red, then blue,
+green and gold, and keeps it on every map (land, dots, arrows, names of empires), card, timeline, chart, name plate, the thumbnail and the Shorts
+(`tools/lib/sides.mjs`). What belongs to nobody stays plain. To change it, put your own list in `film.json`: `{ "sides": [{ "name": "France",
+"countries": ["France"], "also": ["French", "Paris"], "color": "blue" }, ...] }`; an empty list turns it off. A film without a list looks as before,
+and is told when a country changes colour from one shot to another.
+
+**A dive.** `"dive": { "place": "Saint Helena", "span": 0.7, "say": "a rock in" }` on a map: it holds wide, then goes down in one to two seconds to one of
+its `places` and rings it (round the whole island, if it is one; the outline is Natural Earth's, so a very small one is rough, or missing and only
+ringed). It needs about 4 seconds in all, and is left out with the reason if there is no time or it would hardly come closer. Such a map is drawn flat.
+
+**Key words.** `"key": { "words": "in perpetuity", "say": "" }` on a document: once the line is marked, these 1 to 4 words come out of the page and fill
+the screen. They have to stand in the scene's `quote` or on the page, or they are not shown. It is the same shot, so it adds nothing to the share of
+things to read; on more than half of a film's pages it is too much, and the plan says so.
+
+**One map through the film.** Where land changes hands at least three times (counting how it stood at the start), the outline lists those dated
+moments, and one map comes back at each of them: it moves on from where the camera last stood, the date strip runs on to the new date, and the land
+lights up and takes its new holder's colour as the narrator says so. It takes the place of ordinary maps and needs `sides`.
+`tools/lib/onemap.mjs` decides everything on it; a scene only says which moment it shows (`"moment": { "id": "M2", "say": "declared independence" }` in
+its `map`), so no scene can speak against another. Yours instead of the outline's goes in `film.json` (`"moments": []` turns it off):
+`{ "moments": [{ "id": "M2", "date": "June 1794", "event": "Corsica takes the British king", "center": [9.1, 42.1], "span": 4.5, "places": [{ "name":
+"Corsica", "lon": 9.1, "lat": 42.15 }], "holds": [{ "land": ["Corsica"], "side": "Britain" }], "fact_ids": ["F4"] }, ...] }`. `holds` gives only what
+changes; who had it before follows from the earlier moments. `land` is a country (today's borders), or a place on the map: an island is coloured whole,
+a town by its dot. What is neither is drawn by hand, as `{ "name": "Canal Zone", "strip": {...}, "side": ... }` or `{ "name": "...", "area": [{ "lon",
+"lat" }, ...], "side": ... }`. A moment without a year, a fact or a change is left out with the reason; there are 3 to 6. It is always a flat map.
+The date and event on the strip are read by the on-screen check; a correction goes into the scene.
 
 **Country fills.** A map's `fills` wash countries in red (the subject) or gold (a second party) as the narrator
 names them: `{ "countries": ["Panama"], "label": "", "color": "red", "say": "declared independence", "fact_ids": ["F17"] }`.
@@ -626,6 +671,12 @@ the mix and the checks read that list.
 `crowd` is `none`, `few`, `crowd` (a gathering) or `troops`; `time` is `day` or `night`. For example
 `{ "set": "street", "style": "colonial", "crowd": "troops", "date": "3 November 1903", "place": "Colón" }`.
 
+**Sets of your own.** A place or an event rebuilt for one film goes in `projects/_sets/`, with your films and not with the engine (which is
+public): `sets.json` lists it, `{ "yard": { "what": "...", "years": [1890, 1910], "only": true, "views": { "gate": "what this camera shows" } } }`,
+and `yard.py` beside it draws it, with the engine's `common.py`, `kit.py` and the others to import. From then on it is a set like the rest,
+in the script agent, the Studio and the checks. `only` says it was built for one story, so other films do not count on it; say in `what`
+what it stands for, and that it stands for nothing else. A set that cannot be used is left out, with the reason.
+
 **A town** takes the same spec as a city shot (above), but inside `scene3d`, and stands on the same street plan, which `city.mjs` fetches for it too
 (after your yes). The script agent can stage one, and in the Studio you paste its place on the map in Storyboard. A town that does not say
 where it is, or whose plan is not here, is not rendered. `year` before 1950 caps the storeys; `glow` lights the square at the focus red. The
@@ -637,7 +688,7 @@ ensign carries arms or an eagle (Germany, Italy, Spain) are not in the list, rat
 **Views.** Every set has three to six cameras, chosen with `view`: study `wide lamp over desk high far`, warship `wide bow
 broadside high horizon`, chamber `wide rostrum speaker members high`, street `wide high low side back tower`, harbour
 `wide high water cargo across gangway`, dig `wide high floor machine bench rim`, march `wide low high side`, town `wide low high`, hotel `rise street window`, station
-`platform meet wide`, gold `push slide top`. The dig has the same cameras in both states,
+`platform meet wide` and gold `push slide top`. The dig has the same cameras in both states,
 so one shot can follow the other: the same cutting, years later. Its machines follow photographs of the French works in
 Panama (named in `dig.py`), the study follows photographs of private libraries of about 1900 (named in `indoors.py`), and the chamber photographs of the Senate's room of about 1880 and 1901 (named in `chamber.py`). Street, harbour, dig and march also take `variant` (1, 2, 3...): another town, port or stretch of line of the
 same kind, with other houses, colours, ships, cargo, light and people. The script agent sets both: no view of a set twice
