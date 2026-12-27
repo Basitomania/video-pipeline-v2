@@ -17,6 +17,7 @@ import { sceneSeconds } from "./mix.mjs";
 import { sideNotes } from "./sides.mjs";
 import { momentNotes } from "./onemap.mjs";
 import { targetOf } from "./target.mjs";
+import { pageNotes } from "./evidence.mjs";
 import { firstShotNotes, litOf, quietNotes, readingNotes } from "./viewing.mjs";
 
 const J = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
@@ -86,9 +87,13 @@ export function checkAssets(project) {
     if ((a.images ?? []).length && !a.credit && !a.post) out.push(warn("Asset has a credit or licence", "no credit recorded", id));
   }
   const pictured = scenes.filter((s) => PICTURE.includes(s.visual)).length, found = scenes.filter((s) => PICTURE.includes(s.visual) && (has(s.id) || assets[s.id]?.video)).length;
+  out.push(...onPages(project));
   out.unshift(found === pictured ? ok("Every photo scene has a picture", `${found} of ${pictured}`) : warn("Every photo scene has a picture", `${found} of ${pictured}; the rest show a placeholder`));
   return out;
 }
+
+// Whether what is quoted is seen on its real page (evidence.mjs).
+function onPages(project) { const l = pageNotes(project); return l.length ? l.map((n) => warn("Evidence is on its real page", n.text, n.id)) : [ok("Evidence is on its real page")]; }
 
 export function checkVoice(project) {
   const cf = path.join(project, "audio", "captions.json"), wav = path.join(project, "audio", "voice.wav");
@@ -137,6 +142,7 @@ export function checkPlan(project) {
   }
   for (const ids of repeats(clips)) out.push(warn("3D scenes all look different", `${ids.join(" and ")} show the same picture: give one another "view"`, ids.at(-1)));
   for (const n of sideNotes(project, clips)) out.push(warn("Each side keeps its colour", n.text, n.id));
+  if (tl.format !== "tall") out.push(...onPages(project));
   if (tl.format !== "tall") for (const n of momentNotes(project, scenes)) out.push(warn("The one map tells its whole story", n.text, n.id));
   // Known from the plan, so not first when the film is rendered: five of the 71 notes on one film were words nobody could read in
   // time (Dec 2026).

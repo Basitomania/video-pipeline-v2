@@ -333,6 +333,7 @@ async function script() {
   put("That was 77 days. ‘A zebra crossed the road’ he said."); const F = JSON.parse(factsWere); F.facts.find((f) => f.id === L.fact_ids[0]).claim += " Corrected."; W(P("facts.json"), F); is("and so is a line whose fact changed", look()[0], both); fs.writeFileSync(P("facts.json"), factsWere);
   takeBackLineRight(project, L.id, "numbers"); is("a line's answer can be taken back, once", [look(), fs.existsSync(P("script-right.json")), no(() => takeBackLineRight(project, L.id, "numbers"))], [[both, []], false, true]); fs.writeFileSync(P("lines.json"), linesWere);
   is("cards get their backdrops", [by["C2-S3"].backdrop, by["C2-S8"].backdrop], ["C1-S2", "C2-S2"]);
+  is("what is quoted or counted asks for its real page first", J(P("scenes.json")).scenes.filter((s) => s.page_first).map((s) => s.id), ["C2-S2", "C2-S3", "C2-S8"]);
   is("where the archives have no film, the photo stays and none is planned", [by["C2-S6"].visual, by["C2-S6"].footage_query, J(P("archive-film.json")).films], ["archive_photo", undefined, []]);
   const aim = J(P("target.json")), { ideasOf, answerIdea } = await import(path.join(root, "tools/lib/target.mjs"));
   is("changes that would hurt the film are refused", [aim.changes.length, aim.dropped.map((d) => d.scene_id)], [0, ["C9-S9", "C2-S2", "C1-S2"]]);
@@ -1051,6 +1052,41 @@ async function sidesAndDives() {
 }
 
 // The one map that carries through a film: what is on it at each visit, and where the camera goes. Without drawing.
+// Evidence on its real page: a card gives way to the page its words stand on, once the film has it.
+async function evidence() {
+  const E = await import(path.join(root, "tools/lib/evidence.mjs")), { history, undo } = await import(path.join(root, "tools/lib/edit.mjs")), { checkAssets } = await import(path.join(root, "tools/lib/checks.mjs"));
+  is("a number is the same in figures and in words", ["$10 million", "ten million dollars ($10,000,000)", "two hundred and fifty thousand", "22 men, one two", "in 1903 and 1904", "seventy-six", "land and sea"].map((t) => [...E.valuesIn(t)]), [[1e7], [1e7], [250000], [22, 1, 2], [1903, 1904], [76], []]);
+  const terms = "shall pay ten million dollars ($10,000,000) in gold coin ... and an annual payment of two hundred and fifty thousand dollars";
+  is("a figure is found as the source prints it", [E.printed({ value: 1e7 }, terms).words, E.printed({ value: 250000 }, terms).words, E.printed({ value: 10 }, terms), E.printed({ value: 200 }, terms)], ["$10,000,000", "two hundred and fifty thousand dollars", null, null]);
+  is("a quotation has to be there word for word", [E.printed({ quote: "annual payment" }, terms).around, E.printed({ quote: "gold coin and an annual" }, terms), E.printed({ quote: "yearly payment" }, terms)], ["and an annual payment of two hundred and", null, null]);
+  // A small film: a treaty page, and cards that say what stands on it, or do not.
+  const dir = path.join(tmp, "evidence"), D = (...a) => path.join(dir, ...a), card = (id, line_id, on_screen_text, fact_ids, more = {}) => ({ id, line_id, starts_at: "", visual: "data_card", on_screen_text, fact_ids, page_first: true, ...more });
+  const L = (y, text) => ({ words: text.split(" ").map((t, i) => ({ text: t, box: [100 + i * 100, y, 190 + i * 100, y + 30] })) });
+  const treaty = { width: 1400, height: 1000, lines: [L(100, "The ten articles below are agreed"), L(200, "Bexland shall pay ten million crowns"), L(300, "in gold coin and hold the port"), L(400, "in perpetuity for ten years")] };
+  const scenes = [
+    { id: "A", line_id: "L1", starts_at: "", visual: "document", on_screen_text: ["Treaty of Bex, 1890"], quote: "hold the port", fact_ids: ["F1"], page_first: true },
+    card("B", "L2", ["10 million crowns", "In gold"], ["F1"]), card("C", "L3", ["'in perpetuity'"], ["F2"], { visual: "quote_card" }), card("D", "L4", ["30 years"], ["F1"]), card("E", "L5", ["4 million crowns"], ["F1", "F3", "F4"]),
+    card("F", "L6", ["'never again'"], ["F5"], { visual: "quote_card" }), { ...card("G", "L2", ["10 million crowns"], ["F1"]), page_first: undefined }, { id: "H", line_id: "L6", starts_at: "", visual: "document", asset_needed: "'The Port Act', 1891", quote: "x y z", on_screen_text: [], fact_ids: ["F5"], page_first: true }];
+  const fact = (id, claim, evidence, source) => ({ id, claim, evidence, source_ids: [source] }), source = (id, title, kind, scan_url = "") => ({ id, title, kind, url: `https://example.org/${id}`, scan_url });
+  const sheet = { sources: [source("S1", "Treaty of Bex", "primary_document"), source("S2", "The Port Act", "primary_document", "https://example.org/scan"), source("S3", "A letter", "scholarly")], facts: [fact("F1", "Bexland pays ten million crowns", "Bexland shall pay ten million crowns in gold coin", "S1"),
+    fact("F2", "The port is held for ever", "hold the port in perpetuity", "S1"), fact("F3", "The law allowed a price of up to four million", "not more than four million crowns", "S1"), fact("F4", "The company was paid four million crowns in full", "received four million crowns", "S3"), fact("F5", "The minister wrote it", "It shall happen never again", "S2")] };
+  const lines = [["L1", "They would hold the port."], ["L2", "The price was ten million crowns."], ["L3", "And it was theirs in perpetuity."], ["L4", "That is thirty years."], ["L5", "The company was paid four million crowns in full."], ["L6", "Never again, he wrote."]].map(([id, text]) => ({ id, text, fact_ids: [] }));
+  fs.mkdirSync(D("assets"), { recursive: true }); W(D("scenes.json"), { scenes }); W(D("facts.json"), sheet); W(D("lines.json"), lines); W(D("narration.txt"), ""); W(D("assets", "assets.json"), { A: { images: ["A.jpg"], credit: "Treaty of Bex. Public domain" } });
+  fs.writeFileSync(D("assets", "A.jpg"), "a page"); W(D("assets", "A.jpg.ocr.json"), treaty);
+  const by = () => Object.fromEntries(J(D("scenes.json")).scenes.map((s) => [s.id, s])), asset = (id) => J(D("assets", "assets.json"))[id], use = () => E.usePages(dir, { readPage: () => treaty });
+  is("only what stands on the page goes to it, and its own marks are put on", use(), [{ id: "A", page: null }, { id: "B", page: "A" }, { id: "C", page: "A" }]);
+  is("a card is the page now, under the page's own name", [by().B.visual, by().B.on_screen_text, asset("B").images, asset("B").credit], ["document", ["Treaty of Bex, 1890"], ["A.jpg"], "Treaty of Bex. Public domain"]);
+  is("the right ten is marked, as it is said", asset("B").highlights, [{ box: [400, 200, 690, 230], say: "ten million" }]);
+  is("two words are found by what stands around them", [asset("C").highlights, by().C.quote], [[{ box: [100, 400, 290, 430], say: "in perpetuity" }], "in perpetuity"]);
+  is("words the researcher put after a quotation do not hide it", [E.boxesOn(treaty, { words: "ten million crowns", around: "Bexland shall pay ten million crowns altogether, he says" })?.length, E.boxesOn(treaty, { words: "ten", around: "it was ten or so" })], [1, null]);
+  is("a number that was worked out stays on its card, and so does a film planned before this", [by().D.visual, by().G.visual], ["data_card", "data_card"]);
+  is("a figure is held to the fact the line tells, not to another with the same number", E.printedIn(scenes[4], lines[4], sheet).source.id, "S3");
+  is("nothing is done twice", use(), []);
+  undo(dir, history(dir).find((e) => e.id === "B").n); is("undone, it is a card again and stays one", [by().B.visual, use(), by().B.visual], ["data_card", [], "data_card"]);
+  const notes = E.pageNotes(dir); is("what has no page yet is listed, with where to look", [notes.map((n) => n.id), /The Port Act: https:\/\/example.org\/scan/.test(notes[0].text), /set in type/.test(notes[1].text)], [["F", "H"], true, true]);
+  is("and it is in the checks", checkAssets(dir).filter((c) => c.name === "Evidence is on its real page").map((c) => [c.level, c.step]), [["warn", "F"], ["warn", "H"]]);
+  is("a page that cannot be read changes nothing", (() => { W(D("scenes.json"), { scenes }); fs.rmSync(D("edits.jsonl")); W(D("assets", "assets.json"), { A: { images: ["A.jpg"], credit: "x" } }); return E.usePages(dir, { readPage: () => { throw new Error("no reader here"); } }); })(), []);
+}
 async function oneMap() {
   const o = await import(path.join(root, "tools/lib/onemap.mjs")), { travel } = await import(path.join(root, "remotion/src/onemap.ts")), { oneMapShot } = await import(path.join(root, "tools/assemble/plan.mjs")), { withColors } = await import(path.join(root, "tools/lib/sides.mjs")), { shown, refsOf, applyFixes } = await import(path.join(root, "tools/lib/onscreen.mjs"));
   const sides = withColors([{ name: "France", countries: ["France"], also: ["French", "Toulon"] }, { name: "Britain", countries: ["United Kingdom"], also: ["British"] }]), at = (name, lon, lat) => ({ name, lon, lat }), isle = at("Corsica", 9.1, 42.15), town = at("Bastia", 9.45, 42.7);
@@ -1454,7 +1490,7 @@ try {
   const ff = (...a) => sh("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", ...a]);
   const ready = Promise.all([ff("testsrc2=s=1200x900:r=1", "-frames:v", "1", P("photo.jpg")), ff("color=c=0xe8dfc8:s=1200x1600:r=1,drawbox=x=200:y=300:w=800:h=20:c=0x333333:t=fill,drawbox=x=200:y=715:w=800:h=20:c=0x333333:t=fill,drawbox=x=200:y=1100:w=600:h=20:c=0x333333:t=fill", "-frames:v", "1", P("page.jpg")),
     ff("testsrc=s=640x480:r=25:d=8", "-pix_fmt", "yuv420p", P("film.mp4"))]);
-  const apart = Promise.all([step("Code is valid", code), step("Small parts", parts), step("Git holds no media or keys", gitClean), step("Ideas and the news check", ideas)]);
+  const apart = Promise.all([step("Code is valid", code), step("Small parts", parts), step("Evidence on its page", evidence), step("Git holds no media or keys", gitClean), step("Ideas and the news check", ideas)]);
   await ready;
   if (await step("Script agent", script)) {
     await step("What was asked", asked);

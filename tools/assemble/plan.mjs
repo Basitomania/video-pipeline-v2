@@ -18,6 +18,7 @@ import { startRun } from "../lib/runlog.mjs";
 import { checkPlan } from "../lib/checks.mjs";
 import { PAUSE, cardsOf, mustCredit, nameOf } from "../lib/film.mjs";
 import { cardTimes, closerLook } from "../lib/viewing.mjs";
+import { usePages } from "../lib/evidence.mjs";
 import { colorMap, fillColor, sideIn, sidesOf, tints } from "../lib/sides.mjs";
 import { coverOf, heldAt, islandOf, labelSpot, landOf, momentsOf, onScreen, keyBox, placeColor, roomOf, shortDate, dateOf, visit, within as inside } from "../lib/onemap.mjs";
 
@@ -489,6 +490,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   fs.rmSync(pub, { recursive: true, force: true });
   fs.mkdirSync(path.join(pub, "maps"), { recursive: true });
   let chapterCards; try { chapterCards = cardsOf(project, args["chapter-cards"]); } catch (e) { console.error(e.message); process.exit(1); }
+  for (const { id, page } of usePages(project)) console.log(page ? `  ${id}: shown on its real page, the one of ${page}, and not on a card (Undo brings the card back)` : `  ${id}: its words are marked on the page`);
   const { clips, chapterList, total, cap, assets, assetDir, timeHighlights, timeSay, gaps } = buildPlan(project, { chapterCards });
   // The source behind each scene, for document cards that have no scan (shown as "text as published by").
   const factsFile = path.join(project, "facts.json");

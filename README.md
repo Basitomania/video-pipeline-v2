@@ -228,6 +228,21 @@ chapter with a long row of things to read is planned once more (one more scene p
 
 What is left shows in the script's checks and on Corrections until there is a cut, and in the plan's checks after that. It is advice, like the above.
 
+### Evidence on its real page
+
+What is quoted, and a number that is printed somewhere, is shown on the page it stands on with those words marked, and not as text on
+paper or on a dark ground (`tools/lib/evidence.mjs`, since Dec 2026):
+
+- **The planner** asks for a page wherever the narrator quotes something written or the point is a printed number. A card is for spoken words without a
+  written record, and for numbers no source prints: worked out, or put together from several sources.
+- **When the preview is updated**, a card whose words or figures stand on a page the film already has gives way to that page. All of them have to be on it, and a few
+  words or a number only count on a page of the source they are from. "$10 million" is also found as "ten million dollars". A page you add yourself gets its marks the same way.
+  Both are kept with your changes: Undo brings the card back, and it then stays. The on-screen fact-check reads such a shot again.
+- **A page that is missing** is listed on Corrections and before you approve the cut, with where to look for it. Until it is there the shot shows the words set in
+  type, and says so on screen. Add the page on Downloads, or show something else.
+
+A page takes a card's place, so there is no more to read than before. Films planned earlier keep the shots they have (their shots have no `page_first`).
+
 ### Your own changes
 
 Change pictures in the Studio or in `scenes.json`, and lines in the Studio or in `lines.json`. `scenes.plan.json` holds what the
