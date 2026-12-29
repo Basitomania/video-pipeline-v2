@@ -11,7 +11,7 @@ import { quotesSaid, unseenIn } from "./evidence.mjs";
 const J = (f, none) => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : none);
 const norm = (s) => String(s ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 const wordsIn = (s) => String(s ?? "").split(/[\s—–/]+/).filter((w) => norm(w));
-// A page that was read by a program has a stray sign at the end of a word here and there ("provocativei|").
+// A page that was read by a program has a stray sign at the end of a word here and there ("perpetuityi|").
 const alike = (a, b) => a === b || (Math.min(a.length, b.length) > 3 && (a.startsWith(b) || b.startsWith(a)));
 const holds = (whole, part) => { const a = wordsIn(part).map(norm), b = wordsIn(whole).map(norm); return a.length > 0 && b.some((_, i) => a.every((w, j) => alike(b[i + j] ?? "", w))); };
 const parts = (quote) => String(quote ?? "").split(/…|\.\.\./).map((x) => x.trim()).filter(Boolean);
@@ -34,7 +34,7 @@ export function saidOver(scenes, lines) {
   return out;
 }
 const SMALL = new Set("the a an of and or in on at to for by with from that this it its is are was were be been has have had not no as but his her their they he she we our which who will would shall should may".split(" "));
-const stems = (t) => new Set(wordsIn(t).map(norm).filter((w) => !SMALL.has(w) && (w.length > 2 || /\d/.test(w))).map((w) => w.match(/^\d+/)?.[0] ?? w.slice(0, 5)));   // "the 30th" is "November 30"
+const stems = (t) => new Set(wordsIn(t).map(norm).filter((w) => !SMALL.has(w) && (w.length > 2 || /\d/.test(w))).map((w) => w.match(/^\d+/)?.[0] ?? w.slice(0, 5)));   // "the 4th" is "March 4"
 const NAME = 6;   // words; a longer stretch says something, however many capitals it has
 const onlyName = (p) => { const w = wordsIn(p); return w.length > 1 && w.length <= NAME && w.every((x) => /^[^\p{L}]*\p{Lu}/u.test(x) || SMALL.has(norm(x))); };
 // `yours`: the shots whose marks you chose yourself. What they prove in other words is for you to say.

@@ -1,5 +1,5 @@
-// What happened lately was filmed, and the film is often free: armed forces, governments and the UN publish theirs. A film about 1971
-// that ends in this year's news (Dec 2026) looked for film ten times, and every time for 1971.
+// What happened lately was filmed, and the film is often free: armed forces, governments and the UN publish theirs. A film about
+// the past that ended in this year's news looked for film ten times, and every time for the past.
 //
 //   the film search  is told which lines tell of the last years, and looks for those events first (film.mjs)
 //   the checks       say when none of those shots shows real film and nobody looked for it (recentNotes)
