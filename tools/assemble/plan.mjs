@@ -549,8 +549,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       const name = `${c.sc.id}.footage.mp4`;
       fs.copyFileSync(path.join(assetDir, a.video), path.join(pub, name));
       const seconds = +execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path.join(pub, name)]).toString().trim();
-      const tag = a.film_label || (mustCredit(a.credit) ? "" : nameOf(a.credit)); // film always says what it is: "Period film: canal locks, Gatun, 1912"
-      footage = { file: name, seconds, ...(tag ? { label: tag } : {}) };
+      const tag = a.film_label || (a.modern || mustCredit(a.credit) ? "" : nameOf(a.credit)); // film always says what it is: "Period film: canal locks, Gatun, 1912"
+      footage = { file: name, seconds, ...(tag ? { label: tag } : {}), ...(a.modern ? { modern: true } : {}) };   // "modern": filmed lately; in black and white it would pass for old film
       visual = "footage";
     }
     if (visual === "board") {

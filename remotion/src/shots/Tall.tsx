@@ -40,6 +40,13 @@ export const TallPhoto: React.FC<Props> = ({ clip, t, D, src }) => {
 // Old film (4:3) at nearly its full width, over a dark blurred copy.
 export const TallFootage: React.FC<Props> = ({ clip, t, D, src }) => {
   const f = clip.footage!, rate = clamp(f.seconds / Math.max(D, 0.1), 0.5, 1), u = clamp(t / Math.max(D, 1), 0, 1), look = "grayscale(1) contrast(1.12) brightness(0.98)";
+  if (f.modern) return (
+    <AbsoluteFill style={{ background: "#0a0908", overflow: "hidden", opacity: ease(0, 0.3, t) }}>
+      <OffthreadVideo src={src(f.file)} muted playbackRate={rate} style={{ width: "100%", height: "100%", objectFit: "cover", filter: "brightness(1.12)", transform: `scale(${1 + 0.05 * u})` }} />
+      <Shade />
+      <TallName text={clip.text} label={clip.label} t={t} />
+    </AbsoluteFill>
+  );
   return (
     <AbsoluteFill style={{ background: "#0a0908", overflow: "hidden", opacity: ease(0, 0.3, t) }}>
       <OffthreadVideo src={src(f.file)} muted playbackRate={rate} style={{ position: "absolute", inset: -60, width: W + 120, height: H + 120, objectFit: "cover", filter: "grayscale(1) brightness(0.3) blur(26px)" }} />

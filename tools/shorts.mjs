@@ -21,8 +21,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { ROOT, checkRender } from "./lib/checks.mjs";
 import { PAGE_LOCK, saveLock } from "./lib/editor.mjs";
 import { mixAudio } from "./assemble/plan.mjs";
-import { LENGTH, checkShorts, fullScene, pageMarks, secondsOf, wordsOf } from "./lib/shorts.mjs";
-import { methodOf } from "./lib/shorts-methods.mjs";
+import { LENGTH, checkShorts, fullScene, heldOver, pageMarks, secondsOf, wordsOf } from "./lib/shorts.mjs";
+import { mapLook, methodOf } from "./lib/shorts-methods.mjs";
 import { folderOf, postOf, voiceOf } from "./lib/shorts-now.mjs";
 import { mustCredit } from "./lib/film.mjs";
 import { sidesOf } from "./lib/sides.mjs";
@@ -67,7 +67,7 @@ function build(s) {
   const free = (list, line) => list?.map((x) => (x.say && !heard(x.say, text[line] ?? "") ? { ...x, say: "" } : x));
   const scenes = s.scenes.map((c, n) => fullScene(s, c, n, source)).map((c) => ({ ...c,
     ...(c.map?.fills || c.map?.dive || c.map?.moment ? { map: { ...c.map, ...(c.map.fills ? { fills: free(c.map.fills, c.line_id) } : {}), ...(c.map.dive ? { dive: free([c.map.dive], c.line_id)[0] } : {}), ...(c.map.moment ? { moment: free([c.map.moment], c.line_id)[0] } : {}) } } : {}), ...(c.org?.highlights ? { org: { ...c.org, highlights: free(c.org.highlights, c.line_id) } } : {}) }))
-    .map((c) => (methodOf(s).bright && c.map ? { ...c, map: { ...c.map, bright: true, ...(c.from ? { label: "" } : {}) } } : c));   // a daylight map, for a method that asks for one; the heading it had in the film is about the film
+    .map((c) => mapLook(s, c));
   put(P("short.json"), { id: s.id, title: s.title, film: slug, ...(s.method ? { method: s.method } : {}) });
   if (sides.length) put(P("film.json"), { sides, ...(scenes.some((c) => c.map?.moment) ? { moments: listOf(film) } : {}) });   // the same colours as in the film, and the same dates on its one map
   put(P("lines.json"), s.lines);
@@ -76,7 +76,7 @@ function build(s) {
   // Pictures: each scene's own under its new name, and any a card, board or desk points to under the film's.
   const mine = {}, use = (id, as = id) => {
     const a = assets[id]; if (!a || mine[as]) return;
-    const said = scenes.find((c) => c.id === as), line = s.lines.find((l) => l.id === said?.line_id)?.text ?? "";
+    const said = scenes.find((c) => c.id === as), line = heldOver(s.lines, scenes, said);
     mine[as] = { ...a, ...pageMarks(said, a, line, heard), ...(said?.credit && mustCredit(a.credit) ? { credit: said.credit } : {}) };   // a shorter credit of its own fits the upright frame; one that is not shown stays whole
     for (const f of [...(a.images ?? []), ...(a.video ? [a.video] : [])]) if (has(F("assets", f))) link(F("assets", f), P("assets", f));
   };

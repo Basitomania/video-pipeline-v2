@@ -63,7 +63,7 @@ export type Clip = {
   city?: CitySpec | null;
   board?: BoardShot | null;
   backdrop?: { file: string; size: [number, number] | null; vivid?: boolean } | null;
-  footage?: { file: string; seconds: number; label?: string } | null;  // archive film for this scene (tools/assets/footage.mjs)
+  footage?: { file: string; seconds: number; label?: string; modern?: boolean } | null;  // archive film for this scene (tools/assets/footage.mjs); modern: filmed lately, so in colour and filling the frame
   post?: string | null;
   scene3d?: Scene3DSpec | null;  // address of a real social post captured by tools/assets/social.mjs
 };

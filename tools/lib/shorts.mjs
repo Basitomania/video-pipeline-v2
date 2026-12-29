@@ -3,6 +3,7 @@
 //
 // { "shorts": [{ "id": "S1", "title", "caption", "hashtags": ["#Panama"], "why",
 //     "method": "why",   how it was written, which sets its length and look (shorts-methods.mjs); none: "loop"
+//     "maps": "film",    the film's dark maps, which is what it gets without this, or "bright"
 //     "lines":  [{ "id": "S1-L1", "text", "fact_ids": ["F22"] }],
 //     "scenes": [{ "line_id": "S1-L1", "starts_at": "first words", "visual", "on_screen_text": [], "from": "C1-S3", ... }] }] }
 // "from" takes a film scene whole (its picture, page, map, 3D set...); anything the Short's scene says itself wins.
@@ -11,7 +12,7 @@
 // the film marks for other words can be marked for these: "marks": [{ "box": [x0, y0, x1, y1], "say": "ten miles wide" }].
 
 import { doubts, numbersIn, quotesIn } from "./claims.mjs";
-import { METHODS, isSignOff, methodOf } from "./shorts-methods.mjs";
+import { MAPS, METHODS, isSignOff, methodOf } from "./shorts-methods.mjs";
 export { numbersIn, quotesIn };
 
 // What the platforms take: YouTube Shorts are up to 180 s. How long a Short aims to be is its method's (shorts-methods.mjs).
@@ -45,6 +46,7 @@ export function checkShorts(shorts, film) {
     if (seen.has(s.id)) add("fail", "Name", "used twice"); seen.add(s.id);
     const sec = secondsOf(s), ids = new Set(s.lines.map((l) => l.id)), way = methodOf(s), aim = way.length;
     if (s.method && !Object.hasOwn(METHODS, s.method)) add("fail", "Method", `"${s.method}" is not one of ${Object.keys(METHODS).join(", ")}`);
+    if (s.maps !== undefined && !MAPS.includes(s.maps)) add("fail", "Maps", `"${s.maps}" is not one of ${MAPS.join(", ")}`);
     if (sec < aim.min - 5 || sec > aim.max) add("warn", "Length", `about ${sec.toFixed(0)} s (${wordsOf(s)} words); aim for ${aim.min} to ${aim.max} s`);
     if (s.title.length > LENGTH.title) add("fail", "Title", `${s.title.length} characters, over ${LENGTH.title}`);
     if (/[<>]/.test(s.title)) add("fail", "Title", "YouTube refuses < and >");
@@ -84,6 +86,10 @@ export function checkShorts(shorts, film) {
 
 // What is marked on a page a Short shows: its own marks, else the film's. One timed to words this Short does not say is
 // marked early on instead. `heard(say, line)`: is it said?
+export function heldOver(lines, scenes, scene) {   // the words of the line it is on, and of those after it with no picture of their own
+  const from = lines.findIndex((l) => l.id === scene?.line_id), next = scenes[scenes.indexOf(scene) + 1], to = next ? lines.findIndex((l) => l.id === next.line_id) : lines.length;
+  return from < 0 ? "" : lines.slice(from, Math.max(from + 1, to)).map((l) => l.text).join(" ");
+}
 export const pageMarks = (scene, asset, line, heard) => { const list = scene?.marks ?? asset.highlights; return list ? { highlights: list.map((h) => (Array.isArray(h) || heard(h.say, line) ? h : h.box)) } : {}; };
 
 const TALL_VIEWS = { study: { wide: "over", far: "over" }, warship: { wide: "bow", broadside: "bow", horizon: "bow" } };

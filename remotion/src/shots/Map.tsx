@@ -274,16 +274,19 @@ function mottle(ctx: CanvasRenderingContext2D) {
 }
 
 // Top left, in the style of a date stamp: a short gold rule, the map's title in capitals, the scene's notes beneath.
-export const MapStamp: React.FC<{ label: string; text: string[]; top: number; t: number; bright?: boolean }> = ({ label, text, top, t, bright }) => !!(label || text.length) && (
+export const MapStamp: React.FC<{ label: string; text: string[]; top: number; t: number; bright?: boolean }> = ({ label, text, top, t, bright }) => {
+  const big = bright || (TALL && !label);   // on a phone, notes with no title above them are the title
+  return !!(label || text.length) && (
   <div style={{ position: "absolute", left: TALL ? 60 : 72, top: TALL ? SAFE_TOP : top - 30, maxWidth: TALL ? 940 : undefined, opacity: ease(0.2, 0.9, t) }}>
     <div style={{ width: 36, height: 3, background: GOLD, marginBottom: 12 }} />
     {label && <div style={{ fontFamily: SANS, fontWeight: 700, fontSize: fs(22), letterSpacing: TALL ? 2 : 3.5, color: "#fff7ee", textTransform: "uppercase", textShadow: bright ? MAP.bright.shadow : "0 1px 8px #000" }}>{label}</div>}
     {text.map((s, i) => (
-      <div key={i} style={{ marginTop: i || !label ? 6 : 8, fontFamily: SANS, fontWeight: bright ? 700 : 500, fontSize: fs(bright ? 20 : 15), letterSpacing: TALL ? 1 : 2.5, color: bright ? "#fff7ee" : "#e6dfd2cc", textTransform: "uppercase",
+      <div key={i} style={{ marginTop: i || !label ? 6 : 8, fontFamily: SANS, fontWeight: big ? 700 : 500, fontSize: fs(big ? 20 : 15), letterSpacing: TALL ? 1 : 2.5, color: big ? "#fff7ee" : "#e6dfd2cc", textTransform: "uppercase",
         textShadow: bright ? MAP.bright.shadow : "0 1px 6px #000", opacity: ease(0.6 + i * 0.3, 1 + i * 0.3, t) }}>{s}</div>
     ))}
   </div>
-);
+  );
+};
 
 // A label beside a drawn line: small capitals on a dark strip, with the line's colour as a bar.
 export const Tag: React.FC<{ text: string; x: number; y: number; bar: string; opacity: number }> = ({ text, x, y, bar, opacity }) => (

@@ -7,6 +7,9 @@
 //
 // --method: how they are written, by name (tools/lib/shorts-methods.mjs): "why", the usual one, or "loop", the one before it.
 //
+//   --id S4 --about "what it tells" [--on "March 3, 2027"]   write that one Short and leave the others as they are; --on is the day
+//                                                          it goes out, the only one on which it may say "today"
+//
 // Run it once the film is settled: it reads facts.json, lines.json and scenes.json as they are now, hand edits included.
 // One call writes the Shorts; a second, which never saw the reasoning, checks every line against the facts and rewrites what
 // they do not carry. Then a first-time viewer reads each one, an editor closes what was left open from the same facts, and what
@@ -29,21 +32,32 @@ const argv = process.argv.slice(2), opt = (k) => { const i = argv.indexOf(k); re
 if (!opt("--project")) { console.error(`usage: shorts.mjs --project projects/<p> [--count 6] [--method ${Object.keys(METHODS).join("|")}] [--estimate]`); process.exit(1); }
 const project = path.resolve(opt("--project")), P = (f) => path.join(project, f), J = (f) => JSON.parse(fs.readFileSync(P(f), "utf8"));
 for (const f of ["facts.json", "lines.json", "scenes.json"]) if (!fs.existsSync(P(f))) { console.error(`No ${f} in ${opt("--project")}: the film's script comes first (tools/script-agent/run.mjs)`); process.exit(1); }
+// One Short on a subject of your own, put beside the others: they may be on YouTube already.
+const one = opt("--id"), about = opt("--about")?.trim(), day = opt("--on")?.trim();
+if (one !== undefined || about !== undefined || day !== undefined) {
+  const wrong = !/^S[1-9]\d*$/.test(one ?? "") ? "--id takes the name of one Short, such as S4" : !about || about.startsWith("--") ? `Say what ${one} tells: --about "..."` : argv.includes("--story") || argv.includes("--count") ? "--id writes one Short: leave out --count and --story" : day !== undefined && (!day || day.startsWith("--")) ? '--on takes the day it goes out, such as "March 3, 2027"' : "";
+  if (wrong) { console.error(wrong); process.exit(1); }
+}
 const lines = J("lines.json"), scenes = J("scenes.json").scenes, { facts } = J("facts.json");
 const method = opt("--method") ?? DEFAULT_METHOD, way = METHODS[method];
-let count, least; try { ({ count, least } = countFor(method, opt("--count"), lines.length)); } catch (e) { console.error(e.message); process.exit(1); }
+let count, least; try { ({ count, least } = countFor(method, one ? 1 : opt("--count"), lines.length)); } catch (e) { console.error(e.message); process.exit(1); }
 
 // The city, board and placeholders are left out: an aerial's stamp, a half-built board or an empty frame says little alone.
 const assets = fs.existsSync(P("assets/assets.json")) ? J("assets/assets.json") : {};
 const line = Object.fromEntries(lines.map((l) => [l.id, l.text]));
 const usable = scenes.filter((s) => ["document", "map", "scene3d", "org_chart", "timeline", "data_card", "quote_card"].includes(s.visual) || (["archive_photo", "archive_footage"].includes(s.visual) && (assets[s.id]?.images?.length || assets[s.id]?.video)));
 const pictures = usable.map((s) => ({ id: s.id, kind: s.visual, shows: s.asset_needed || s.map?.label || s.scene3d?.set || s.description, words: s.on_screen_text ?? [], over: (line[s.line_id] ?? "").slice(0, 140) }));
+// Pictures kept for this Short by name ("S4-harbour" in assets.json), which no film shot has.
+const own = one ? Object.keys(assets).filter((k) => k.startsWith(`${one}-`) && (assets[k].video || assets[k].images?.length)) : [];
+for (const id of own) pictures.push({ id, kind: assets[id].video ? "archive_footage" : "archive_photo", shows: assets[id].credit ?? "", words: [], over: `kept for this Short: use it, once${assets[id].label ? `, it already carries these words: ${assets[id].label}` : ""}` });
 const sheet = facts.map((f) => ({ id: f.id, claim: f.claim, when: f.when, evidence: f.evidence, confidence: f.confidence, disputed: f.disputed, note: f.note }));
 
 const words = `${Math.round(way.length.min * 2.45)} to ${Math.round((way.length.max - way.over) * 2.45)} words`;
 // The film's own question is what a Short leaves for the film.
 const question = fs.existsSync(P("script.json")) ? J("script.json").central_question ?? "" : "";
-const SYSTEM = PROMPTS[method].system, PROMPT = PROMPTS[method].prompt({ count, least, words, question, sheet, pictures, lines });
+const others = one && fs.existsSync(P("shorts.json")) ? J("shorts.json").shorts.filter((s) => s.id !== one) : [];
+const subject = one ? `\n\n<subject>\nThis one Short tells the following. The story is chosen; everything said above about how to tell it still holds.\n${about}${day ? `\nIt goes out on ${day}, and only then: in this Short you may say "today" for that day, and for no other.` : ""}${others.length ? `\nThese Shorts are out already. Tell none of their stories again:\n${others.map((s) => `- ${s.title}`).join("\n")}` : ""}\n</subject>` : "";
+const SYSTEM = PROMPTS[method].system, PROMPT = PROMPTS[method].prompt({ count, least, words, question, sheet, pictures, lines }) + subject;
 // The same question asked again, of the same facts, script and pictures: what was written for it is still good.
 const key = crypto.createHash("sha256").update(JSON.stringify([SYSTEM, PROMPT])).digest("hex").slice(0, 16);
 const draft = fs.existsSync(P("shorts.draft.json")) ? J("shorts.draft.json") : null, written = draft?.key === key ? ShortsPlan.parse(draft.shorts) : null;
@@ -79,10 +93,11 @@ if (!storyOnly) {
   }
   // ids the rest of the pipeline counts on, whatever the model called them; "same" keeps the film scene's own kind.
   shorts = plan.shorts.slice(0, count).map((s, i) => {
-    const id = `S${i + 1}`, as = Object.fromEntries(s.lines.map((l, k) => [l.id, `${id}-L${k + 1}`]));
+    const id = one ?? `S${i + 1}`, as = Object.fromEntries(s.lines.map((l, k) => [l.id, `${id}-L${k + 1}`]));
     return { id, ...(method === "loop" ? {} : { method }), title: s.title, why: s.why, caption: s.caption, hashtags: s.hashtags, lines: s.lines.map((l) => ({ id: as[l.id], text: l.text.trim(), fact_ids: l.fact_ids })),
       scenes: s.scenes.flatMap((c) => {
         if (!as[c.line_id]) { console.warn(`  ${id}: a picture on ${c.line_id}, which is not a line; left out`); return []; }
+        if (own.includes(c.from)) return [{ line_id: as[c.line_id], starts_at: c.starts_at, visual: "archive_photo", picture: c.from, on_screen_text: assets[c.from].label ? [] : c.on_screen_text.slice(0, 1) }];
         if (c.visual === "same" && !usable.some((u) => u.id === c.from)) { console.warn(`  ${id}: ${c.from || "no picture"} cannot be used; left out`); return []; }
         const photo = c.backdrop && known.has(c.backdrop) && assets[c.backdrop]?.images?.length ? { backdrop: c.backdrop } : {};
         return [{ line_id: as[c.line_id], starts_at: c.starts_at, ...(c.visual === "same" ? { from: c.from } : { visual: c.visual, ...photo }), on_screen_text: c.on_screen_text.slice(0, 3) }];
@@ -205,13 +220,14 @@ const changed = new Set((await Promise.all(reading.map(storyOf))).flat());
 if (changed.size) { console.log("Checking the rewritten lines against the facts"); rewritten += await factCheck("shorts-story-check", reading.filter((s) => s.lines.some((l) => changed.has(l.id))), changed); }
 
 for (const s of shorts) signOff(s);
+if (one) { const all = fs.existsSync(P("shorts.json")) ? J("shorts.json").shorts : [], at = all.findIndex((s) => s.id === one); if (at < 0) all.push(shorts[0]); else all[at] = shorts[0]; shorts = all; }
 if (fs.existsSync(P("shorts.json"))) {
   const stamp = new Date().toISOString().slice(0, 23).replace(/[:T.]/g, "-"), copy = `shorts.before-${stamp}.json`;
   fs.copyFileSync(P("shorts.json"), P(copy), fs.constants.COPYFILE_EXCL);
   console.log(`The earlier Shorts are kept as ${copy}`);
 }
 fs.writeFileSync(P("shorts.json"), JSON.stringify({ shorts }, null, 1)); fs.rmSync(P("shorts.draft.json"), { force: true }); fs.rmSync(STORY, { force: true });
-const problems = checkShorts(shorts, { facts, scenes, lines });
+const problems = checkShorts(shorts, { facts, scenes, lines, assets });
 for (const s of shorts) console.log(`${s.id}  ${s.title}: ${wordsOf(s)} words, about ${secondsOf(s).toFixed(0)} s, ${s.scenes.length} pictures`);
 for (const p of problems) console.warn(`  ${p.id} ${p.level}: ${p.name}: ${p.detail}`);
 log.checks(problems.length ? problems.map((p) => ({ name: `${p.id} ${p.name}`, ok: p.level !== "fail", level: p.level, detail: p.detail })) : [{ name: storyOnly ? "Story checked" : "Shorts written", ok: true, level: "ok", detail: `${(storyOnly ? told : shorts).length}` }]);

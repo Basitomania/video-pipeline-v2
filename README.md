@@ -485,6 +485,7 @@ cut is checked for a title card or black leader in its first three seconds (the 
 warning to move the segment.
 The clip plays in place of the scene's photo, pillarboxed if it is 4:3, in black and white with grain and a slow
 push, slowed (to half speed at most) if it is shorter than the scene, tagged with what it shows, and credited in `CREDITS.md`.
+Film of today is the exception: with `"modern": true` on its entry in `assets.json` it stays in colour, fills the frame and has no tag, so give the scene a line saying who, where and when.
 News footage from broadcasters is not searched: it is copyrighted, and using it is a fair-use call to make by hand.
 Two shots of one reel show different parts of it. Every download still waits for your approval, and every cut for a check
 of its contact sheet: the catalogue says what is in a reel, not at which minute.
@@ -888,6 +889,7 @@ Nothing is uploaded.
 
 ```bash
 node tools/script-agent/shorts.mjs --project projects/<slug> --estimate   # what writing them costs; without --estimate it writes them (paid). --count 4, --method loop
+node tools/script-agent/shorts.mjs --project projects/<slug> --id S4 --about "what it tells" --on "March 3, 2027" --estimate   # one more, or one again; the others stay as they are
 node tools/shorts.mjs --project projects/<slug> --list                    # check the words, lengths and the voice cost (free)
 node tools/shorts.mjs --project projects/<slug> --mock --plan             # hear them in the Studio's Preview with a free test voice, seconds
 node tools/shorts.mjs --project projects/<slug> --mock --draft            # the same as video files, half size
@@ -902,13 +904,17 @@ There are two ways to write them. Choose with `--method`, or on the Studio's Sho
 
 | `--method` | What it is | Length | How many |
 |---|---|---|---|
-| `why` (the usual one) | Something odd that is true, asked as a "why" and answered. Opens on a bright map, asks its question by the third line, ends on a short dry line, then "Subscribe for the history behind the news." | 60 to 100 s | 6, or 5 if the facts hold no more good stories |
-| `loop` (before Dec 2026) | One turning point, whose ending runs back into its first line. No question, no subscribe line, the film's dark maps | 30 to 45 s | 3 to 5, by the film's length |
+| `why` (the usual one) | Something odd that is true, asked as a "why" and answered. Opens on a map, asks its question by the third line, ends on a short dry line, then "Subscribe for the history behind the news." | 60 to 100 s | 6, or 5 if the facts hold no more good stories |
+| `loop` (before Dec 2026) | One turning point, whose ending runs back into its first line. No question, no subscribe line | 30 to 45 s | 3 to 5, by the film's length |
 
 `why` comes from what does well in geography Shorts on YouTube, read from public pages in December 2026. The numbers are in
 `tools/lib/shorts-methods.mjs`. They are view counts, which do not show how long people watched, so judge it by your own Shorts.
+A Short's maps look like the film's. For bright daylight maps instead, give that Short `"maps": "bright"`.
 Each Short keeps the name of its method in `shorts.json` and is checked by that method's rules; one without a name counts as `loop`.
 The instructions Claude gets are in `tools/script-agent/shorts-prompts.mjs`.
+Without `--id` a run writes the whole set anew (the old one is kept as `shorts.before-<time>.json`); once some are on YouTube, use
+`--id` with `--about`. `--on` is the day it goes out, for an anniversary. A picture in `assets.json` whose name starts with the Short's
+(`S4-harbour`) is offered to it, and its `"label"` is the line shown on it.
 
 - **The words and pictures** are in `projects/<slug>/shorts.json`, from the script agent (one call writes, a second checks
   every line against the facts) or by hand. A scene with `"from": "C1-S3"` takes that film scene whole: its photo, page,
