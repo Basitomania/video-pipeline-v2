@@ -3,10 +3,10 @@ import { AbsoluteFill, continueRender, delayRender } from "remotion";
 import * as THREE from "three";
 import type { ShotProps } from "./Cards";
 import type { MapSpec } from "../types";
-import { GOLD, MONO, SANS, clamp, ease } from "../theme";
+import { GOLD, MAP, MONO, SANS, clamp, ease } from "../theme";
 import { H, SAFE_TOP, TALL, W, fs } from "../size";
 import { caspian } from "../caspian";
-import { FILL, FillLabel, MapStamp, STYLE, Tag, dot, edgeAlpha, fillAlpha, fitSpan, own, placeSides, solid, tone } from "./Map";
+import { FILL, FillLabel, MapStamp, STYLE, Tag, dot, edgeAlpha, fillAlpha, fitSpan, own, partNames, placeSides, solid, tone } from "./Map";
 import { clipLine, clipRing, type P3 } from "../near";
 
 // A map shot as 3D relief: elevation tiles (plan.mjs copies them in) become a lit mesh, tinted in the
@@ -15,7 +15,7 @@ import { clipLine, clipRing, type P3 } from "../near";
 
 const COAST = 3; // metres treated as sea level: the source has a mesh of 0-1 m values in shallow water
 const MAX_VERTS = 1.6e6;
-const BG = "#080909";
+const BG = "#080909", HAZE = "#a9cfdc";   // what is behind the land: night, or the haze of a daylight map
 
 type World = { lakes: number[][][]; lake_years?: number[]; borders: number[][][]; fills?: number[][][][] };
 type Mesh = { elev: Float32Array; w: number; h: number; geo: THREE.BufferGeometry; upm: number };
@@ -28,16 +28,21 @@ float noise2(vec2 p) {
   vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash2(i), hash2(i + vec2(1, 0)), u.x), mix(hash2(i + vec2(0, 1)), hash2(i + vec2(1, 1)), u.x), u.y);
 }
+uniform float bright;
 vec3 tint(float e, vec2 p) {
   vec3 land = mix(hex(86.,85.,80.), hex(104.,102.,96.), smoothstep(0.0, 300.0, e));
   land = mix(land, hex(126.,123.,116.), smoothstep(300.0, 1500.0, e));
   land = mix(land, hex(150.,147.,140.), smoothstep(1500.0, 3500.0, e));
+  vec3 day = mix(hex(196.,176.,126.), hex(214.,193.,142.), smoothstep(0.0, 300.0, e));
+  day = mix(day, hex(186.,150.,104.), smoothstep(300.0, 1500.0, e));
+  land = mix(land, mix(day, hex(238.,228.,208.), smoothstep(1500.0, 3500.0, e)), bright);
   float m = noise2(p * 0.012) * 0.6 + noise2(p * 0.05) * 0.4;
   land *= 0.86 + 0.24 * m;
   vec3 sea = mix(hex(22.,24.,26.), hex(11.,12.,13.), smoothstep(0.0, -400.0, e));
+  sea = mix(sea, mix(hex(58.,146.,176.), hex(24.,88.,120.), smoothstep(0.0, -400.0, e)), bright);
   vec3 c = mix(sea, land, smoothstep(-2.0, 2.0, e));
   float w = fwidth(e) * 1.2;
-  return mix(c, hex(58.,57.,54.), (1.0 - smoothstep(0.0, w, abs(e))) * 0.6);
+  return mix(c, mix(hex(58.,57.,54.), hex(255.,246.,220.), bright), (1.0 - smoothstep(0.0, w, abs(e))) * 0.6);
 }`;
 
 const meshes: Record<string, Promise<Mesh>> = {};
@@ -103,15 +108,16 @@ function loadMesh(m: MapSpec, src: (f: string) => string): Promise<Mesh> {
 }
 
 type Gl = { renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; fog: THREE.Fog };
-function makeGl(canvas: HTMLCanvasElement, mesh: Mesh): Gl {
+function makeGl(canvas: HTMLCanvasElement, mesh: Mesh, bright: boolean): Gl {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
   renderer.setSize(W, H, false);
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(BG);
-  const fog = new THREE.Fog(BG, 500, 1150);
+  scene.background = new THREE.Color(bright ? HAZE : BG);
+  const fog = new THREE.Fog(bright ? HAZE : BG, 500, 1150);
   scene.fog = fog;
   const mat = new THREE.MeshLambertMaterial();
   mat.onBeforeCompile = (sh) => {
+    sh.uniforms.bright = { value: bright ? 1 : 0 };
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute float elev;\nvarying float vElev;\nvarying vec2 vGround;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvElev = elev;\nvGround = position.xz;");
     sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vElev;\nvarying vec2 vGround;\n" + TINT)
@@ -120,12 +126,12 @@ function makeGl(canvas: HTMLCanvasElement, mesh: Mesh): Gl {
   scene.add(new THREE.Mesh(mesh.geo, mat));
   const sun = new THREE.DirectionalLight("#f4f0e8", 2.7);
   sun.position.set(-1, 0.9, -0.8); // north-west light, the cartographic convention
-  scene.add(sun, new THREE.HemisphereLight("#d9d8d3", "#1b1a18", 0.85));
+  scene.add(sun, new THREE.HemisphereLight("#d9d8d3", bright ? "#8f8468" : "#1b1a18", bright ? 1.5 : 0.85));
   return { renderer, scene, camera: new THREE.PerspectiveCamera(30, W / H, 1, 20000), fog };
 }
 
 export const TerrainShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
-  const m = clip.map!, T = m.terrain!;
+  const m = clip.map!, T = m.terrain!, hue = m.bright ? MAP.bright : MAP.dark, back = m.bright ? HAZE : BG;
   const period = !!m.year && m.year < 1995;
   const [mesh, setMesh] = useState<Mesh | null>(null);
   const [world, setWorld] = useState<World | null>(null);
@@ -179,7 +185,7 @@ export const TerrainShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
 
   useEffect(() => {
     if (!mesh || !world || !canvas.current || !overlay.current) return;
-    gl.current ??= makeGl(canvas.current, mesh);
+    gl.current ??= makeGl(canvas.current, mesh, !!m.bright);
     const { renderer, scene, camera: cam, fog } = gl.current;
     place(cam);
     fog.near = dist * 1.2; fog.far = dist * 2.8;
@@ -216,9 +222,9 @@ export const TerrainShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
       clipRing(r.map(([lon, lat]) => eye(lon, lat, 0.3)), near).map(onto).forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
       ctx.closePath();
     });
-    ctx.fillStyle = "#121314"; ctx.fill("evenodd"); ctx.strokeStyle = "#3a3936"; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = m.bright ? hue.lake : "#121314"; ctx.fill("evenodd"); ctx.strokeStyle = m.bright ? hue.shore : "#3a3936"; ctx.lineWidth = 1; ctx.stroke();
     if (!period) {
-      ctx.setLineDash([7, 6]); ctx.strokeStyle = "#c9c3b566"; ctx.lineWidth = 1.6;
+      ctx.setLineDash([7, 6]); ctx.strokeStyle = hue.border; ctx.lineWidth = 1.6;
       for (const b of world.borders) for (const r of runs(b, 0.5)) { stroke(r); ctx.stroke(); }
       ctx.setLineDash([]);
     }
@@ -279,7 +285,7 @@ export const TerrainShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
     });
   });
 
-  if (!mesh || !world) return <AbsoluteFill style={{ background: BG }} />;
+  if (!mesh || !world) return <AbsoluteFill style={{ background: back }} />;
   // Labels are placed with this frame's camera (the same placement the effect above renders with).
   const cam = gl.current?.camera ?? new THREE.PerspectiveCamera(30, W / H, 1, 20000);
   place(cam);
@@ -287,10 +293,10 @@ export const TerrainShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
   const ty = clip.chapter ? 250 : 90;
 
   return (
-    <AbsoluteFill style={{ background: BG, opacity: ease(0, 0.5, t) }}>
+    <AbsoluteFill style={{ background: back, opacity: ease(0, 0.5, t) }}>
       <canvas ref={canvas} width={W} height={H} style={{ position: "absolute", inset: 0 }} />
       <canvas ref={overlay} width={W} height={H} style={{ position: "absolute", inset: 0 }} />
-      <AbsoluteFill style={{ background: "radial-gradient(ellipse at 50% 45%, transparent 45%, #000000e0 100%)" }} />
+      <AbsoluteFill style={{ background: `radial-gradient(ellipse at 50% 45%, transparent 45%, ${m.bright ? hue.edge : "#000000e0"} 100%)` }} />
       <svg width="100%" height="100%" style={{ position: "absolute", opacity: 0.08 }}>
         <filter id="tgrain"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" stitchTiles="stitch" /></filter>
         <rect width="100%" height="100%" filter="url(#tgrain)" />
@@ -304,14 +310,14 @@ export const TerrainShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
       {labels.regions.map((r, i) => (
         <div key={`r${i}`} style={{ position: "absolute", left: r.x, top: r.y, transform: "translate(-50%, -50%)", whiteSpace: "nowrap", opacity: r.a * (r.water ? 0.7 : 0.82),
           fontFamily: SANS, fontWeight: r.water ? 500 : 600, fontSize: fs(r.water ? 17 : 22), letterSpacing: r.water ? 5 : 9, textTransform: "uppercase",
-          color: r.water ? "#a9a8a2" : tone(r) ?? "#ece6da", textShadow: "0 1px 8px #000000cc" }}>{r.name}</div>
+          color: r.water ? hue.water : tone(r) ?? "#ece6da", textShadow: m.bright ? hue.shadow : "0 1px 8px #000000cc" }}>{r.name}</div>
       ))}
       {labels.places.map((p, i) => (
         <div key={`p${i}`} style={{ position: "absolute", top: p.y - fs(22) * 0.68, ...(p.left ? { right: W - p.x + 20 } : { left: p.x + 20 }), opacity: p.a, whiteSpace: "nowrap",
-          fontFamily: SANS, fontWeight: TALL ? 700 : 600, fontSize: fs(22), letterSpacing: TALL ? 1 : 3, textTransform: "uppercase", color: "#f4efe6", textShadow: "0 0 8px #000, 0 1px 3px #000" }}>{p.name}</div>
+          fontFamily: SANS, fontWeight: TALL ? 700 : 600, fontSize: fs(22), letterSpacing: TALL ? 1 : 3, textTransform: "uppercase", color: "#f4efe6", textShadow: hue.shadow }}>{p.name}</div>
       ))}
       {labels.lines.map((l, i) => <Tag key={`l${i}`} text={l.text} x={l.x} y={l.y} bar={l.color} opacity={l.a} />)}
-      <MapStamp label={m.label} text={clip.text.slice(0, 2)} top={ty} t={t} />
+      <MapStamp label={m.label} text={clip.text.slice(0, 2)} top={ty} t={t} bright={m.bright} />
       <div style={{ position: "absolute", ...(TALL ? { left: 60, top: SAFE_TOP - 50 } : { right: 46, top: clip.credit ? 80 : 34 }), padding: "6px 12px", background: "#0b0b0ac0", fontFamily: MONO, fontSize: TALL ? 17 : 13,
         letterSpacing: TALL ? 0 : 1.5, color: "#c9d6d6", textTransform: "uppercase" }}>{T.credit}</div>
     </AbsoluteFill>
@@ -325,6 +331,7 @@ function layout(m: MapSpec, t: number, P: (lon: number, lat: number, lift?: numb
     const [x, y, z] = P(p.lon, p.lat, 0.5);
     return { name: p.name, x, y: y + sides[i].dy, left: sides[i].left ?? x > W * (TALL ? 0.55 : 0.72), a: z < 1 ? ease(0.3 + i * 0.25, 0.7 + i * 0.25, t) : 0 };
   });
+  if (TALL) partNames(m, W / (fitSpan(m, 1920, 1080) * 1.35), places);
   const boxes = places.map((p) => ({ x0: p.left ? p.x - 30 - p.name.length * 17 : p.x - 15, x1: p.left ? p.x + 15 : p.x + 30 + p.name.length * 17, y0: p.y - 26, y1: p.y + 20 }));
   const regions = (m.regions ?? []).map((r, i) => {
     const water = /\b(sea|ocean|gulf|bay|strait|channel)\b/i.test(r.name);

@@ -93,12 +93,12 @@ const board = {
     { scene_id: "C1-S1", set: "study", view: "wide", people: true, shot: "wide", date: "18 November 1903", place: "Washington" }],
 };
 
-const thumb = (id, layout, lines, extra) => ({ id, layout, lines, accent: 0, side: "left", color: "red", why: "test", fact_ids: ["F1"], ...extra });
+const thumb = (id, layout, lines, extra) => ({ id, layout, lines, accent: 0, side: "left", color: "red", pins: [], why: "test", fact_ids: ["F1"], ...extra });
 const upload = {
   search: { phrase: "canal treaty", why: "test" },
   titles: ["Test title one", "Test title two", "Test title three"].map((text) => ({ text, why: "test", fact_ids: ["F1"] })),
   thumbnails: [thumb("A", "person", ["WHO SIGNED"], { person: "C1-S3", ground: "C1-S3" }), // WRONG: C1-S3 is a map, not a person
-    thumb("B", "scene", ["TEN MILES"], { ground: "C2-S7" }), thumb("C", "document", ["FOREVER?"], { page: "C2-S2" })],
+    thumb("B", "scene", ["TEN MILES"], { ground: "C2-S7", pins: ["Nowhere"] }), thumb("C", "document", ["FOREVER?"], { page: "C2-S2" })],
   description: { hook: "A test film.", body: ["It is made by npm test."] }, hashtags: ["#Test"], tags: ["test"], pinned_comment: "Did it pass?",
   extra_chapters: [{ line_id: "C2-L3", title: "The price" }, { line_id: "C2-L6", title: "The handover" }, { line_id: "C9-L9", title: "Nowhere" }],
 };
@@ -152,7 +152,7 @@ const STAGES = [
   ["film-read", (s, p) => s.includes("archive producer") && p.startsWith("For each subject"), (p) => { const list = JSON.parse(p.match(/^\[\{"film".*\]$/m)[0]), read = (title, shows, quote, place = "", name = "") => ({ subject: "T1", film: list.find((x) => x.title === title)?.film ?? 99, shows, quote, place, name, what: title });
     return { films: [read("The battle of the canal", "staged", "The battle of the canal"), read("Scenes", "event", "the first ship through"), read("Opening of the Panama Canal", "event", "Opening of the Panama Canal"), read("Panama Canal locks", "event", "rises in the lock", "Gatun", "canal locks"), read("Canal at work, 1912", "period", "Canal at work")] }; }], // WRONG: "Scenes" has no such words, and the locks were filmed two years before the opening
   // The second time it is asked, the same plan comes back, unless $SELFTEST_AGAIN asks for a better one.
-  ["scenes", (s, p) => p.startsWith("Plan the pictures"), (p) => ({ scenes: process.env.SELFTEST_AGAIN && p.includes("<first_plan>") ? scenes.C2.map((s) => (["C2-S4", "C2-S8"].includes(s.id) ? { ...s, visual: "archive_photo", asset_needed: "The canal", asset_query: "canal" } : s)) : p.includes("chapter C1 ") ? scenes.C1 : process.env.SELFTEST_REPLAN ? replanned() : process.env.SELFTEST_FILM ? filmed() : scenes.C2 })],
+  ["scenes", (s, p) => p.startsWith("Plan the pictures"), (p) => ({ scenes: p.includes("words whose page is not on screen: “in perpetuity” in C2-L1, during C2-S1 (S1,") ? [scenes.C2[0], scene("C2-S9", "C2-L1", "It was signed away", "document", { on_screen_text: ["Treaty, 1903"], asset_needed: "'Treaty text', 1903", asset_query: "treaty text 1903", quote: "in perpetuity", fact_ids: ["F3"] }), ...scenes.C2.slice(1)] : process.env.SELFTEST_AGAIN && p.includes("<first_plan>") ? scenes.C2.map((s) => (["C2-S4", "C2-S8"].includes(s.id) ? { ...s, visual: "archive_photo", asset_needed: "The canal", asset_query: "canal" } : s)) : p.includes("chapter C1 ") ? scenes.C1 : process.env.SELFTEST_REPLAN ? replanned() : process.env.SELFTEST_FILM ? filmed() : scenes.C2 })],
   ["continuity", (s) => s.includes("You are the story editor"), () => ({ plants: [{ what: "Panama", status: "lands", plant_line: "C1-L3", payoff_line: "C2-L6" }] })],
   ["board", (s) => s.includes("choosing its special shots"), () => (process.env.SELFTEST_FILM ? { ...board, footage: [{ scene_id: "C2-S8", film: "A2" }, { scene_id: "C1-S2", film: "A2" }, { scene_id: "C2-S6", film: "A1" }] } : board)], // WRONG: the same reel twice, and a shot that plays film already
   // With $SELFTEST_TARGET a change that may be made; otherwise only ones that may not.

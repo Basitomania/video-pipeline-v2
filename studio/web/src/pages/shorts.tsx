@@ -4,15 +4,17 @@ import { ChevronDown, FolderOpen, LoaderCircle, Play } from "lucide-react";
 import { cn } from "cn";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { api, refresh, useJobs, useShorts, type Job, type Project, type Short, type Up } from "@/lib/api";
+import { api, refresh, useJobs, useShorts, type Job, type Project, type Short, type ShortMethod, type Up } from "@/lib/api";
 import { ago, kind, many } from "@/lib/format";
 import { settled, useUnsaved } from "@/lib/leave";
 import { CopyButton, Empty, Loading, Notes, Oops, Page, State } from "@/parts/bits";
 import { EditorCheck } from "@/parts/editor";
-import { RunButton } from "@/parts/run";
+import { RunButton, useRun } from "@/parts/run";
 import { MarkUploaded, OnYouTube, UploadFile } from "@/parts/upload";
 import { HistorySheet } from "@/pages/script";
 
@@ -99,16 +101,32 @@ function FilmTitle({ slug, title, titles, chosen }: { slug: string; title: strin
     {titles.filter((x) => x !== t).length > 0 && <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">{titles.filter((x) => x !== t).map((x) => <button key={x} type="button" onClick={() => setT(x)} className="text-left text-[13px] text-muted-foreground underline underline-offset-2 hover:text-foreground">{x}</button>)}</div>}</form>;
 }
 
+// How they are written, and how many. Nothing starts here: the price comes next, with its own yes.
+function WriteShorts(o: { slug: string; methods?: ShortMethod[]; children: ReactNode; variant?: "ghost" }) {
+  // The pages can be newer than the Studio that is running.
+  return o.methods?.length ? <WriteDialog {...o} methods={o.methods} /> : <p className="text-[13px] text-muted-foreground">Restart the Studio to write Shorts: it is older than this page.</p>;
+}
+function WriteDialog({ slug, methods, children, ...rest }: { slug: string; methods: ShortMethod[]; children: ReactNode; variant?: "ghost" }) {
+  const run = useRun(), { data: jobs } = useJobs(), [open, setOpen] = useState(false), [asking, setAsking] = useState(false), [method, setMethod] = useState(methods[0].id), [count, setCount] = useState("usual"), m = methods.find((x) => x.id === method) ?? methods[0];
+  const busy = jobs?.some((j) => j.project === slug && j.action === "write-shorts" && ["queued", "running"].includes(j.state));
+  const see = async () => { setAsking(true); try { await run(slug, "write-shorts", { method: m.id, ...(count === "usual" ? {} : { count: Number(count) }) }); setOpen(false); } finally { setAsking(false); } };
+  return <Dialog open={open} onOpenChange={setOpen}><DialogTrigger asChild><Button {...rest} disabled={busy}>{busy && <LoaderCircle className="animate-spin" />}{busy ? "Being written" : children}</Button></DialogTrigger>
+    <DialogContent className="sm:max-w-[520px]"><DialogHeader><DialogTitle>Write Shorts</DialogTitle><DialogDescription>Claude writes them from this film’s checked facts. You see the price before anything is paid for.</DialogDescription></DialogHeader>
+      <fieldset className="grid gap-2"><legend className="mb-2 text-sm font-medium">How they are told</legend>{methods.map((x) => <label key={x.id} className={cn("flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2.5 has-focus-visible:ring-2 has-focus-visible:ring-ring", x.id === m.id && "border-foreground/50 bg-well")}><input type="radio" name="method" value={x.id} checked={x.id === m.id} onChange={() => { setMethod(x.id); setCount("usual"); }} className="mt-1 accent-current" /><span className="min-w-0"><span className="block font-medium">{x.name}</span><span className="block text-[13px] text-muted-foreground">{x.about}</span></span></label>)}</fieldset>
+      <div className="grid gap-1.5"><Label htmlFor="how-many">How many</Label><Select value={count} onValueChange={setCount}><SelectTrigger id="how-many" className="w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="usual">{m.usual}, as the film allows</SelectItem>{Array.from({ length: m.most }, (_, i) => <SelectItem key={i} value={String(i + 1)}>{i + 1}</SelectItem>)}</SelectContent></Select></div>
+      <DialogFooter><Button variant="ghost" onClick={() => setOpen(false)}>Not now</Button><Button disabled={asking} onClick={() => void see()}>{asking && <LoaderCircle className="animate-spin" />}See the price</Button></DialogFooter></DialogContent></Dialog>;
+}
+
 export function Shorts({ p, sel, go }: { p: Project; sel: string | null; go: (id: string | null) => void }) {
   const q = useShorts(p.slug), { data: jobs } = useJobs(); useEffect(() => { if (sel) document.getElementById(`short-${sel}`)?.scrollIntoView({ block: "start" }); }, [sel, !q.data]); // eslint-disable-line
   if (q.isError) return <Oops error={q.error} retry={() => void q.refetch()} />; if (!q.data) return <Loading />;
-  const { shorts, ready, title, titles, chosen, words } = q.data, idle = shorts.filter((s) => !workOn(jobs, p.slug, s.id));
+  const { shorts, methods, ready, title, titles, chosen, words } = q.data, idle = shorts.filter((s) => !workOn(jobs, p.slug, s.id));
   // More than one waits for the same thing: do it for all of them at once.
   const all = (on: Short["next"], action: string, label: (n: number) => string): ReactNode => { const l = idle.filter((s) => s.next === on); return l.length > 1 && <RunButton key={on} project={p.slug} action={action} params={{ shorts: l.map((s) => s.id).join(",") }} variant="outline">{label(l.length)}</RunButton>; };
   return (
-    <Page title="Shorts" note="Upright videos of 30 to 45 seconds for YouTube Shorts, Reels and TikTok, each telling a story of its own from this film’s checked facts. Upload the film first, then set it as each Short’s “Related video”: links in a Short cannot be clicked."
-      actions={shorts.length > 0 && <>{all("try", "try-shorts", (n) => `Hear all ${n} for free`)}{all("record", "voice-shorts", (n) => `Approve and record all ${n}`)}{all("render", "render-shorts", (n) => `Render all ${n}`)}<HistorySheet slug={p.slug} /><RunButton project={p.slug} action="write-shorts" params={{ count: 3 }} variant="ghost">Write new ones</RunButton></>}>
-      {!shorts.length ? <Empty title="No Shorts yet" action={ready && <RunButton project={p.slug} action="write-shorts" params={{ count: 3 }}>See what three cost</RunButton>}>{ready ? "Claude writes them from this film’s facts and pictures, then checks every line. You hear and see each one before you pay for its voice." : "They are made from the film’s facts and pictures, so the script comes first."}</Empty>
+    <Page title="Shorts" note="Upright videos for YouTube Shorts, Reels and TikTok, each telling a story of its own from this film’s checked facts. Upload the film first, then set it as each Short’s “Related video”: links in a Short cannot be clicked."
+      actions={shorts.length > 0 && <>{all("try", "try-shorts", (n) => `Hear all ${n} for free`)}{all("record", "voice-shorts", (n) => `Approve and record all ${n}`)}{all("render", "render-shorts", (n) => `Render all ${n}`)}<HistorySheet slug={p.slug} /><WriteShorts slug={p.slug} methods={methods} variant="ghost">Write new ones</WriteShorts></>}>
+      {!shorts.length ? <Empty title="No Shorts yet" action={ready && <WriteShorts slug={p.slug} methods={methods}>Write Shorts</WriteShorts>}>{ready ? "Claude writes them from this film’s facts and pictures, then checks every line. You hear and see each one before you pay for its voice." : "They are made from the film’s facts and pictures, so the script comes first."}</Empty>
         : <>{words && <FilmTitle slug={p.slug} title={title} titles={titles} chosen={chosen} />}<div className="divide-y">{shorts.map((s) => <Row key={s.id} slug={p.slug} s={s} film={p.online?.film} open={sel === s.id} show={() => go(sel === s.id ? null : s.id)} />)}</div></>}
     </Page>
   );

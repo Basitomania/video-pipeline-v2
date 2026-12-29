@@ -11,13 +11,14 @@ import { NoteCard } from "@/parts/notes";
 import { CheckNow } from "@/parts/checks";
 import { ScreenNote } from "@/parts/right";
 import { RunButton } from "@/parts/run";
+import { StillTrue } from "@/parts/still";
 
 // C2-L17 and C2-S4 lead to the line or the shot.
 export const Linked = ({ slug, children }: { slug: string; children: string }): ReactNode => children.split(/\b(C\d+-[LS]\d+[a-z]?)\b/).map((t, i) => i % 2 ? <Link key={i} href={`/film/${slug}/${t.includes("-L") ? "script" : "storyboard"}/${t}`} className="underline underline-offset-2 hover:text-foreground">{t}</Link> : t);
 const settle = async (slug: string, text: string, back = false) => { try { await api(`/projects/${slug}/settle`, "POST", { text, back }); await refresh(slug); toast.success(back ? "Back on the list" : "Dealt with"); } catch (e) { toast.error((e as Error).message); } };
 const ACT: Record<string, string> = { "check-screen": "See what it costs", "check-news": "See what it costs", "check-lines": "See what it costs" };
 
-// Something a check found. What can be mistaken has "This is right"; what only you can judge has "Dealt with".
+// Something a check found. What can be mistaken has "This is right", a line about today "Still true"; what only you can judge has "Dealt with".
 export function Found({ slug, x }: { slug: string; x: Wrong }) {
   const [open, setOpen] = useState(false);
   if (x.path) return <ScreenNote slug={slug} scene={(x.line ?? x.scene)!} path={x.path} level={x.level} says={x.text} line={!!x.line} shot />;
@@ -26,7 +27,7 @@ export function Found({ slug, x }: { slug: string; x: Wrong }) {
     <div className="flex gap-2 text-[13px] leading-snug"><I aria-label={x.level === "fail" ? "To fix" : "To check"} className={cn("mt-0.5 size-3.5 shrink-0", x.level === "fail" ? "text-fail" : x.level === "warn" ? "text-warn" : "text-muted-foreground")} />
       <div className="min-w-0 flex-1"><p className="max-w-[76ch] break-words">{x.line && <b className="font-medium">{x.line} </b>}<Linked slug={slug}>{x.read ? `${many(x.read.length, "remark")} the fact-checker left beside the script` : plain(x.text)}</Linked></p>
         {open && <ul className="mt-2 max-w-[76ch] divide-y border-y text-muted-foreground">{x.read!.map((r, i) => <li key={i} className="py-2"><Link href={`/film/${slug}/script/${r.line}`} className="mr-2 font-medium text-foreground underline underline-offset-2">{r.line}</Link>{r.text}</li>)}</ul>}
-        <div className="mt-1.5 flex flex-wrap gap-2">{x.read && <Button size="xs" variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Hide them" : "Read them"}</Button>}{x.act && <RunButton project={slug} action={x.act} size="xs" variant="outline">{ACT[x.act] ?? "Do it"}</RunButton>}{to && <Button asChild size="xs" variant="outline"><Link href={`/film/${slug}/${to}`}>{x.line ? "See the line" : "See the shot"}</Link></Button>}{x.done && <Button size="xs" variant="outline" onClick={() => void settle(slug, x.text)}><Check />Dealt with</Button>}</div></div></div>
+        {x.news && x.line ? <StillTrue slug={slug} id={x.line}><Button asChild size="xs" variant="ghost"><Link href={`/film/${slug}/${to}`}>See the line</Link></Button></StillTrue> : <div className="mt-1.5 flex flex-wrap gap-2">{x.read && <Button size="xs" variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Hide them" : "Read them"}</Button>}{x.act && <RunButton project={slug} action={x.act} size="xs" variant="outline">{ACT[x.act] ?? "Do it"}</RunButton>}{to && <Button asChild size="xs" variant="outline"><Link href={`/film/${slug}/${to}`}>{x.line ? "See the line" : "See the shot"}</Link></Button>}{x.done && <Button size="xs" variant="outline" onClick={() => void settle(slug, x.text)}><Check />Dealt with</Button>}</div>}</div></div>
   );
 }
 

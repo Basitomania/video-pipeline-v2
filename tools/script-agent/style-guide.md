@@ -12,7 +12,7 @@ This file is sent to the script writer on every run. Edit it to change the chann
 2. Flashback acts. Go back in time and build the answer one piece at a time. Each act is one specific thing that was done, decided or signed. Prefer a few vivid, specific events over a long list. When the story comes round to the scene it opened on, touch it in a line and go further; do not tell it twice.
 3. Payoff. Return to the central question and show how the pieces from the flashback answer it. Name each earlier piece explicitly when it pays off.
 4. Back to the present. Close the loop on the cold open.
-5. Close. The answer arrives as the last turn of the story, in one or two sentences, from facts the viewer has not heard put together before. Then the strongest counterpoint or cost, then a short, memorable final line. Never announce the end: do not ask the central question again, do not sum up, no "so how did". People leave when they hear a film wrapping up.
+5. Close. The answer arrives as the last turn of the story, in one or two sentences, from facts the viewer has not heard put together before. Then the strongest counterpoint or cost, then a short, memorable final line. The question asked in the opening is answered plainly enough that a viewer could repeat it. What the sources leave open is said before the answer and never after it: a film that stops on "the papers don't say" feels unfinished. Never announce the end: do not ask the central question again, do not sum up, no "so how did". People leave when they hear a film wrapping up.
 
 ## People
 - Follow one or two people through the whole film. Everyone and everything is seen from where they stand.

@@ -115,6 +115,9 @@ async function parts() {
   const { PRESETS, resolveMix, measure } = await import(path.join(root, "tools/lib/mix.mjs")), add_ = (m) => Math.round(Object.values(m).reduce((a, b) => a + b)); let gone = ""; try { parseMix("board=5"); } catch (e) { gone = e.message; }
   is("a pinboard can no longer be asked for", [/no longer used/.test(gone), Object.values(PRESETS).every((p) => !("board" in p) && add_(p) === 100)], [true, true]);
   is("a target saved with one gives its share to the others", [(({ shares }) => ["board" in shares, shares["3d"], add_(shares)])(resolveMix({ preset: null, set: { board: 10, "3d": 40 } }))], [[false, 40, 100]]);
+  { const { savedTarget } = await import(path.join(root, "tools/lib/mix.mjs")), was = { "3d": 27, photos: 18, maps: 18, documents: 15, data: 10, footage: 8, quotes: 4 }, now = (asked) => { const t = savedTarget({ asked, target: was }); return [t.documents, t.quotes, add_(t)]; };
+    is("what is quoted is shown on its page, so the documents have the share of the quote cards", [PRESETS.balanced.documents, PRESETS.balanced.quotes], [19, 0]);
+    is("so it is for a film planned before, unless you set either share yourself", [now({ preset: "balanced", set: {} }), now({ preset: null, set: { "3d": 27 } }), now({ preset: "balanced", set: { quotes: 4 } }), now({ preset: "documents", set: {} }), now(undefined)], [[19, 0, 100], [19, 0, 100], [15, 4, 100], [15, 4, 100], [15, 4, 100]]); }
   is("an older film keeps its pinboard, counted with the cards", [assemble([{ id: "A", visual: "title_card", description: "d" }], { shots: [{ scene_id: "A", add: [], links: [], view: "new", why: "w" }] })[0].visual, measure([{ visual: "board", seconds: 5 }, { visual: "map", seconds: 5 }]).shares.data], ["board", 50]);
   // One chapter: six pages of ten where three are wanted.
   const { tooMany, nearer } = await import(path.join(root, "tools/lib/target.mjs")), as_ = (n, more = {}) => ten.map((s, i) => ({ ...s, visual: i < n ? "document" : i < 8 ? "archive_photo" : "map", ...more }));
@@ -142,7 +145,7 @@ async function parts() {
   is("the streets of a town are asked for like a city shot's", streetShots([town("A", { lon: -150.5, lat: -45.5, radius: 600, place: "Nowhere" }), town("B"), { id: "C", visual: "city", city: { lon: -150.5, lat: -45.5, radius: 600 } }, { ...town("D", { lon: 1, lat: 1 }), visual: "map" }]).map((s) => [s.id, s.city.radius, s.city.label ?? "", s.osm]), [["A", 1200, "Nowhere", null], ["C", 600, "", null]]);
   is("whoever drew the streets is credited for both", [town("A"), { city: {} }, { scene3d: { set: "street" } }, {}].map(onStreets), [true, true, false, false]);
   is("two towns are two pictures, the same town is not", assignViews([[0, 10, 45], [60, 20, 45], [120, 10, 45]].map(([at, lon, lat], i) => ({ scene_id: `${i}`, at, scene3d: { set: "town", view: "wide", lon, lat } }))).map((x) => x.scene3d.view), ["wide", "wide", "low"]);
-  is("every set has its script, and each view of the list its camera", [...Object.entries(SETS), ...Object.entries(ownSets(path.join(root, "projects/_sets"), SETS))].flatMap(([k, v]) => { const py = fs.readFileSync(v.script ?? path.join(root, "tools/render3d", `${k}.py`), "utf8"); return Object.keys(v.views).filter((x) => !new RegExp(`"${x}"\\s*:|"${x}"`).test(py)).map((x) => `${k} ${x}`); }), []);
+  is("every set has its script, and each view of the list its camera", [...Object.entries(SETS), ...Object.entries(ownSets(path.join(root, "projects/_sets"), SETS))].flatMap(([k, v]) => { const own = fs.readFileSync(v.script ?? path.join(root, "tools/render3d", `${k}.py`), "utf8"), base = v.script && own.match(/"(\w+)\.py"/)?.[1], py = own + (base && SETS[base] ? fs.readFileSync(path.join(root, "tools/render3d", `${base}.py`), "utf8") : ""); return Object.keys(v.views).filter((x) => !new RegExp(`"${x}"\\s*:|"${x}"`).test(py)).map((x) => `${k} ${x}`); }), []);
   { const dir = path.join(tmp, "some-sets"), said = [], warn = console.warn; fs.mkdirSync(dir); fs.writeFileSync(path.join(dir, "yard.py"), "from common import args\n"); const good = { what: "A yard", only: true, views: { gate: "the gate" } };
     W(path.join(dir, "sets.json"), { yard: good, study: good, "../x": good, bare: { what: "No views" }, lost: good }); console.warn = (t) => said.push(t); const got = ownSets(dir, SETS); fs.writeFileSync(path.join(dir, "sets.json"), "{"); const broken = ownSets(dir, SETS); console.warn = warn;
     is("a set of your own is known with its script, and one that cannot be used says why", [got, said.slice(0, 4).map((t) => t.match(/engine has|small letters|needs|no lost\.py/)?.[0]), broken, /cannot be read/.test(said[4]), ownSets(path.join(tmp, "nowhere"))], [{ yard: { ...good, script: path.join(dir, "yard.py") } }, ["engine has", "small letters", "needs", "no lost.py"], {}, true, {}]);
@@ -156,6 +159,8 @@ async function parts() {
   const posted = path.join(tmp, "page"); fs.mkdirSync(path.join(posted, "assets"), { recursive: true }); W(path.join(posted, "assets", "x.png.ocr.json"), { lines: ["Comunicado", "El Canal es y", "seguirá siendo de Panamá", "y su administración"].map((text) => ({ text })) });
   const quoted = (image) => around(posted, { id: "P" }, { path: "post_quote", text: "el Canal es y seguirá siendo" }, { P: { images: [image] } });
   is("the checker reads the post itself", [/El Canal es y seguirá siendo de Panamá/.test(quoted("x.png").page_reads), quoted("gone.png")], [true, {}]);
+  { fs.mkdirSync(path.join(posted, "assets"), { recursive: true }); const rows = Array.from({ length: 40 }, (_, n) => ({ text: n === 14 ? "The bridge is" : n === 15 ? "ours alone, he wrote" : n === 33 ? "Send the ferry back" : `row ${n}` })); fs.writeFileSync(path.join(posted, "assets", "two.jpg.ocr.json"), JSON.stringify({ lines: rows }));
+    const r = around(posted, { id: "T" }, { path: "quote", text: "the bridge is ours alone … send the ferry back" }, { T: { images: ["two.jpg"] } }).page_reads; is("and for two passages on one page, the words around both", [/The bridge is ours alone/.test(r), /Send the ferry back/.test(r), /row 0\b/.test(r)], [true, true, false]); }
   const filled = (countries) => Object.keys(around(posted, { id: "M", map: { fills: [{ countries }] } }, { path: "map.fills.0.label", text: "" }, {})); is("and is told when countries are drawn as one", [filled(["Colombia", "Panama"]), filled(["Panama"])], [["also"], []]);
   // How the Studio reads a tool's output.
   { const { readLine, readLog, readPrompt, soughtIn, toneOf } = await import(path.join(root, "studio/web/src/lib/lines.ts")), tones = (o) => Object.fromEntries(Object.keys(o).map((l) => [l, toneOf(l)]));
@@ -196,6 +201,8 @@ async function parts() {
   const { stripRings } = await import(path.join(root, "tools/assemble/plan.mjs")), cut = (lat, miles) => stripRings({ points: [{ lon: 0, lat: 0 }, { lon: 1, lat: 0 }], miles: 10, without: [{ name: "Town", lon: 0.5, lat, miles }] }), area = (r) => Math.abs(r.reduce((n, p, i) => { const q = r[(i + 1) % r.length]; return n + p[0] * q[1] - q[0] * p[1]; }, 0) / 2), whole = area(straight), disc = Math.PI * (2 * 1.609344 / 110.574) ** 2;
   is("a town inside it is a hole, one at its edge a bite, one outside nothing", [cut(0, 2).length, cut(5 * 1.609344 / 110.574, 2).length, cut(0.5, 2).length], [2, 1, 1]);
   is("and as much is gone as the town takes", [Math.round(100 * area(cut(0, 2)[1]) / disc), Math.round(100 * (whole - area(cut(5 * 1.609344 / 110.574, 2)[0])) / disc), Math.round(100 * area(cut(0.5, 2)[0]) / whole)].map((x, i) => Math.abs(x - [100, 50, 100][i]) <= 2), [true, true, true]);
+  const colour = (without) => mapFills({ id: "M", map: { center: [-79.5, 8.5], span: 6, fills: [{ countries: ["Panama"], label: "PANAMA", fact_ids: ["F1"], without }] } }, null).rings[0], every = colour(), main = every.reduce((a, r) => (r.length > a.length ? r : a));
+  is("an island left out of a country's colour is not filled; the mainland always is", [{ lon: -79.57, lat: 8.8 }, { lon: 0, lat: 0 }, { lon: main[0][0], lat: main[0][1] }].map((w) => colour([{ name: "Isle", ...w }])).map((r) => [every.length - r.length, r.includes(main) || r.some((x) => x.length === main.length)]), [[1, true], [0, true], [0, true]]);
   const zone = mapFills({ id: "M", map: { center: [0, 0], span: 3, fills: [{ strip: { points: [{ lon: 0, lat: 0 }, { lon: 1, lat: 0 }], miles: 10 }, label: "ZONE", say: "", ends: "It ended", fact_ids: ["F1"] }, { countries: ["Panama"], label: "PANAMA", say: "Panama", fact_ids: [] }] } }, (w) => ({ "It ended": 6, Panama: 2 })[w] ?? null);
   is("it ends with its words; a country without any stays", zone.spec.map((f) => [f.at, f.until ?? null]), [[0.6, 6], [2, null]]);
   await sidesAndDives();
@@ -285,6 +292,19 @@ async function parts() {
     p.remove(id); is("a phone taken off the list is out", [p.now().phones.length, no(() => p.allow(id, true))], [0, 400]); p.newCode(); const last = key(p.pair(code(), "", "")); p.turn(false); is("and turned off, all of them are", [p.who(last), p.now().phones.length], [null, 1]); }
   const pack = (lines, tags = []) => checkWords({ titles: ["The Treaty No Arlander Signed", "b", "c"].map((text) => ({ text })), tags, thumbnails: ["A", "B", "C"].map((id, i) => ({ id, layout: "scene", lines: i ? ["Yes"] : lines })) }).map((p) => p.name);
   is("thumbnail words that repeat their title or read slowly are noticed; a long name is not", [pack(["15 days old"]), pack(["No treaty"]), pack(["'In perpetuity'"]), pack(["Afghanistan"], ["Afghanistan"])], [[], ["Thumbnail A"], ["Thumbnail A"], []]);
+  { const { outlineOf, standAt, fitPins, drawMap } = await import(path.join(root, "tools/lib/thumbmap.mjs"));
+    // A head and shoulders, 100 by 100: the lower left of the photo is torn off from row 90.
+    const a = new Uint8Array(1e4); for (let y = 0; y < 100; y++) for (let x = y < 40 ? 40 : 10; x < (y < 40 ? 60 : 90); x++) if (y < 90 || x > 50) a[y * 100 + x] = 255;
+    const o = outlineOf(a, 100, 100), l = standAt(o, "left"), r = standAt(o, "right");
+    is("the torn edge of a cut-out ends below the frame, the head within it", [o.base, Math.round(l.at.top + (o.base / 100) * l.at.width), l.at.top], [89, 1080, 66]);
+    is("beside a head there is more room for words than beside the shoulders, on either side", [l.free[0], l.free[10] > l.free[45] + 300, l.free.slice(4).join() === r.free.slice(4).join()], [1920, true, true]);
+    const spots = [{ name: "a", lon: 10.1, lat: 5 }, { name: "b", lon: 10.4, lat: 5.3 }, { name: "c", lon: 10.2, lat: 5.6 }], within = (side, places, f = l.free) => { const v = fitPins(places, f, side, 4); return [v.apart, v.pins.every((p) => { const x = side === "left" ? p.x : 1920 - p.x; return x >= 74 && x + v.ring < Math.min(...f.slice(28)) && p.y - v.ring > 556 && p.y + v.ring <= 1068; })]; };
+    is("the circles lie under the words, clear of the person and of each other", [within("left", spots), within("right", spots), within("left", spots.slice(0, 1))], [[true, true], [true, true], [true, true]]);
+    is("two places on one spot are not circled apart", fitPins([spots[0], { ...spots[0], lon: 10.101 }], l.free, "left", 4).apart, false);
+    // No tiles there: a square island from its coastline, with the place circled in its middle.
+    const v = fitPins([{ lon: 10, lat: 5 }], l.free, "left", 4), f = path.join(tmp, "pins.png"), got = drawMap(v, f, { dir: tmp, rings: [[[9.8, 4.8], [10.2, 4.8], [10.2, 5.2], [9.8, 5.2]]] }), px = execFileSync("ffmpeg", ["-v", "error", "-i", f, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], { maxBuffer: 1 << 27 }), red = (x, y) => px[(y * 1920 + x) * 3];
+    is("without elevation tiles the coastline is drawn, the place where it belongs", [got.relief, red(v.pins[0].x, v.pins[0].y) > 150, red(1900, 20) < 60], [0, true, true]); }
+  is("circled places need a person beside a map, three at the most", [{ layout: "scene", ground: "x", pins: ["a"] }, { layout: "person", ground: "x", pins: ["a", "b", "c", "d"] }, { layout: "person", ground: "x", pins: ["a"] }].map((t) => checkWords({ titles: [1, 2, 3].map((i) => ({ text: `not ${i}` })), thumbnails: [{ id: "A", lines: ["Yes"], ...t }] }).filter((p) => p.name === "Thumbnail A").length), [1, 1, 0]);
   }
 }
 
@@ -333,6 +353,7 @@ async function script() {
   put("That was 77 days. ‘A zebra crossed the road’ he said."); const F = JSON.parse(factsWere); F.facts.find((f) => f.id === L.fact_ids[0]).claim += " Corrected."; W(P("facts.json"), F); is("and so is a line whose fact changed", look()[0], both); fs.writeFileSync(P("facts.json"), factsWere);
   takeBackLineRight(project, L.id, "numbers"); is("a line's answer can be taken back, once", [look(), fs.existsSync(P("script-right.json")), no(() => takeBackLineRight(project, L.id, "numbers"))], [[both, []], false, true]); fs.writeFileSync(P("lines.json"), linesWere);
   is("cards get their backdrops", [by["C2-S3"].backdrop, by["C2-S8"].backdrop], ["C1-S2", "C2-S2"]);
+  is("a photo keeps one line, and says who it is", [by["C1-S2"].on_screen_text, by["C2-S2"].on_screen_text], [["John Hay"], ["Article II"]]);
   is("what is quoted or counted asks for its real page first", J(P("scenes.json")).scenes.filter((s) => s.page_first).map((s) => s.id), ["C2-S2", "C2-S3", "C2-S8"]);
   is("where the archives have no film, the photo stays and none is planned", [by["C2-S6"].visual, by["C2-S6"].footage_query, J(P("archive-film.json")).films], ["archive_photo", undefined, []]);
   const aim = J(P("target.json")), { ideasOf, answerIdea } = await import(path.join(root, "tools/lib/target.mjs"));
@@ -345,6 +366,7 @@ async function script() {
   const up = J(P("upload.json"));
   is("the package has a search phrase", [up.search.phrase, J(P("upload.json")).titles.length], ["canal treaty", 3]);
   is("a thumbnail of a person needs a photo of one", up.thumbnails[0].layout, "scene");
+  is("nothing is circled where the map does not show it", up.thumbnails.map((t) => t.pins), [[], [], []]);
   is("an extra chapter needs a real line", up.extra_chapters.map((x) => x.line_id), ["C2-L3", "C2-L6"]);
   const asked = requests("claude"), events = fs.readFileSync(P("runs", "events.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
   const spent = events.filter((e) => e.type === "cost").reduce((n, e) => n + e.cost_usd, 0);
@@ -454,13 +476,15 @@ async function linesChecked() {
   const { doubts } = await import(path.join(root, "tools/lib/claims.mjs")), F = [{ id: "F1", claim: "Ana Ruiz signed for Arland on 5 May 1890", evidence: "signed this fifth day of May by Ana Ruiz", when: "1890-05-05", note: "Another copy says 12 pages", confidence: "high" }, { id: "F2", claim: "Arland paid", evidence: "it is said that Arland paid", when: "1890", note: "", confidence: "low", disputed: true }];
   const finds = (text, ...fact_ids) => doubts({ text, fact_ids }, F).map((d) => d.path);
   is("a wrong month, day, name, quotation or number is pointed out", [["It was signed on 5 June 1890.", "F1"], ["It was signed on 6 May 1890.", "F1"], ["It was signed by Otto Berg.", "F1"], ['Ana Ruiz called it "a great day".', "F1"], ["It had 12 pages.", "F1"], ["It had 13 pages.", "F1"]].map((x) => finds(...x)), [["dates"], ["numbers", "dates"], ["names"], ["quote:a great day"], ["note"], ["numbers"]]);
-  is("and a disputed fact told as settled", [finds("Arland paid.", "F2"), finds("One paper said Arland paid.", "F2")], [["hedge"], []]);
+  is("and a disputed fact told as settled", [finds("Arland paid.", "F2"), finds("One paper said Arland paid.", "F2"), finds("Witnesses say Arland paid.", "F2")], [["hedge"], [], []]);
   is("a right line is left alone", [finds("On 5 May 1890, Ana Ruiz signed for the people of Arland.", "F1"), finds('On May 5, Ruiz "signed" it.', "F1"), finds("In May, the Arlanders signed.", "F1")], [[], [], []]);
 
   // Everything the checker read on screen is said when it is wrong: a chapter's title and words that carry no number too.
   const { checkScreen, markFor, cardsOf } = await import(path.join(root, "tools/lib/onscreen.mjs")), chapters = [{ id: "C1", title: "The King Signs" }], sc = { id: "C1-S1", line_id: "C1-L1", visual: "title_card", on_screen_text: ["The King Signs"], fact_ids: [] }, ln = { id: "C1-L1", text: "Ana Ruiz signed.", fact_ids: ["F1"] };
   const { shown } = await import(path.join(root, "tools/lib/onscreen.mjs")), bad = (x, line) => ({ mark: markFor(x, line), items: shown(x).map((i) => ({ path: i.path, text: i.text, verdict: "wrong", issue: "No king signed", fix: "Ruiz Signs" })) }), card = cardsOf(chapters)[0], saved = { checked: { "C1-CARD": bad(card), "C1-S1": bad(sc, ln) } };
   const told = (ch, right = []) => checkScreen([sc], [ln], F, saved, right, ch).notes.map((n) => n.id); is("a wrong title is shown, on a chapter card and on a shot", told(chapters), ["C1-CARD", "C1-S1"]);
+  { const pg = (visual, text) => ({ id: "C1-S2", line_id: "C1-L1", visual, on_screen_text: [text], fact_ids: ["P1"] }), pf = [{ id: "P1", claim: "Ana Ruiz signed", evidence: "", when: "", note: "", source_ids: ["PS"] }], ps = [{ id: "PS", title: "Ruiz signs", publisher: "The Port Gazette", url: "https://example.org/1987/05/19/ruiz" }], odd = (...a) => checkScreen([pg(...a)], [{ ...ln, fact_ids: [] }], pf, undefined, [], [], ps).notes.length;
+    is("a page may say its own date, not another, and a card may not", [odd("document", "The Port Gazette, 19 May 1987"), odd("document", "The Port Gazette, 21 May 1987"), odd("data_card", "19 May 1987")], [0, 1, 1]); }
   is("a title that has changed since is not", told([{ id: "C1", title: "Ruiz Signs" }]), ["C1-S1"]);
   return `${asked()} requests answered by the stand-in`;
 }
@@ -583,7 +607,14 @@ async function limits() {
     is("a line changed for no question asked is put back, and what is only of interest is not given to the editor", [s1.lines[1].text, /How old was Panama/.test(lastAsked("shorts-story-S1"))], ["Panama was new then.", false]);
     const kept = fs.readdirSync(dir).filter((f) => f.startsWith("shorts.before-")).length, alone = await sh("node", [path.join(root, "tools/script-agent/shorts.mjs"), "--project", dir, "--story", "--only", "S1", "--max-usd", "5"], { env: { ...env, SELFTEST_DIR: dir, SELFTEST_TOKENS: "15000" } });
     is("the story alone can be checked again, on the Shorts there are, and the earlier ones are kept", [asked("shorts"), asked("shorts-view"), asked("shorts-check"), /0 lines rewritten for the story/.test(alone), fs.readdirSync(dir).filter((f) => f.startsWith("shorts.before-")).length], [1, 2, 2, true, kept + 1]);
-    is("only a Short that is there", await refused(() => sh("node", [path.join(root, "tools/script-agent/shorts.mjs"), "--project", dir, "--story", "--only", "S9", "--estimate"]), /No such Short/)); }
+    is("only a Short that is there", await refused(() => sh("node", [path.join(root, "tools/script-agent/shorts.mjs"), "--project", dir, "--story", "--only", "S9", "--estimate"]), /No such Short/));
+    // The closing line is put on after the checks, stays through another story check with the words you gave it, and is never sent to be judged.
+    is("a Short keeps the name of how it was written, and ends on the closing line", [s1.method, s1.lines.map((l) => [l.id, !!l.sign_off])], ["why", [["S1-L1", false], ["S1-L2", false], ["S1-L3", true]]]);
+    const doc = J(D("shorts.json")); doc.shorts[0].lines[2].text = "Subscribe for more like it."; W(D("shorts.json"), doc); await sh("node", [path.join(root, "tools/script-agent/shorts.mjs"), "--project", dir, "--story", "--max-usd", "5"], { env: { ...env, SELFTEST_DIR: dir, SELFTEST_TOKENS: "15000" } });
+    is("your own closing words stay, and nobody is asked about them", [J(D("shorts.json")).shorts[0].lines.map((l) => l.text).slice(2), /Subscribe for/.test(lastAsked("shorts-story-S1"))], [["Subscribe for more like it."], false]);
+    // The way before it can still be chosen: a file of its own kind, with no name and no closing line, as it always was.
+    const now = fs.readFileSync(D("shorts.json"), "utf8"); await sh("node", [path.join(root, "tools/script-agent/shorts.mjs"), "--project", dir, "--count", "1", "--method", "loop", "--max-usd", "5"], { env: { ...env, SELFTEST_DIR: dir, SELFTEST_TOKENS: "15000" } });
+    { const l1 = J(D("shorts.json")).shorts[0]; is("the earlier way of writing them is still there", ["method" in l1, l1.lines.length, /Shorts loop/.test(lastAsked("shorts-story-S1")), /74 to 98 words, in 5 to 7 lines/.test(lastAsked("shorts"))], [false, 2, true, true]); fs.writeFileSync(D("shorts.json"), now); } }
     // Its words by hand, as the Studio's Shorts page changes them, and where it stands.
     { const { editShort, undo, history } = await import(path.join(root, "tools/lib/edit.mjs")), { shortsNow } = await import(path.join(root, "tools/lib/shorts-now.mjs")), now = () => J(D("shorts.json")).shorts[0], old = now(), one = old.lines[0], tries = (x) => { try { return editShort(dir, "S1", x); } catch (e) { return e.name === "Error" ? e.message : String(e); } };
       is("a Short nobody has recorded is heard with the test voice first", shortsNow(dir).map((x) => [x.id, x.voice, x.next, x.steps.length]), [["S1", "none", "try", 5]]);
@@ -716,6 +747,13 @@ async function story() {
   const twice = () => J(D("chapters", "C2", "scenes.json")).again; is("a second plan that is no better is not used", [twice().kept, J(P("chapters", "C2", "scenes.json")).again.kept, J(D("chapters", "C1", "scenes.json")).again], ["first", "first", undefined]);
   await swap("--from", "scenes", "--mix", "balanced"); const { agentOf } = await import(path.join(root, "tools/lib/agent.mjs"));
   is("a better one is, and the Studio says so", [twice().kept, J(D("chapters", "C2", "scenes.json")).scenes.find((s) => s.id === "C2-S8").visual, agentOf(dir).again.map((g) => [g.chapter, g.kept, g.rows[0].kind, g.rows[0].second < g.rows[0].first])], ["second", "archive_photo", [["C2", "second", "cards", true]]]);
+  { const at = D("runs", "requests"), asked = fs.readdirSync(at).filter((d) => !d.startsWith("_")).sort().flatMap((d) => fs.readdirSync(path.join(at, d)).map((f) => path.join(at, d, f))), last = (stage) => fs.readFileSync(asked.filter((f) => f.endsWith(`${stage}.json`)).at(-1), "utf8"), [one, two] = ["scenes-C1", "scenes-C2"].map(last);
+    is("a chapter hears who was met before it, and the last one that it ends the film", [/introduced these people before this chapter/.test(one), /introduced these people before this chapter/.test(two), /This is the end of the film/.test(one), /This is the end of the film/.test(two)], [false, J(D("outline.json")).cast?.length > 0, false, true]); }
+  // Quoted words without their page are a reason too, and the plan that has the page is taken, nearer to the target or not.
+  { const files = ["polished.json", "scenes.json", "scenes.first.json", "story.json"].map((f) => D("chapters", "C2", f)), was = files.map((f) => fs.readFileSync(f));
+    for (const f of [files[0], files[3]]) { const p = J(f); for (const l of p.lines.filter((x) => x.id === "C2-L1")) { l.text += " It was signed away 'in perpetuity'."; l.fact_ids = [...l.fact_ids, "F3"]; } W(f, p); }
+    const log = String(await swap("--from", "scenes", "--mix", "balanced") ?? ""), now = J(files[1]).scenes.find((s) => s.id === "C2-S9"); is("a chapter that quotes without the page is planned once more, with the list", [now?.visual, now?.quote, /quoted 1 time without the page on screen.*Now every quotation has its page/.test(log)], ["document", "in perpetuity", true]);
+    files.forEach((f, i) => fs.writeFileSync(f, was[i])); }
   fs.rmSync(D("chapters", "C2", "scenes.json")); const paid = only("scenes"); await swap(); is("a run that stopped between the two pays only for the second", only("scenes") - paid, 1);
   // A script that was finished before this check existed is never rewritten by it.
   const words = fs.readFileSync(D("lines.json"), "utf8"); for (const f of ["story.json", "chapters/C2/scenes.json"]) fs.rmSync(D(f)); const before = only("story-view"); await agent("--max-usd", "50");
@@ -932,6 +970,9 @@ async function voice() {
   is("an edit cancels that yes", [await refused(() => tool("voice/run.mjs", ...args), /script changed since you approved it/), requests("elevenlabs").length], [true, lines.length]);
   await approve("script"); await tool("voice/run.mjs", ...args);
   is("an edited line is the only one paid for again", requests("elevenlabs").slice(lines.length).map((r) => r.chars), ["One word did it.".length]);
+  { const now = J(P("lines.json")), paid = requests("elevenlabs").length, after = () => { const c = J(P("audio", "captions.json")).lines, i = c.findIndex((x) => x.id === "C1-L1"); return +(c[i + 1].start - c[i].end).toFixed(2); }, usual = after();
+    W(P("lines.json"), now.map((l) => (l.id === "C1-L1" ? { ...l, pause_after: 2 } : l))); await tool("voice/run.mjs", ...args); const longer = after(); W(P("lines.json"), now); await tool("voice/run.mjs", ...args);
+    is("a line can be given a longer pause after it, for nothing, and it goes again", [usual, longer, after(), requests("elevenlabs").length - paid], [0.5, 2, 0.5, 0]); }
   W(P("lines.json"), lines); await tool("voice/run.mjs", ...args);
   is("a line recorded before is free", requests("elevenlabs").length, lines.length + 1);
   // The same words once more, for another reading, and back to the one before it.
@@ -1053,6 +1094,80 @@ async function sidesAndDives() {
 
 // The one map that carries through a film: what is on it at each visit, and where the camera goes. Without drawing.
 // Evidence on its real page: a card gives way to the page its words stand on, once the film has it.
+async function shortsWays() {
+  const { DEFAULT_METHOD, METHODS, SIGN_OFF, countFor, methodOf, signOff, unsigned } = await import(path.join(root, "tools/lib/shorts-methods.mjs")), { PROMPTS } = await import(path.join(root, "tools/script-agent/shorts-prompts.mjs")), { checkShorts } = await import(path.join(root, "tools/lib/shorts.mjs"));
+  const no = (...a) => { try { return countFor(...a); } catch (e) { return e.message; } }, hash = (x) => crypto.createHash("sha256").update(JSON.stringify(x)).digest("hex").slice(0, 16);
+  is("every way of writing Shorts has its instructions", [Object.keys(METHODS), DEFAULT_METHOD], [Object.keys(PROMPTS), "why"]);
+  is("the earlier way is word for word what it was", hash([PROMPTS.loop.system, PROMPTS.loop.prompt({ count: 3, least: 3, words: "74 to 98 words", question: "Who signed?", sheet: [{ id: "F1" }], pictures: [{ id: "C1-S1" }], lines: [{ id: "L1", text: "Two men signed." }] }), PROMPTS.loop.ending]), "8a0dbd01c0a0ee6c");
+  is("six a film, or five; the number you ask for is the number", [countFor("why", undefined, 70), countFor("why", 4, 70), countFor("loop", undefined, 70), countFor("loop", undefined, 400)], [{ count: 6, least: 5 }, { count: 4, least: 4 }, { count: 3, least: 3 }, { count: 5, least: 5 }]);
+  is("too many, none, half a Short and a way there is not are refused", [no("why", 7, 70), no("loop", 6, 70), no("why", 0, 70), no("why", 2.5, 70), no("constructor", 2, 70)].map((x) => typeof x), Array(5).fill("string"));
+  const make = (more, n, scenes) => ({ id: "S1", title: "T", ...more, lines: Array.from({ length: n }, (_, i) => ({ id: `S1-L${i + 1}`, text: i === 2 ? "So why did anybody build a canal there at all, in the end, do you think?" : "The canal was built by many men who came from a long way away.", fact_ids: ["F1"] })), scenes });
+  const pics = (n, first) => Array.from({ length: n }, (_, i) => ({ line_id: `S1-L${Math.min(9, i + 1)}`, visual: i ? "title_card" : first, on_screen_text: ["Words"], starts_at: "" })), film = { facts: [{ id: "F1", claim: "The canal was built.", evidence: "" }], scenes: [], lines: [] }, says = (s) => checkShorts([s], film).map((p) => p.name).filter((x) => ["Length", "Question", "Opening", "Ending", "Method", "Pace"].includes(x));
+  const good = signOff(make({ method: "why" }, 14, pics(17, "map"))), before = JSON.stringify(good);
+  is("a Short that asks its why over a map and closes as it should has nothing against it", says(good), []);
+  is("the closing line goes on once, over the first picture, and comes off for whoever reads the story", [JSON.stringify(signOff(good)) === before, good.lines.at(-1).text, good.scenes.at(-1).visual, unsigned(structuredClone(good)).lines.length, JSON.stringify(signOff(unsigned(structuredClone(good)))) === before], [true, SIGN_OFF, "map", 14, true]);
+  is("no question, no map, no closing line and a clip too short are each said", says({ ...make({ method: "why" }, 2, pics(2, "title_card")) }), ["Length", "Question", "Opening", "Ending"]);
+  const old = make({}, 7, pics(9, "title_card")); is("a Short from before is judged as it was, and left alone", [methodOf(old) === METHODS.loop, says(old), signOff(structuredClone(old)).lines.length], [true, [], 7]);
+  is("a way nobody knows is refused", says(make({ method: "zigzag" }, 7, pics(9, "map"))), ["Method"]);
+}
+async function labels() {
+  const { plainLabels, labelNotes } = await import(path.join(root, "tools/lib/labels.mjs")), s = (id, visual, on_screen_text, more = { one_label: true }) => ({ id, visual, on_screen_text, ...more }), words = (l) => plainLabels(l).map((x) => x.on_screen_text);
+  is("a person is named once in a film, and a quotation or a second line does not stand on a photo", words([s("A", "archive_photo", ["John Hay, US Secretary of State", "'I took it'"]), s("B", "archive_photo", ["John Hay"]), s("C", "archive_photo", ["“I took it”"]), s("D", "archive_photo", [])]), [["John Hay, US Secretary of State"], [], [], []]);
+  is("the same place in another year is another line", words([s("A", "archive_photo", ["House of Commons, 1961"]), s("B", "archive_photo", ["House of Commons, 1971"])]), [["House of Commons, 1961"], ["House of Commons, 1971"]]);
+  is("a page keeps its name and the words set in type for it", words([s("A", "document", ["Treaty of Bex, 1890", "As printed later", "“in perpetuity”"])]), [["Treaty of Bex, 1890", "“in perpetuity”"]]);
+  const old = [s("A", "archive_photo", ["John Hay", "Secretary"], {}), s("B", "data_card", ["1", "2"]), s("C", "archive_photo", ["The canal"]), s("D", "archive_photo", ["The canal"])];
+  is("a film planned before keeps its words, and so does a card", words(old.slice(0, 2)), [["John Hay", "Secretary"], ["1", "2"]]);
+  is("the checks say where photos carry too much", labelNotes(old).map((n) => n.id), ["A", "D"]);
+}
+// What one film was sent back for five times over, so that the next is not: pictures that come back, old film for new events, a map without
+// the country it is about, other words marked than are said, an ending that leaves the question open.
+async function lessons() {
+  const V = await import(path.join(root, "tools/lib/variety.mjs")), R = await import(path.join(root, "tools/lib/recent.mjs")), M = await import(path.join(root, "tools/lib/marks.mjs")), { boxOf, wholeView } = await import(path.join(root, "tools/lib/mapview.mjs")), { endingNotes } = await import(path.join(root, "tools/lib/retention.mjs")), { checkAssets } = await import(path.join(root, "tools/lib/checks.mjs"));
+  const cast = [{ name: "John Hay" }, { name: "the King" }, { name: "Ana Maria Ruiz Soto" }], photo = (id, asset_needed, more = {}) => ({ id, line_id: "L1", visual: "archive_photo", asset_needed, ...more }), own = (l) => Object.fromEntries(l.map((s) => [s.id, { images: [`${s.id}.jpg`] }])), ids = (n) => n.map((x) => x.id);
+  // Pictures that come back.
+  const faces = [photo("A", "John Hay at his desk"), photo("B", "the harbour of Bex"), photo("C", "Portrait of John Hay"), photo("D", "Hayward Bridge"), photo("E", "Hay's house, with Hay in front")];
+  is("a person has two photos in a film, and a third is one too many; another word that starts the same is not them", [ids(V.varietyNotes(faces.slice(0, 4), own(faces), cast)), ids(V.varietyNotes(faces, own(faces), cast))], [[], ["E"]]);
+  is("nor are they shown twice in a row", V.varietyNotes([faces[0], faces[2]], own(faces), cast).map((n) => [n.id, /twice in a row/.test(n.text)]), [["C", true]]);
+  is("one that plays film, or that you gave another picture, is judged by what it shows now", [V.varietyNotes(faces, { ...own(faces), C: { video: "c.mp4", images: ["C.jpg"] }, E: { images: ["E.own1.jpg"] } }, cast), ids(V.varietyNotes(faces, { ...own(faces), D: { images: ["B.jpg"] }, C: { images: ["C.own1.jpg"] } }, cast))], [[], ["D"]]);
+  is("the same photo in two shots is named at the later one, and more plainly at the end of the film", V.varietyNotes([photo("A", "x"), photo("B", "y"), photo("C", "z"), photo("D", "w")], { A: { images: ["A.jpg"] }, B: { images: ["A.jpg"] }, C: { images: ["C.jpg"] }, D: { images: ["C.jpg"] } }).map((n) => [n.id, /ends on a photo it has shown before/.test(n.text)]), [["B", false], ["D", true]]);
+  is("a page may come back", V.varietyNotes([{ id: "A", visual: "document" }, { id: "B", visual: "document" }], { A: { images: ["A.jpg"] }, B: { images: ["A.jpg"] } }), []);
+  is("a long name is known by any of its parts, a title is not a name", [V.keysOf("Ana Maria Ruiz Soto"), V.keysOf("the King"), V.keysOf("General Luis de Bex")], [["Maria", "Ruiz", "Soto"], ["King"], ["Bex"]]);
+  const chapters = [{ id: "C1" }, { id: "C2" }, { id: "C3" }], told = { C1: [{ text: "Hay's plan was ready." }], C2: [{ text: "The King said no." }], C3: [] };
+  is("a chapter is told whose face the film has shown before it", chapters.map((c) => V.metBefore(cast, chapters, c.id, (x) => told[x.id])), [[], ["John Hay"], ["John Hay", "the King"]]);
+  is("and which photos show them again, to be staged first", [...V.facesAgain(faces, cast)], ["C", "E"]);
+  const f = (url, more = {}) => ({ url, ...more }); is("a shot gets a photo no other has, or the best one if there is no other; never one that you have to fetch", [V.freshPick([f("a"), f("b")], new Set(["a"])), V.freshPick([f("a")], new Set(["a"])), V.freshPick([f("a", { by_hand: true }), f("b")], new Set()), V.freshPick([f("a", { by_hand: true })], new Set())], [1, 0, 1, null]);
+  // New events.
+  const facts = [{ id: "F1", when: "3 March 2025" }, { id: "F2", when: "1903" }], line = (id, text, ...fact_ids) => ({ id, text, fact_ids }), lines = [line("L1", "In 1903 the port was sold.", "F2"), line("L2", "In 2025 ships were turned back.", "F1"), line("L3", "Then the port was closed.", "F1"), line("L4", "It had been so since 1903, and in 2025 again.", "F1"), line("L5", "Nobody knew.", "F1", "F2"), line("L6", "By 2040 it will be full.", "F1")];
+  is("a line tells of the last years by the years it names, or by all of its facts", R.recentLines(lines, facts, 2026).map((l) => l.id), ["L2", "L3"]);
+  is("the film search is told so, and a film of the past hears nothing of it", [/since 2016\): L2, L3\./.test(R.lateRule(R.recentLines(lines, facts, 2026), 2026)), R.lateRule([])], [true, ""]);
+  const dir = path.join(tmp, "lessons"), D = (...a) => path.join(dir, ...a), sc = (id, line_id, visual, more = {}) => ({ id, line_id, starts_at: "", visual, ...more }); fs.mkdirSync(D("assets"), { recursive: true });
+  W(D("lines.json"), lines); W(D("facts.json"), { facts, sources: [] }); W(D("outline.json"), { cast }); W(D("assets", "assets.json"), {}); const put = (...scenes) => W(D("scenes.json"), { scenes }), recent = () => ids(R.recentNotes(dir, 2026));
+  put(sc("A", "L1", "map"), sc("B", "L2", "archive_photo"), sc("C", "L3", "map")); is("shots of new events without real film are named", [recent(), /2 shots tell/.test(R.recentNotes(dir, 2026)[0].text)], [["B"], true]);
+  W(D("archive-film.json"), { subjects: [{ line_ids: ["L2"], years: [2024, 2026] }] }); is("not when it was looked for", recent(), []); W(D("archive-film.json"), { subjects: [{ line_ids: ["L2"], years: [1900, 1910] }] }); is("but old film does not count", recent(), ["B"]);
+  put(sc("A", "L1", "map"), sc("B", "L2", "archive_photo", { footage_film: "A1" }), sc("C", "L3", "map")); is("nor when one of them plays film", recent(), []);
+  // Country and place in one view.
+  const box = boxOf("Panama"), holds = (m, [w, s, e, n]) => { const lon = m.span / 2, lat = (lon / (16 / 9)) * Math.cos((m.center[1] * Math.PI) / 180); return m.center[0] - lon <= w && m.center[0] + lon >= e && m.center[1] - lat <= s && m.center[1] + lat >= n; };
+  const near = { center: [-79.55, 8.95], span: 1, places: [{ name: "Bex", lon: -79.5, lat: 11.5 }], whole: "Panama" }, wide = wholeView(near).map;
+  is("the view widens until the whole country and the place are in it", [holds(near, box), holds(wide, [box[0], box[1], box[2], 11.5]), "whole" in wide], [false, true, false]);
+  is("one that holds them already stays, and so does one that names no country, or none there is", [wholeView({ ...near, center: [-80, 9], span: 40 }).map.span, wholeView({ ...near, whole: "" }).map.span, wholeView({ ...near, whole: "Arland" })], [40, 1, { map: { center: near.center, span: 1, places: near.places }, why: 'no country called "Arland"' }]);
+  is("a country is its mainland and the islands near it, not land an ocean away", [boxOf("France")[0] > -10, boxOf("Fiji").every(Number.isFinite), boxOf("Japan")[3] > 44, boxOf("United States")[3] < 50, boxOf("Indonesia")[2] - boxOf("Indonesia")[0] > 40], [true, true, true, true, true]);
+  // What is marked is what is said.
+  const source = { id: "S1", title: "The Port Act", kind: "primary_document", url: "https://example.org/act" }, sheet = { sources: [source], facts: [{ id: "F1", claim: "", evidence: "Bexland calls for the dispute to go to the Port Court. The port shall be held in perpetuity. Nothing here gives a price.", source_ids: ["S1"] }] };
+  const say = [line("L1", "The act says it is held 'in perpetuity' by them.", "F1"), line("L2", "Bexland wants the dispute to go to the Port Court.", "F1"), line("L3", "Five men then rowed home at night.", "F1"), line("L4", "Its last page was signed by the Port Court.", "F1")], page = (id, line_id, quote) => sc(id, line_id, "document", { quote, fact_ids: [] });
+  const marks = (...q) => M.markNotes(q.map((x, i) => page(`P${i + 1}`, `L${i + 1}`, x)), say, sheet).map((n) => [n.id, n.text.split(" ").slice(0, 4).join(" ")]);
+  is("the words that are read out, the whole claim, and a name that is signed are right", marks("held in perpetuitỵ", "the dispute to go to the Port Court", "men rowed home", "Port Court"), []);
+  is("other words, a name without its claim, and words nobody says are not", marks("Nothing here gives a price", "Port Court", "Nothing here gives a price"), [["P1", "The narrator reads “in"], ["P2", "Only a name is"], ["P3", "None of the words"]]);
+  is("such a page counts as a quotation without its page when the chapter is planned", M.misreadIn([page("P1", "L1", "Nothing here gives a price")], say, sheet).map((x) => [x.id, x.quote, x.marked, x.source.id]), [["P1", "in perpetuity", "Nothing here gives a price", "S1"]]);
+  W(D("lines.json"), say); W(D("facts.json"), sheet); put(page("P3", "L3", "Nothing here gives a price")); W(D("scenes.plan.json"), { scenes: [page("P3", "L3", "something else")] }); is("what you marked yourself to prove it in other words is yours", M.marksOfFilm(dir), []); fs.rmSync(D("scenes.plan.json"));
+  is("all of it is in the checks, and a film on YouTube or a Short hears nothing", [checkAssets(dir).filter((c) => c.level === "warn" && c.name === "What is marked is what is said").length, ...["published.json", "short.json"].map((x) => { W(D(x), { film: { up: { url: "https://example.org" } } }); const n = [M.marksOfFilm(dir), V.varietyOf(dir), R.recentNotes(dir)].flat().length; fs.rmSync(D(x)); return n; })], [1, 0, 0]);
+  fs.writeFileSync(D("assets", "A.jpg"), "one picture"); fs.writeFileSync(D("assets", "B.jpg"), "one picture"); fs.writeFileSync(D("assets", "C.jpg"), "two picture"); W(D("assets", "assets.json"), own([photo("A"), photo("B"), photo("C")])); put(photo("A", "x"), photo("B", "y"), photo("C", "z"));
+  is("the same photo is known under another file name", ids(V.varietyOf(dir)), ["B"]);
+  await sh("node", [path.join(root, "tools/status.mjs"), "--project", dir, "--json"], { env: { ...env, SELFTEST_DIR: dir } }); is("it is on Corrections, at its shot, and yours to tick off", J(D("runs", "state.json")).todo.filter((t) => /same photo/.test(t.text)).map((t) => [t.scene, t.level, t.done]), [["B", "warn", true]]);
+  // An ending that settles it.
+  const end = (...t) => endingNotes(t.map((x, i) => line(`E${i + 1}`, x))).map((n) => n.line);
+  is("an ending does not stop at what the sources leave out; said earlier, it may", [end("He got the port.", "Whether he paid, these papers don't say.", "He died in Bex."), end("Whether he paid, these papers don't say.", "He got the port.", "He died in Bex."), end("He signed.", "Nobody knows why.")], [["E2"], [], ["E2"]]);
+  is("a line that only sounds like it is left alone", end("The papers say he paid.", "He never told the pilot.", "The records show that it was left open."), []);
+}
 async function evidence() {
   const E = await import(path.join(root, "tools/lib/evidence.mjs")), { history, undo } = await import(path.join(root, "tools/lib/edit.mjs")), { checkAssets } = await import(path.join(root, "tools/lib/checks.mjs"));
   is("a number is the same in figures and in words", ["$10 million", "ten million dollars ($10,000,000)", "two hundred and fifty thousand", "22 men, one two", "in 1903 and 1904", "seventy-six", "land and sea"].map((t) => [...E.valuesIn(t)]), [[1e7], [1e7], [250000], [22, 1, 2], [1903, 1904], [76], []]);
@@ -1085,6 +1200,18 @@ async function evidence() {
   undo(dir, history(dir).find((e) => e.id === "B").n); is("undone, it is a card again and stays one", [by().B.visual, use(), by().B.visual], ["data_card", [], "data_card"]);
   const notes = E.pageNotes(dir); is("what has no page yet is listed, with where to look", [notes.map((n) => n.id), /The Port Act: https:\/\/example.org\/scan/.test(notes[0].text), /set in type/.test(notes[1].text)], [["F", "H"], true, true]);
   is("and it is in the checks", checkAssets(dir).filter((c) => c.name === "Evidence is on its real page").map((c) => [c.level, c.step]), [["warn", "F"], ["warn", "H"]]);
+  // What the narrator quotes has its page on screen while it is said: here over a map, in a line that starts on it, and in the shot of the line before.
+  const said = [["Q1", "The minister wrote that it would 'happen never again' in Bex."], ["Q2", "He called it 'in perpetuity', and no 'deal'."], ["Q3", "Somebody shouted 'down with Bex' at him."]].map(([id, text]) => ({ id, text, fact_ids: ["F2", "F5"] })), shot_ = (id, line_id, starts_at, visual) => ({ id, line_id, starts_at, visual, fact_ids: [] }), told = [shot_("M", "Q1", "The minister", "map"), shot_("N", "Q2", "He called", "scene3d")];
+  is("quoted words without their page are found, a single word and what no source has are left alone", E.unseenIn(told, said, sheet).map((x) => [x.id, x.line, x.quote, x.source.id]), [["M", "Q1", "happen never again", "S2"], ["N", "Q2", "in perpetuity", "S1"]]);
+  const cut_ = [told[0], shot_("P", "Q1", "that it would", "document"), shot_("Q", "Q2", "'in perpetuity', and", "document")];
+  is("a page that starts at the quotation, or just before it, is enough", [E.unseenIn(cut_, said, sheet), [...E.readOutOn(cut_, said)]], [[], ["P", "Q"]]);
+  is("one that comes when it is over is not", E.unseenIn([told[0], shot_("P", "Q1", "in Bex", "document"), cut_[2]], said, sheet).map((x) => x.id), ["M"]);
+  const { readingNotes: tooMuch } = await import(path.join(root, "tools/lib/viewing.mjs")), half = ["document", "map", "document", "map"].map((visual, i) => ({ id: `${i}`, visual, seconds: 5 }));
+  is("a page that is read out is heard, not one more thing to read", [tooMuch(half).length, tooMuch(half, null, new Set(["0"])).length], [1, 0]);
+  const { readOut } = await import(path.join(root, "tools/lib/target.mjs")); is("nor is it given away for another picture, however short the quotation", [readOut("hold the port in perpetuity", said[1].text), readOut("hold the port in perpetuity", "It was theirs for ever.")], [true, false]);
+  W(D("lines.json"), [...lines, ...said]); W(D("scenes.json"), { scenes: [...scenes, ...told] }); const missing = () => E.pageNotes(dir).filter((n) => ["M", "N"].includes(n.id)).map((n) => [n.id, /Look in The Port Act: https:\/\/example.org\/scan/.test(n.text), /The page in A has these words/.test(n.text)]);
+  is("the checks say where the page is: with its source, or in the film already", missing(), [["M", true, false], ["N", false, true]]);
+  W(D("published.json"), { film: { up: { url: "https://example.org/film" } } }); is("a film that is on YouTube is left alone", missing(), []); fs.rmSync(D("published.json")); W(D("lines.json"), lines);
   is("a page that cannot be read changes nothing", (() => { W(D("scenes.json"), { scenes }); fs.rmSync(D("edits.jsonl")); W(D("assets", "assets.json"), { A: { images: ["A.jpg"], credit: "x" } }); return E.usePages(dir, { readPage: () => { throw new Error("no reader here"); } }); })(), []);
 }
 async function oneMap() {
@@ -1137,7 +1264,7 @@ async function oneMap() {
 // proving that a film without them looks as it always did.
 async function sided() {
   const dir = `${tmp}-sides`, D = (...a) => path.join(dir, ...a), run = (file, ...args) => sh("node", [path.join(root, "tools", file), ...args, "--project", dir]); fs.cpSync(project, dir, { recursive: true, filter: (f) => !/\/runs$/.test(f) });
-  const COL = { name: "Colón", lon: -79.9, lat: 9.36 }, PAN = { name: "Panama City", lon: -79.52, lat: 8.98 }, sc = J(D("scenes.json")), one = (id) => sc.scenes.find((s) => s.id === id); for (const [id, moment, say] of [["C1-S1", "M1", ""], ["C2-S1", "M2", "declared its independence"], ["C2-S7", "M3", "the canal passed"]]) Object.assign(one(id), { visual: "map", on_screen_text: [], map: { places: [], arrows: [], moment: { id: moment, say } } });
+  const COL = { name: "Colón", lon: -79.9, lat: 9.36 }, PAN = { name: "Panama City", lon: -79.52, lat: 8.98 }, sc = J(D("scenes.json")), one = (id) => sc.scenes.find((s) => s.id === id); for (const [id, moment, say] of [["C1-S1", "M1", ""], ["C2-S1", "M2", "declared its independence"], ["C2-S7", "M3", "the canal passed"]]) Object.assign(one(id), { visual: "map", on_screen_text: [], map: { places: [], arrows: [], ...(id === "C2-S1" ? { bright: true } : {}), moment: { id: moment, say } } });   // one of them in daylight, as in a Short
   one("C1-S3").map.dive = { place: "Colón", span: 3, say: "a country" }; one("C2-S2").key = { words: "occupation and control", say: "" }; one("C2-S4").on_screen_text = ["1903: Panama is paid", "1913: Washington pays yearly"]; sc.scenes = sc.scenes.filter((s) => !["C1-S4", "C2-S3"].includes(s.id)); W(D("scenes.json"), sc);
   W(D("film.json"), { chapter_cards: "skip-first", sides: [{ name: "Panama", countries: ["Panama"], also: ["Panamanian", "Colón", "the envoy"] }, { name: "The United States", countries: ["United States of America"], also: ["Washington", "John Hay"] }, { name: "Colombia", countries: ["Colombia"] }], moments: [
     { id: "M1", date: "1902", event: "Panama is part of Colombia", center: [-77.2, 8.3], span: 15, places: [COL, PAN], holds: [{ land: ["Colombia", "Panama"], side: "Colombia" }] },
@@ -1332,9 +1459,23 @@ async function pack() {
   // A page that is quoted, not free: named in the description, never among the pictures called free.
   fs.appendFileSync(cf, "- C2-S8: A Magazine, 1977: short excerpt, not public domain. https://example.org/quoted (C2-S8.own1.jpg)\n- C2-S8: My drawing, all rights reserved (C2-S8.own1.jpg)\n"); await tool("package.mjs");
   { const said = fs.readFileSync(path.join(made[1], "description.txt"), "utf8"); is("a quoted page is credited by name, with or without an address", [/A Magazine, 1977: short excerpt, not public domain: https:\/\/example\.org\/quoted/.test(said), /^My drawing, all rights reserved$/m.test(said)], [true, true]); }
+  // A shot that shows another file now does not credit the one it had, and a page the fact sheet lists twice is one line.
+  { const ff = P("facts.json"), was = fs.readFileSync(ff, "utf8"), d = J(ff), one = d.sources.find((s) => s.url && s.kind !== "other" && d.facts.some((f) => f.source_ids.includes(s.id)));
+    for (const f of d.facts) if (f.source_ids.includes(one.id)) f.source_ids.push("S99"); d.sources.push({ ...one, id: "S99", title: "The same page again" }); W(ff, d);
+    shot.mine = "C2-S8.own2.jpg"; W(tf, t); fs.appendFileSync(cf, "- C2-S8: The page it shows now (C2-S8.own2.jpg)\n");
+    try { await tool("package.mjs"); const all = fs.readFileSync(path.join(made[1], "sources.txt"), "utf8"); is("only the file a shot shows is credited, and one page is listed once", [/The page it shows now/, /My drawing/, /The same page again/].map((x) => x.test(all)), [true, false, false]); }
+    finally { fs.writeFileSync(ff, was); } }
   for (const [f, was] of kept) fs.writeFileSync(f, was);
   await tool("package.mjs");
   const dir = made[1], text = fs.readFileSync(path.join(dir, "description.txt"), "utf8");
+  // Someone beside a map: the words and the circles are drawn, and the head stays clear.
+  { const box = path.join(made[0], "package"), at = path.join(tmp, "pinned.jpg"), props = path.join(tmp, "pinned.json"); fs.mkdirSync(box, { recursive: true });
+    try { for (const [name, color] of [["m.png", "0x104060:s=1920x1080"], ["c.png", "0x808080:s=600x900"]]) execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", `color=${color}`, "-frames:v", "1", path.join(box, name)]);
+      W(props, { project: path.basename(made[0]), thumb: { layout: "person", lines: ["One", "Two"], accent: 1, side: "left", color: "red", image: "package/m.png", cutout: "package/c.png", map: null, at: { left: 1240, top: 66, width: 680 }, free: Array(54).fill(1240), pins: [{ x: 400, y: 800 }], ring: 60 } });
+      await sh("node", [path.join(root, "remotion/node_modules/@remotion/cli/remotion-cli.js"), "still", "src/thumbnail.tsx", "Thumbnail", at, `--props=${props}`, "--image-format=jpeg", "--log=error"], { cwd: path.join(root, "remotion") });
+      const px = execFileSync("ffmpeg", ["-v", "error", "-i", at, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], { maxBuffer: 1 << 27 }), red = (x, y) => { const i = (y * 1920 + x) * 3; return px[i] > 200 && px[i + 1] < 120; };
+      is("a circled place has its ring, and the map shows inside it", [red(400, 740), red(400, 800), red(464, 800)], [true, false, true]);
+    } finally { fs.rmSync(box, { recursive: true, force: true }); } }
   is("three thumbnails", ["A", "B", "C"].filter((t) => fs.existsSync(path.join(dir, `thumbnail-${t}.jpg`))), ["A", "B", "C"]);
   is("the description has chapters, sources and the AI voice note", ["CHAPTERS\n0:00 ", "SOURCES\nTreaty text", "Narrated with an AI voice"].filter((x) => !text.includes(x)), []);
   is("subtitles match the film's captions", (fs.readFileSync(path.join(dir, "subtitles.srt"), "utf8").match(/-->/g) ?? []).length, timeline.captions.length);
@@ -1452,8 +1593,16 @@ async function ideas() {
   // The news check
   W(path.join(film, "lines.json"), [{ id: "C1-L1", text: "Somebody holds the office today." }, { id: "C1-L2", text: "It is still so." }]); await sh("node", [path.join(root, "tools/script-agent/news.mjs"), "--project", film], my);
   const n = newsOf(film); is("what moved is found, an answer without a source is none, an unknown line is dropped", n.items.map((i) => [i.id, i.status, !!i.rewrite]), [["C1-L1", "changed", true], ["C1-L2", "unclear", false]]);
+  { const { sayStill } = await import(path.join(root, "tools/lib/news.mjs")), no = (f) => { try { f(); return "saved"; } catch (e) { return e.constructor.name; } };
+    is("an answer needs a reason and a real link, and a line the check knows", [no(() => sayStill(film, "C1-L2", { why: " " })), no(() => sayStill(film, "C1-L2", { why: "I read it", url: "javascript:alert(1)" })), no(() => sayStill(film, "C9-L9", { why: "I read it" })), no(() => sayStill(film, "C1-L2", { back: true }))], ["NewsError", "NewsError", "NewsError", "NewsError"]);
+    sayStill(film, "C1-L2", { why: "The ministry says so", url: "https://example.org/a" }); const s = newsOf(film), i = s.items.find((x) => x.id === "C1-L2"); is("still true, on your word, is no longer open", [s.unclear, s.changed, i.said.why, i.said.url], [0, 1, "The ministry says so", "https://example.org/a"]);
+    const was = fs.readFileSync(path.join(film, "news.json"), "utf8"), again = JSON.parse(was); again.items.find((x) => x.id === "C1-L2").now = "Something else was found"; W(path.join(film, "news.json"), again); is("and the next check asks anew", newsOf(film).unclear, 1);
+    fs.writeFileSync(path.join(film, "news.json"), was); sayStill(film, "C1-L2", { back: true }); is("it can be taken back", newsOf(film).unclear, 1); }
   W(path.join(film, "lines.json"), [{ id: "C1-L1", text: "Somebody new holds the office today." }, { id: "C1-L2", text: "It is still so." }]); const m = newsOf(film, Date.now() + 8 * 864e5);
   is("a changed line needs checking again, and so does everything after a week", [m.items.map((i) => i.id), m.edited, n.fresh, m.fresh], [["C1-L2"], ["C1-L1"], true, false]);
+  { // A line that only lost a sentence was read already; new words, or an open finding about what went, were not
+    const f = path.join(film, "news.json"), was = fs.readFileSync(f, "utf8"), n = JSON.parse(was), two = "It is still so. They said it in May.", put = (status, text) => { W(f, { ...n, at: new Date().toISOString(), items: [{ ...n.items.find((i) => i.id === "C1-L2"), text: two, status }], read: { "C1-L2": two } }); W(path.join(film, "lines.json"), [{ id: "C1-L2", text }]); const x = newsOf(film); return [x.edited.includes("C1-L2"), x.items.length]; };
+    is("a line that only got shorter needs no new check", [put("holds", "It is still so."), put("holds", "It is still so today."), put("changed", "It is still so."), put("unclear", "They said it in May.")], [[false, 1], [true, 0], [true, 0], [true, 0]]); fs.writeFileSync(f, was); }
   is("nothing asked for the internet", asked("BLOCKED").length, 0);
   return "news, history, YouTube";
 }
@@ -1490,7 +1639,7 @@ try {
   const ff = (...a) => sh("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", ...a]);
   const ready = Promise.all([ff("testsrc2=s=1200x900:r=1", "-frames:v", "1", P("photo.jpg")), ff("color=c=0xe8dfc8:s=1200x1600:r=1,drawbox=x=200:y=300:w=800:h=20:c=0x333333:t=fill,drawbox=x=200:y=715:w=800:h=20:c=0x333333:t=fill,drawbox=x=200:y=1100:w=600:h=20:c=0x333333:t=fill", "-frames:v", "1", P("page.jpg")),
     ff("testsrc=s=640x480:r=25:d=8", "-pix_fmt", "yuv420p", P("film.mp4"))]);
-  const apart = Promise.all([step("Code is valid", code), step("Small parts", parts), step("Evidence on its page", evidence), step("Git holds no media or keys", gitClean), step("Ideas and the news check", ideas)]);
+  const apart = Promise.all([step("Code is valid", code), step("Small parts", parts), step("Evidence on its page", evidence), step("Few words on photos", labels), step("Lessons of a film", lessons), step("The ways to write Shorts", shortsWays), step("Git holds no media or keys", gitClean), step("Ideas and the news check", ideas)]);
   await ready;
   if (await step("Script agent", script)) {
     await step("What was asked", asked);

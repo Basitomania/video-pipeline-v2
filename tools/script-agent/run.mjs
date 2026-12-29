@@ -48,19 +48,23 @@ import { checkOnScreen } from "./onscreen.mjs";
 import { askTarget } from "./target.mjs";
 import { findFilm, filmList } from "./film.mjs";
 import { FIRST_FILM, chapterOf, filmFields, filmMost, filmPlaced, fitFilm, lastYear, spare, uses } from "../lib/archive-film.mjs";
-import { askedOf, calmer, counted, misses, mixOf, nearer, planned, settle, tooMany, withTarget } from "../lib/target.mjs";
+import { askedOf, calmer, counted, misses, mixOf, nearer, planned, settle, tooMany, whole, withTarget } from "../lib/target.mjs";
 import { checkOutline, checkStory, tell } from "./story.mjs";
 import { mended, roomFor, saySo } from "../lib/story.mjs";
 import { checkScript } from "../lib/checks.mjs";
 import { confirmPosts, postScene } from "../lib/posts.mjs";
-import { checkWords } from "../lib/package.mjs";
+import { checkWords, LIMITS } from "../lib/package.mjs";
 import { EARLY, checkSearch, saysHow, searchOf, searchesFor } from "../lib/search.mjs";
 import { IDEAS } from "../lib/ideas.mjs";
 import { musicFirst } from "../lib/film.mjs";
 import { sidesOf, withColors } from "../lib/sides.mjs";
 import { carried, momentsOf, placeMoment, settle as settleMoments } from "../lib/onemap.mjs";
 import { FIRST, QUIET, READ, readingRuns } from "../lib/viewing.mjs";
-import { wantsPage } from "../lib/evidence.mjs";
+import { unseenIn, wantsPage } from "../lib/evidence.mjs";
+import { hasLabel, plainLabels } from "../lib/labels.mjs";
+import { wholeView } from "../lib/mapview.mjs";
+import { misreadIn } from "../lib/marks.mjs";
+import { facesAgain, metBefore } from "../lib/variety.mjs";
 import { HOOK_SECONDS, LAST_SENTENCE, OPENING, castMost, castNotes, endingNotes, groundedPlan, hookWords, officialNotes, openingNotes, SIGNPOSTS, signpostNotes, signpostsIn, tellNotes } from "../lib/retention.mjs";
 import { SETS, whereSpec, yearsFor } from "../render3d/clips.mjs";
 import { assignViews, fitMix, coverLine } from "../lib/coverage.mjs";
@@ -474,7 +478,7 @@ const keepRules = (c) => [
   signRule(c), ...shapeRules(c),
   ...(isFirst(c) ? [`This is the cold open.${outline.opening ? ` Open on this scene, inside the action: ${JSON.stringify(outline.opening)}` : " Open inside the strongest scene, on somebody doing something."} Ask the central question out loud within the first ${hookWords} words (${HOOK_SECONDS} seconds), and use at most ${OPENING.figures} dates and figures before it. Other dates, prices and the wording of documents come after the question.`] : []),
   ...(outline.cast?.length ? [`Named people: ${outline.cast.map((p) => `${p.name} (${p.who}${p.lead ? "; the film follows them" : ""})`).join("; ")}. Call anyone else by what they are, except where a quotation or a disputed claim has to be attributed by name.`] : []),
-  ...(isLast(c) ? [`This is the close. The answer comes as the last turn of the story, in one or two sentences; then the strongest counterpoint; then a final sentence of at most ${LAST_SENTENCE} words. Do not ask the central question again and do not sum up.`] : []),
+  ...(isLast(c) ? [`This is the close. The answer comes as the last turn of the story, in one or two sentences; then the strongest counterpoint; then a final sentence of at most ${LAST_SENTENCE} words. It answers the question that was asked in the opening, plainly enough that a viewer could repeat it. What the sources leave open is said before the answer, never after it: the last two lines tell something that is known. Do not ask the central question again and do not sum up.`] : []),
 ].map((x) => `${x}\n`).join("");
 // Said with line ids, to whoever rewrites the chapter next.
 const keepNotes = (c, lines) => {
@@ -723,6 +727,9 @@ if (mix && films) mix = fitFilm(mix, films, spokenSeconds);
 const filmsFor = Object.groupBy(films ?? [], (f) => chapterOf(f, spoken) ?? "none");
 const NAMED = { pages: "document pages", maps: "maps", cards: "cards, timelines and charts", photos: "photos, 3D and film" }; // what a chapter plans, in words (tools/lib/target.mjs)
 
+// Whose faces are known before a chapter starts: the people of the plan that an earlier one has named (tools/lib/variety.mjs).
+const metIn = (c) => metBefore(outline.cast, chapters, c.id, finalLines);
+
 // ---------------------------------------------------------------- 10. sentence-level scene plan (parallel)
 await pool(chapters, JOBS, async (c) => {
   if (runStage("scenes", cdir(c, "scenes.json"))) {
@@ -734,20 +741,23 @@ await pool(chapters, JOBS, async (c) => {
       system: "You are the visual director for a narrated documentary channel. The look: code-drawn maps, illustrative 3D city aerials, timelines and cards, real archive photos, and real document pages with the quoted line highlighted. No presenter on camera, no AI-generated images of real events or people.",
       prompt: `Plan the pictures for chapter ${c.id} ("${c.title}").
 
-The rule that matters most: whatever is on screen must show what the narrator is saying at that moment. Change the picture when the subject changes, even in the middle of a line. A portrait appears when that person is named, a map when places or movements are described, the real page when something written is quoted or a printed number is the point.
+The rule that matters most: whatever is on screen must show what the narrator is saying at that moment. Change the picture when the subject changes, even in the middle of a line. A portrait appears when a person is new to the viewer, a map when places or movements are described, the real page when something written is quoted or a printed number is the point.
 
 - Each scene starts at a phrase: give its line_id and starts_at, the first 3 to 6 words of the sentence or clause where the picture should change, copied exactly from the line.
 - The first scene starts at the first words of ${lines[0]?.id}. Scenes follow the narration in order.
 - A scene should last about 4 to 12 seconds of speech (10 to 30 words). Split longer stretches. Something new must come in at least every ${QUIET} seconds: where one picture has to stay longer, give it parts that arrive with the words (map fills with say, org highlights, several dates).
 - Documents, cards, timelines and org charts are all things to read. Never more than ${READ.inARow} of them in a row: then show a person, a place, a map or something happening. ${mix ? "" : `All together at most about ${READ.share}% of the screen time. `}A number or a date that is said clearly often needs no card. Words on screen need time: about three words a second, and a shot of 4 seconds carries at most 10.
+- Every picture is a new one. A person's portrait is for the moment the viewer meets them, and once more at most, where they themselves do the deciding or speaking. Whenever else they are named, show what the sentence tells: what was done, the place, the paper, who it was done to. Never the same person in two scenes in a row, and never the same photo in two scenes.${metIn(c).length ? ` The film has introduced these people before this chapter, so their faces are not new here: ${metIn(c).join(", ")}.` : ""}
 - archive_photo: a real photo of the named person, place or event from the time; give asset_needed and asset_query (2 to 6 words that would find it in Wikimedia Commons or the Library of Congress).
 ${filmsFor[c.id]?.length ? `- archive_footage: real film, found in the archives for this chapter and listed in <film>. It is the strongest proof the channel has, so use every one of them where the narration talks about what it shows, ahead of a photo, a card or a map of the same thing: once, or as often as "shots" allows; keep the scene within 4 to 12 seconds. Give film (its id), and asset_needed and asset_query for a photo of the same subject, which is shown if the film cannot be used. A film of kind "event" may play over that event. One of kind "period" was not filmed there and then: use it only over words about the place, the work or the time in general, never over words that say "this is what happened", and never write in on_screen_text that it shows the event; a label with what it really shows and its year is put on screen by itself. Leave out a film that fits none of the words.
 ` : ""}- Evidence is shown where it stands. Whenever the narrator quotes or reports what a treaty, law, letter, telegram, report, book or newspaper says, and whenever the point is a number that is printed in one, the picture is that page (document) with those words marked, and not a card that repeats them. Look at the kind of the sources behind the line's facts: something written has a page. This is instead of a card and not besides it, so the rule about things to read still holds.
-- document: a real page; give asset_needed with the document's exact title in quotes and its year (e.g. 'Russia and Persia', American Journal of International Law, 1912), asset_query (title words and year), and quote (the exact words to highlight, copied from a fact's evidence: at least 6 consecutive words, distinctive enough to find the right page in a long volume). Nothing else on screen says what page it is, so the first item of on_screen_text names it as short as it can be told apart, with its year (e.g. 'Treaty of Versailles, 1919').
+- A quotation is the first thing to get its page. Every time the narrator says words in quotation marks that a written source has, however few, their page is on screen while they are said, with exactly those words as quote. Who says it or where comes first: a short person, place or happening of 2 to 4 seconds, and the page starts at the words just before the quotation. So split such a line into two scenes. Never leave quoted words to a photo, a map or a 3D scene, and never write them on one. The same page may come back for another of its sentences.
+- document: a real page; give asset_needed with the document's exact title in quotes and its year (e.g. 'Russia and Persia', American Journal of International Law, 1912), asset_query (title words and year), and quote (the exact words to highlight, copied from a fact's evidence: at least 6 consecutive words, distinctive enough to find the right page in a long volume). What is marked says the same as the narrator at that moment: the words that are read out, or, where the narrator reports in other words, the passage that states it. Mark the whole claim and not a name out of it: "calls for the dispute to go to the Port Court" proves something, "Port Court" does not. Where a claim stands in two places of a page, give it two scenes, each with its own words. If the page has nothing that says what is being said, keep a picture up and bring the page in where it has. Nothing else on screen says what page it is, so the first item of on_screen_text names it as short as it can be told apart, with its year (e.g. 'Treaty of Versailles, 1919'), and it is the only item.
   Where the whole passage turns on 1 to 4 of its words ("in perpetuity", "without consent"), give them as key: once the line is marked they come out of the page and fill the screen. Keep it for the pages that matter most, fewer than half of them, with at least 6 seconds for the scene. It replaces the card or quote you would have cut to; never add one with the same words after it.
 - map: give map.center [lon, lat], map.span, the places with coordinates, arrows for movements, and a short label. Use accurate coordinates.
   For a map of the past, set map.year. Modern borders are hidden on period maps, so do not rely on them: label the states of that year with map.regions, and draw a border, treaty line, front or route with map.lines only when a cited fact describes it (for example a treaty line running through towns the treaty names). Every line needs its fact_ids; never draw a border from general knowledge.
   Where the story first comes to a small place that everything turns on (an island, a strait, a village), set map.dive: the map holds wide so that the viewer knows where in the world this is, then goes down fast to that place and rings it. Once per place, in the scene where it is first named, and at most twice a chapter; the camera of every other map stays where it is.
+  Where the narration tells of a country's claim to a place, its threat to it or its hold on it, the viewer has to see both at once: fill the country, put the place in places, and name the country in map.whole. The view then widens by itself until all of the country and the place are in it.
   To make the country the narration is about stand out, fill it with map.fills (today's borders, washed in red as the narrator names it, with say set to those words). On a period map, fill only a country whose borders then were about the same as today, citing the facts; empires and states that no longer exist get a regions label instead.
 ${sides.length ? `  The film's sides are ${sides.map((s) => `${s.name} (${s.color})`).join(", ")}. They get these colours by themselves wherever they are named; what belongs to no side stays plain. So name places and states as the narrator does, and where a side takes part in what the map shows, fill its country.
 ` : ""}${moments.length ? `  One map carries through this film: at each of the moments in <moments> it comes back, moves on from where it last stood, and the land takes its new holder's colour. ${moments.some((m) => m.chapter === c.id) ? `This chapter tells ${moments.filter((m) => m.chapter === c.id).map((m) => m.id).join(" and ")}: where the narrator tells it, make that scene a map with map.moment, once each, in place of an ordinary map of the same thing and not besides it. The scene lasts at least 5 seconds. Still give center, span, places, label and year as for any map.` : "None of them is told in this chapter, so map.moment stays null."}
@@ -756,8 +766,9 @@ ${sides.length ? `  The film's sides are ${sides.map((s) => `${s.name} (${s.colo
 ${posts.length ? `- post: the real social media post itself, shown as a page with the quoted words highlighted. Only for a post in <posts>, at the moment the narration reports or quotes that very post; at most once per chapter, and never for a statement made somewhere else (a speech, an interview). Give post.post_id, post.highlight (3 to 12 consecutive words copied exactly from the post, in its own language) and post.say (2 to 5 consecutive words of the line, copied exactly, at which they are highlighted). Also give on_screen_text (who and when, then the quoted words in single quotes), shown if the post disappears.
 ` : ""}- quote_card only for words that were spoken and of which no written record is cited; timeline for a run of dates; data_card only for a number that no source prints as it is said: one that was worked out, or several from different sources side by side; title_card only for the chapter's opening question.
 - on_screen_text: at most 3 short items that repeat or label what is said; never new facts.
+  An archive_photo has none, because the subtitles already carry the words: leave it empty. It gets one line, and only one, in three cases: the first time a person is seen in the film, their name and who they were ("John Hay, US Secretary of State"); a picture that could be taken for what is being told but shows another time, place or person, what it really shows and its year ("House of Commons, 1961"); and the place, where the opening asks for it below. Never the narration's words, a quotation or a figure over a photo.
 - fact_ids: for every scene that shows a number, a date, a name, a label or a border, the facts all of it rests on (not only those of the spoken line). Show nothing that no fact supports. Empty only when nothing of the kind is on screen.
-${isFirst(c) ? `- This is the opening, and most people decide here. The first picture must be clear on a phone in half a second: a face, a real photo or film, or a 3D scene seen close, never a dark room, a wide view in the dark, a page of text or a card. It stays up for at most ${FIRST.most} seconds${musicFirst(out) ? `, and the first ${musicFirst(out)} of them are music before the narrator speaks` : ""}: a second picture comes in after about ${Math.round((FIRST.most - musicFirst(out)) * 2.2)} words. Within ${FIRST.place} seconds the viewer sees where this is: write the name of the place first in its on_screen_text, or make it a map. Until the central question has been asked, show people, places and what happens; at most one page or card.\n` : ""}${mixBrief()}
+${isFirst(c) ? `- This is the opening, and most people decide here. The first picture must be clear on a phone in half a second: a face, a real photo or film, or a 3D scene seen close, never a dark room, a wide view in the dark, a page of text or a card. It stays up for at most ${FIRST.most} seconds${musicFirst(out) ? `, and the first ${musicFirst(out)} of them are music before the narrator speaks` : ""}: a second picture comes in after about ${Math.round((FIRST.most - musicFirst(out)) * 2.2)} words. Within ${FIRST.place} seconds the viewer sees where this is: write the name of the place first in its on_screen_text, or make it a map. Until the central question has been asked, show people, places and what happens; at most one page or card.\n` : ""}${isLast(c) ? `- This is the end of the film. Its last scene is a picture the film has not shown before, and one that closes: the place as it is today, what is left of it, or a map of how it stands now. Not a page, a card or a portrait, and nothing from the opening shown again.\n` : ""}${mixBrief()}
 <lines>
 ${JSON.stringify(lines.map(({ id, text, fact_ids }) => ({ id, text, fact_ids })))}
 </lines>
@@ -780,13 +791,14 @@ ${filmList(filmsFor[c.id])}
     })).parsed.scenes);
     // The first plan is kept as soon as it is there: a run that stops before the second one does not pay for it again.
     if (!has(cdir(c, "scenes.first.json"))) save(cdir(c, "scenes.first.json"), { scenes: await plan() });
-    const first = load(cdir(c, "scenes.first.json")).scenes, over = mix ? tooMany(first, lines, mix.shares) : [], long = mix ? readingRuns(first) : []; let scenes = first, again = null;
-    if (over.length || long.length) {
-      const says = over.map((g) => `${NAMED[g.kind]} ${Math.round(g.now)}%, aim ${Math.round(g.aim)}%`).join("; "), second = await plan(first), better = nearer(first, second, lines, mix.shares) || calmer(first, second, lines, mix.shares);
+    const first = load(cdir(c, "scenes.first.json")).scenes, over = mix ? tooMany(first, lines, mix.shares) : [], long = mix ? readingRuns(first) : [], bare = (l) => [...unseenIn(l, lines, facts), ...misreadIn(l, lines, facts)], left = bare(first); let scenes = first, again = null;
+    if (over.length || long.length || left.length) {
+      const says = over.map((g) => `${NAMED[g.kind]} ${Math.round(g.now)}%, aim ${Math.round(g.aim)}%`).join("; "), second = await plan(first), now = bare(second).length, better = now <= left.length && ((mix && (nearer(first, second, lines, mix.shares) || calmer(first, second, lines, mix.shares))) || (now < left.length && whole(first, second, lines)));
       if (better) scenes = second;
-      again = { over: over.length ? over : planned(first, lines, mix.shares).filter((g) => ["pages", "cards"].includes(g.kind)), kept: better ? "second" : "first", before: planned(first, lines, mix.shares), after: planned(second, lines, mix.shares) };
-      if (!over.length) console.log(`  ${c.id} had ${long.map((r) => r.length).join(" and ")} things to read in a row, so it was planned once more. ${better ? "The second plan is kept" : "It was no better, so the first stays"}`);
-      else console.log(`  ${c.id} was far off the target (${says}), so it was planned once more. ${better ? `Now ${over.map((g) => `${NAMED[g.kind]} ${Math.round(again.after.find((x) => x.kind === g.kind).now)}%`).join("; ")}` : "The second plan was no better, so the first stays"}`);
+      if (left.length) console.log(`  ${c.id} quoted ${left.length} time${left.length === 1 ? "" : "s"} without the page on screen${left.some((x) => x.marked) ? ", or with other words marked on it" : ""}, so it was planned once more. ${better ? (now ? `Now ${now}` : "Now every quotation has its page") : "It was no better, so the first stays"}`);
+      if (mix) again = { over: over.length ? over : planned(first, lines, mix.shares).filter((g) => ["pages", "cards"].includes(g.kind)), kept: better ? "second" : "first", before: planned(first, lines, mix.shares), after: planned(second, lines, mix.shares) };
+      if (!over.length && long.length) console.log(`  ${c.id} had ${long.map((r) => r.length).join(" and ")} things to read in a row, so it was planned once more. ${better ? "The second plan is kept" : "It was no better, so the first stays"}`);
+      else if (over.length) console.log(`  ${c.id} was far off the target (${says}), so it was planned once more. ${better ? `Now ${over.map((g) => `${NAMED[g.kind]} ${Math.round(again.after.find((x) => x.kind === g.kind).now)}%`).join("; ")}` : "The second plan was no better, so the first stays"}`);
     }
     save(cdir(c, "scenes.json"), { scenes, ...(again ? { again } : {}) });
   }
@@ -840,17 +852,18 @@ The mix is an aim, not a quota. What the narrator is saying comes first: never c
 }
 // The second request for a chapter's pictures: the same, with the first plan and what is wrong with it.
 function onceMore(first, lines) {
-  const secs = sceneSeconds(first, lines);
+  const secs = sceneSeconds(first, lines), over = mix ? tooMany(first, lines, mix.shares) : [], runs = mix ? readingRuns(first) : [], left = [...unseenIn(first, lines, facts), ...misreadIn(first, lines, facts)], unseen = left.filter((x) => !x.marked), misread = left.filter((x) => x.marked);
   return `
 
 <first_plan>
 ${JSON.stringify(first.map(({ chapter: _, footage_film, footage_query: __, footage_years: ___, ...s }, i) => ({ ...s, seconds: Math.round(secs[i]), ...(footage_film ? { visual: "archive_footage", film: footage_film } : {}) })))}
 </first_plan>
 
-That is your first plan for this chapter. ${tooMany(first, lines, mix.shares).length ? "Measured in screen time, it has far too much of something: " : ""}${tooMany(first, lines, mix.shares).map((g) => `${NAMED[g.kind]} take ${Math.round(g.now)}%, and should take about ${Math.round(g.aim)}% (about ${g.shots} shots too many)`).join("; ")}${tooMany(first, lines, mix.shares).length ? ". " : ""}${readingRuns(first).map((r) => `${r[0].id} to ${r.at(-1).id} are ${r.length} things to read in a row; ${READ.inARow} is the most. `).join("")}All of it: ${planned(first, lines, mix.shares).map((g) => `${NAMED[g.kind]} ${Math.round(g.now)}% of about ${Math.round(g.aim)}%`).join(", ")}.
-Plan the whole chapter once more, nearer to the target${readingRuns(first).length ? " and with no such stretch" : ""}:
+That is your first plan for this chapter. ${over.length ? "Measured in screen time, it has far too much of something: " : ""}${over.map((g) => `${NAMED[g.kind]} take ${Math.round(g.now)}%, and should take about ${Math.round(g.aim)}% (about ${g.shots} shots too many)`).join("; ")}${over.length ? ". " : ""}${runs.map((r) => `${r[0].id} to ${r.at(-1).id} are ${r.length} things to read in a row; ${READ.inARow} is the most. `).join("")}${unseen.length ? `The narrator reads out words whose page is not on screen: ${unseen.map((x) => `“${x.quote}” in ${x.line}, during ${x.id} (${x.source.id}, ${x.source.title})`).join("; ")}. ` : ""}${misread.length ? `Other words are marked than the narrator reads out: ${misread.map((x) => `“${x.quote}” in ${x.line} is read while ${x.id} marks “${x.marked}”`).join("; ")}. ` : ""}${mix ? `All of it: ${planned(first, lines, mix.shares).map((g) => `${NAMED[g.kind]} ${Math.round(g.now)}% of about ${Math.round(g.aim)}%`).join(", ")}.` : ""}
+Plan the whole chapter once more, ${mix ? "nearer to the target" : "with every quotation on its page"}${runs.length ? " and with no such stretch" : ""}:
 - Keep unchanged every scene that is the best picture for its words, every page the narrator reads out, and every film.
-- Look at each of the others of the kinds there are too many of. Ask what a viewer would want to see at that moment: the person, the place, the thing, the movement. Where one of the other kinds shows that as well, use it.
+${left.length ? `- Give each of the quotations listed above its page: end the scene before it at the words just before the quotation, and start a document scene there, with exactly those words as quote. This comes before the target.
+` : ""}- Look at each of the others of the kinds there are too many of. Ask what a viewer would want to see at that moment: the person, the place, the thing, the movement. Where one of the other kinds shows that as well, use it.
 - Do not reach the target by letting a picture stand longer, or with a picture that does not show what is said. If the story truly needs what is there, leave it.
 Give all scenes of the chapter again, in order, not only the changed ones.`;
 }
@@ -902,6 +915,8 @@ function validateScenes(c, lines, scenes) {
         return ok;
       }) };
     }
+    // A country and the place it claims, in one view (tools/lib/mapview.mjs). A visit to the one map has its own.
+    if (sc.map && "whole" in sc.map) { const { map, why } = wholeView(sc.map.moment ? { ...sc.map, whole: "" } : sc.map); if (why) console.warn(`  ${sc.id}: the view stays as planned: ${why}`); sc.map = map; }
     if (sc.map?.moment) { const { scene, why } = placeMoment(sc, moments, sides, line.text); if (why) console.warn(`  ${sc.id}: ${why}`); sc = scene; }
     if (sc.map?.dive) {
       const { place, span } = sc.map.dive, ok = sc.map.places.some((p) => p.name === place) && span > 0 && span * 2.5 <= sc.map.span;
@@ -914,6 +929,8 @@ function validateScenes(c, lines, scenes) {
     } else sc.org = null;
     // Evidence belongs on its real page: once that page is here, a card gives way to it (tools/lib/evidence.mjs).
     if (wantsPage(sc.visual) && !sc.post_url) sc.page_first = true;
+    // A photo or a page carries one line at most, and the same one only once (tools/lib/labels.mjs).
+    if (hasLabel(sc.visual)) sc.one_label = true;
     if (sc.map?.fills?.length) {
       sc.map = { ...sc.map, fills: sc.map.fills.filter((f) => {
         const ok = f.countries.length && (!sc.map.year || (f.fact_ids.length && f.fact_ids.every((id) => factById[id])));
@@ -983,6 +1000,7 @@ if (asks && runStage("board", "board.json")) {
   else {
     console.log("3D, film and backdrops");
     const aim = (n, what) => mix ? ` The channel's target mix asks for about ${n} ${what}: look for that many that truly fit, and stop short rather than force one.` : "";
+    const facesOld = facesAgain(chapterScenes, outline.cast);
     const r = await call({
       stage: "board",
       effort: "medium",
@@ -992,10 +1010,10 @@ if (asks && runStage("board", "board.json")) {
 
 ${footageCap < 1 ? "Archive film: none for this video; return an empty list." : `Archive film: for at most ${footageCap} of the archive_photo scenes, real film could play instead of the photo. ${left ? `Only film in <film>, which is what the archives have: give its id in film. "period" film was not shot at the event, so only over words about the place or the time in general; a wrong match is worse than the photo.${aim(footageCap, "more film scenes")} None is fine.` : `Choose only where a camera plausibly filmed that very subject and it adds the most: a public event, place or machine (a canal, a warship, a parade, a riot, a signing ceremony), from 1895 onwards.${aim(footageCap, "film scenes")} Never for portraits, documents, private moments or anything before film existed; fewer is better, and none is fine. Give 2 to 6 search words naming the subject as an archive would catalogue it (e.g. "Panama Canal locks") and the years [from, to] around the event. The photo stays if no film is found.`}`}
 
-${reconCap < 1 ? "3D reconstructions: none for this video; return an empty list." : `3D reconstructions: stage up to ${reconCap} archive_photo or text-card scenes as illustrative 3D sets, in a simple model style with faceless figures, labelled as reconstructions.${aim(reconCap, "staged scenes")} Only where one of these sets truly shows the moment the narration describes, at a time it fits:
+${reconCap < 1 ? "3D reconstructions: none for this video; return an empty list." : `3D reconstructions: stage up to ${reconCap} archive_photo or text-card scenes as illustrative 3D sets, in a simple model style with faceless figures.${aim(reconCap, "staged scenes")} Only where one of these sets truly shows the moment the narration describes, at a time it fits:
 ${Object.entries(SETS).map(([k, v]) => `- ${k}${v.years ? ` (about ${v.years.join(" to ")})` : ""}: ${v.what}. Views: ${Object.entries(v.views).map(([n, d]) => `${n} (${d})`).join(", ")}.`).join("\n")}
 Give each scene the view that tells its moment best, and never the same view of a set twice: a long video must keep showing new pictures. Two scenes in a row may share a set as two angles on one moment, not three. When a scene is about a crowd or troops, take a view that shows them (not the street's tower, or the harbour's water, across or gangway for troops). Use the same "place" only for a real return to it; another place gets its own street or harbour. Who is in the picture must match the words: no crowd, troops or ships the narration does not mention, and no flag on a ship whose navy it does not name. Two towns are two pictures, so each may have any view; do not show as a town a place that already has a city scene.
-Prefer moments that are about an action (signing, sending ships, voting, marching in, leaving by sea) over moments that are about a person (keep their portrait). Never stage a scene you chose for archive film, or one that plays film. If you stage ${chapterScenes[0].id}, the first picture of the film, take a set and view in daylight or full light, seen close, and give its place: most people see it on a phone. The stamp's date and place, and any figure and lines, must repeat what the narration says in or before that scene; use a figure only when a number is the point. fact_ids: the facts the stamp, figure and lines rest on.`}
+Prefer moments that are about an action (signing, sending ships, voting, marching in, leaving by sea) over moments that are about a person (keep their portrait where the viewer first meets them). The scenes marked face_again show somebody the film has shown already: stage those first, wherever a set shows what the words tell. Never stage a scene you chose for archive film, or one that plays film. If you stage ${chapterScenes[0].id}, the first picture of the film, take a set and view in daylight or full light, seen close, and give its place: most people see it on a phone. The stamp's date and place, and any figure and lines, must repeat what the narration says in or before that scene; use a figure only when a number is the point. fact_ids: the facts the stamp, figure and lines rest on.`}
 
 Backdrops: every text card you do not stage is shown over a darkened photo or page from another scene. For each, pick the archive_photo or document scene below whose picture shows what the card is about: the person it quotes or counts, the treaty whose terms it lists, the place or event it dates. It may come from anywhere in the video. Leave a card out when no picture fits: a wrong picture is worse than none.
 
@@ -1004,7 +1022,7 @@ ${JSON.stringify(cards.map(({ id, line_id, visual, starts_at, on_screen_text }) 
 </text_card_scenes>
 
 <archive_photo_scenes>
-${JSON.stringify(chapterScenes.filter((s) => s.visual === "archive_photo").map(({ id, line_id, asset_needed, footage_query }) => ({ id, line_id, shows: asset_needed, ...(footage_query ? { plays_film: true } : {}) })))}
+${JSON.stringify(chapterScenes.filter((s) => s.visual === "archive_photo").map(({ id, line_id, asset_needed, footage_query }) => ({ id, line_id, shows: asset_needed, ...(facesOld.has(id) ? { face_again: true } : {}), ...(footage_query ? { plays_film: true } : {}) })))}
 </archive_photo_scenes>${left?.length && footageCap > 0 ? `
 
 <film>
@@ -1170,7 +1188,7 @@ function validateBackdrops(list, scenes) {
 // The plan, with the checker's corrections to what is on screen, and your own changes on top (tools/lib/overrides.mjs).
 edits = capture(out); // again: you may have changed something while this ran
 const screen = () => (has("onscreen.json") ? load("onscreen.json") : { checked: {}, fixes: [] });
-const assembled = assemble(chapterScenes, withTarget(boardPlan, has("target.json") ? load("target.json") : null));
+const assembled = plainLabels(assemble(chapterScenes, withTarget(boardPlan, has("target.json") ? load("target.json") : null)));
 let plan = applyFixes(assembled, screen().fixes), result = applyEdits(plan, all, edits);
 // "report" promises to call no model; any other run checks whatever on screen has not been checked as it now stands.
 if (asks) {
@@ -1217,7 +1235,8 @@ if (has("scenes.json") && JSON.stringify(load("scenes.json").scenes) !== JSON.st
 }
 
 // The plan and your changes to it are saved together, and before the next request: a run that stops there loses none of them.
-save("lines.json", all.map(({ id, chapter, text, fact_ids }) => ({ id, chapter, chapter_title: chapters.find((c) => c.id === chapter).title, text, fact_ids })));
+const held = fs.existsSync(path.join(out, "lines.json")) ? load("lines.json").filter((l) => l.pause_after) : [];   // a pause set by hand stays with its words
+save("lines.json", all.map(({ id, chapter, text, fact_ids }) => { const p = held.find((l) => l.text === text)?.pause_after; return { id, chapter, chapter_title: chapters.find((c) => c.id === chapter).title, text, fact_ids, ...(p ? { pause_after: p } : {}) }; }));
 save("scenes.json", { scenes });
 savePlan(out, plan, all, result, edits);
 
@@ -1227,7 +1246,7 @@ if (asks && runStage("package", "upload.json")) {
   console.log("Package");
   const line = Object.fromEntries(all.map((l) => [l.id, l.text]));
   const pictures = scenes.filter((s) => ["archive_photo", "document", "map", "scene3d"].includes(s.visual))
-    .map((s) => ({ id: s.id, kind: s.visual, shows: s.asset_needed || s.scene3d?.set || s.map?.label || s.description, ...(s.map?.fills?.length ? { filled: s.map.fills.flatMap((f) => f.countries ?? []) } : {}), narration: (line[s.line_id] ?? "").slice(0, 140) }));
+    .map((s) => ({ id: s.id, kind: s.visual, shows: s.asset_needed || s.scene3d?.set || s.map?.label || s.description, ...(s.visual === "map" && s.map?.places?.length ? { places: s.map.places.map((x) => x.name) } : {}), ...(s.map?.fills?.length ? { filled: s.map.fills.flatMap((f) => f.countries ?? []) } : {}), narration: (line[s.line_id] ?? "").slice(0, 140) }));
   // Your own phrase stands. Else Claude picks one, with what your Google Trends lists say about this story, if they say anything.
   const own = searchOf(out)?.mine ? searchOf(out).phrase : null, asked = own ? [] : searchesFor(path.join(path.dirname(out), IDEAS), [args.topic, args.angle, outline.central_question].filter(Boolean).join(" "));
   const r = await call({
@@ -1236,7 +1255,7 @@ if (asks && runStage("package", "upload.json")) {
     prompt: `Package this video for YouTube. Its titles and thumbnails will be tested against each other, so make the three pairs genuinely different.
 
 A thumbnail is seen about 200 pixels wide for under a second: one clear picture, at most 3 words (4 if one is a number), and the words add to the title without repeating any of it. Plain, concrete words: "15 DAYS OLD" works, a legal or foreign term such as "IN PERPETUITY" does not. If the title names the oddity, the picture shows who or where.
-A goes with the strongest title and is the one you would bet on. If any photo shows the person the film follows clearly, A is that face (layout person). A country in colour comes next; a page of text is the weakest at this size, so use it at most once and never for A. Use only the pictures listed, by id.
+A goes with the strongest title and is the one you would bet on. If any photo shows the person the film follows clearly, A is that face (layout person). If the story turns on a place, give that face a map as its ground and circle the 1 to 3 places the story is about (pins): the picture then says who and where at once. Only a map of a region works, one that lists those places; not a map of the world. A country in colour comes next; a page of text is the weakest at this size, so use it at most once and never for A. Use only the pictures listed, by id.
 
 Each title is one sentence or question, never "Topic: the rest", and not a plain label of the subject. At least one of the first two turns on a contradiction the script bears out: what did not happen, who was never asked, what should not have been possible.
 
@@ -1266,6 +1285,9 @@ ${chapters.map((c) => `## ${c.id} ${c.title}\n${all.filter((l) => l.chapter === 
     const need = { person: ["person", "archive_photo"], document: ["page", "document"] }[t.layout];
     if (need && kind[t[need[0]]] !== need[1]) { console.warn(`  thumbnail ${t.id}: ${t[need[0]] || "no scene"} is not a ${need[1]} scene; plain scene instead`); t.layout = "scene"; }
     if (t.ground && (!kind[t.ground] || kind[t.ground] === "document")) { console.warn(`  thumbnail ${t.id}: background ${t.ground} is not a usable picture; plain ground`); t.ground = ""; }
+    const known = t.layout === "person" && kind[t.ground] === "map" ? pictures.find((x) => x.id === t.ground).places ?? [] : [], pins = (t.pins ?? []).filter((n) => known.includes(n)).slice(0, LIMITS.thumbPins);
+    if (pins.length < (t.pins ?? []).length) console.warn(`  thumbnail ${t.id}: not circled, for ${t.ground || "its ground"} does not show it: ${t.pins.filter((n) => !pins.includes(n)).join(", ")}`);
+    t.pins = pins;
     t.accent = Math.min(Math.max(0, Math.round(t.accent)), t.lines.length - 1);
   }
   for (const x of [...p.titles, ...p.thumbnails]) { const bad = x.fact_ids.filter((id) => !factById[id]); if (bad.length || !x.fact_ids.length) console.warn(`  "${x.text ?? x.lines.join(" ")}" rests on ${bad.length ? `unknown facts ${bad.join(", ")}` : "no fact"}: check it`); }

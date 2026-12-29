@@ -12,7 +12,8 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { KINDS, fromScenes, kindOf, loadMix, sceneSeconds, withoutBoard } from "./mix.mjs";
+import { quotesIn } from "./claims.mjs";
+import { KINDS, fromScenes, kindOf, loadMix, savedTarget, sceneSeconds } from "./mix.mjs";
 import { READ, readingRuns } from "./viewing.mjs";
 
 const J = (f) => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : null);
@@ -35,10 +36,10 @@ export function heard(scenes, lines) {
   return out;
 }
 
-// Is at least four words in a row of the page's quotation in the line?
+// Is at least four words in a row of the page's quotation in the line, or a shorter piece that the narrator quotes?
 export function readOut(quote, text) {
   const q = bare(quote), t = ` ${bare(text).join(" ")} `;
-  return q.some((_, i) => i + 4 <= q.length && t.includes(` ${q.slice(i, i + 4).join(" ")} `));
+  return q.some((_, i) => i + 4 <= q.length && t.includes(` ${q.slice(i, i + 4).join(" ")} `)) || quotesIn(text).map(bare).some((x) => x.length > 1 && ` ${q.join(" ")} `.includes(` ${x.join(" ")} `));
 }
 // Pictures another shot needs: behind a card, on the desk in a 3D scene, or on the pinboard of an older film.
 export const borrowed = (scenes) => new Set(scenes.flatMap((s) => [s.backdrop, s.scene3d?.paper, ...(s.board?.add ?? []).map((i) => i.from)]).filter(Boolean));
@@ -61,7 +62,7 @@ export const nearer = (first, second, lines, target) => whole(first, second, lin
 // Or the one with fewer long stretches of things to read (viewing.mjs), at about the same distance from the target.
 const inRuns = (l) => readingRuns(l).reduce((n, r) => n + r.length - READ.inARow, 0);
 export const calmer = (first, second, lines, target) => whole(first, second, lines) && inRuns(second) < inRuns(first) && offBy(second, lines, target) < offBy(first, lines, target) + 5;
-function whole(first, second, lines) {
+export function whole(first, second, lines) {
   const films = (l) => l.filter((s) => s.footage_film).length, text = Object.fromEntries(lines.map((l) => [l.id, l.text]));
   const read = (l) => new Set(l.filter((s) => s.visual === "document" && readOut(s.quote, text[s.line_id])).map((s) => s.line_id)), kept = read(second);
   return second.length >= first.length * 0.75 && films(second) >= films(first) && [...read(first)].every((id) => kept.has(id));
@@ -96,7 +97,7 @@ export const misses = (target, shares, reasons = []) => Object.keys(KINDS).filte
 const asked = (m) => ({ preset: m.preset, set: m.set });
 export function targetOf(project, mix = loadMix(project)) {
   const t = J(path.join(project, "target.json"));
-  return !mix ? null : t?.target && t.asked && JSON.stringify(t.asked) === JSON.stringify(asked(mix)) ? withoutBoard(t.target) : mix.shares;
+  return !mix ? null : t?.target && t.asked && JSON.stringify(t.asked) === JSON.stringify(asked(mix)) ? savedTarget(t) : mix.shares;
 }
 export const askedOf = (mix) => (mix ? asked(mix) : null);
 // The plan as it is now against that target, for before the voice is recorded: { rows: [{ kind, name, target, now, why }] },

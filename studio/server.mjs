@@ -26,7 +26,7 @@ import { PERIODS, callsFor, loadTrending, readTrending } from "../tools/lib/tren
 import { NoteError, addNote, answerNote, corrections, judge3d, keyOf, loadNotes, readNotes, remarks, settle } from "../tools/lib/notes.mjs";
 import { forLater, leftOf } from "../tools/lib/left.mjs";
 import { LookError, bestLook, looksOf, setBest } from "../tools/lib/looks.mjs";
-import { newsOf, newsPrice, wordsOf } from "../tools/lib/news.mjs";
+import { NewsError, newsOf, newsPrice, wordsOf, sayStill } from "../tools/lib/news.mjs";
 import { openLines, standing } from "../tools/lib/checked.mjs";
 import { filmOf, loadStory, markOf as storyMark, storyPrice } from "../tools/lib/story.mjs";
 import { loadRight, loadScreen } from "../tools/lib/onscreen.mjs";
@@ -41,6 +41,7 @@ import { EVALS, EvalError, KINDS as ERRORS, addMissed, evalsOf, loadSet, results
 import { requestOf, requestsOf } from "../tools/lib/requests.mjs";
 import { readEvents, rowsOf, runsOf } from "../tools/lib/runlog.mjs";
 import { postOf, shortsNow, titleOf } from "../tools/lib/shorts-now.mjs";
+import { METHODS, countFor } from "../tools/lib/shorts-methods.mjs";
 import { lineKey, takesDir, takesOf } from "../tools/lib/takes.mjs";
 
 const argv = process.argv.slice(2), opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; }, PORT = Number(opt("--port") ?? process.env.PORT ?? 4600);
@@ -122,7 +123,7 @@ function script(slug) {
   const P = (...a) => path.join(must(slug), ...a); if (!has(P("lines.json"))) return null;
   const lines = J(P("lines.json")), { facts, sources } = J(P("facts.json")), scenes = has(P("scenes.json")) ? J(P("scenes.json")).scenes : [], cap = has(P("audio", "captions.json")) ? J(P("audio", "captions.json")) : null, said = Object.fromEntries((cap?.lines ?? []).map((l) => [l.id, l]));
   // What the news check found about a line, as long as the line still says it.
-  const news = newsOf(must(slug)), moved = (l) => (news?.items ?? []).filter((i) => i.id === l.id && i.status !== "holds").map((i) => ({ level: i.status === "changed" ? "fail" : "warn", text: i.status === "changed" ? `No longer so: ${i.now}` : `No recent source: ${i.now}`, instead: i.rewrite || undefined, sources: i.sources, news: true }));
+  const news = newsOf(must(slug)), moved = (l) => (news?.items ?? []).filter((i) => i.id === l.id && i.status !== "holds" && !i.said).map((i) => ({ level: i.status === "changed" ? "fail" : "warn", text: i.status === "changed" ? `No longer so: ${i.now}` : `No recent source: ${i.now}`, instead: i.rewrite || undefined, sources: i.sources, news: true }));
   const right = loadRight(must(slug), "script"), known = standing(must(slug)), read = (l) => { const { notes, right: yes } = readLine(l, facts, scenes, right, { now: known[l.id], sources }); return { notes: [...moved(l), ...notes], right: yes }; };
   // Earlier recordings of the words a line has now.
   const takes = (l) => { if (cap?.engine !== "elevenlabs") return []; const key = lineKey(cap, l.text); return takesOf(P("audio"), key).map((t) => ({ ...t, url: `/media/take/${slug}/${key}.${t.n}.mp3` })); };
@@ -173,8 +174,9 @@ function publish(slug) {
 // The Shorts and where each stands. Its small project is brought up to date with shorts.json first (free, a third of a second),
 // but only when something it is made from changed, and never while a job is at work on it.
 const tidied = new Map();
+const waysOf = (slug) => { const f = path.join(must(slug), "lines.json"), n = has(f) ? J(f).length : 0; return Object.entries(METHODS).map(([id, m]) => { const { count, least } = countFor(id, undefined, n); return { id, name: m.name, about: m.about, most: m.most, usual: least < count ? `${least} or ${count}` : String(count) }; }); };
 async function shorts(slug) {
-  const P = (...a) => path.join(must(slug), ...a), u = has(P("upload.json")) ? J(P("upload.json")) : null, out = { title: titleOf(must(slug)), titles: (u?.titles ?? []).map((t) => t.text), chosen: !!u?.title_used, words: !!u };
+  const P = (...a) => path.join(must(slug), ...a), u = has(P("upload.json")) ? J(P("upload.json")) : null, out = { title: titleOf(must(slug)), titles: (u?.titles ?? []).map((t) => t.text), chosen: !!u?.title_used, words: !!u, methods: waysOf(slug) };
   if (!has(P("shorts.json"))) return { ...out, ready: ["facts.json", "scenes.json", "lines.json"].every((f) => has(P(f))), shorts: [] };
   const key = ["shorts.json", "scenes.json", "facts.json", "lines.json", "assets/assets.json", "music/music.json"].map((f) => mtime(P(f))).join();
   if (tidied.get(slug) !== key && !jobs.busy(slug)) { await capture(tool("shorts.mjs", "--project", `projects/${slug}`, "--list")).catch(() => {}); tidied.set(slug, key); } // what it refuses is listed with each Short
@@ -253,6 +255,7 @@ const routes = [
   ["POST", "/api/projects/:p/notes", async ({ p }, req) => { const { what, frame, text } = await json(req), n = addNote(must(p), { what, frame, text }); picture(p, n.id); return { id: n.id, shot: n.shot }; }],
   ["POST", "/api/projects/:p/notes/:id", async ({ p, id }, req) => { const { do: what, text } = await json(req); if (what === "fixed") throw new Refused("Look at it, then close the note"); answerNote(must(p), id, { do: what, text }); if (what === "still") picture(p, id); return { ok: true }; }],
   ["POST", "/api/projects/:p/settle", async ({ p }, req) => { const { text, back } = await json(req), w = wrong(p, await state(p)); if (!(back ? w.settled : w.list).some((x) => x.done && x.text === text)) throw new Refused("That is not on the list any more"); settle(must(p), text, !!back); return { ok: true }; }],
+  ["POST", "/api/projects/:p/news/:id/right", async ({ p, id }, req) => { const { why, url, back } = await json(req); sayStill(must(p), id, { why, url, back: !!back }); return { ok: true }; }],
   ["GET", "/api/projects/:p/looks", ({ p }) => looks(p)],
   ["POST", "/api/projects/:p/looks/:id", async ({ p, id }, req) => { const { verdict, text, into, key } = await json(req); if (typeof key !== "string") throw new Refused("Have another look first"); const r = judge3d(must(p), id, { verdict, text, into, expected: key, by: "studio" }); if (r.note) picture(p, r.note); return r; }],
   ["PUT", "/api/best-3d", async (_, req) => { const { film, shot } = await json(req); setBest(must(film), shot); send("changed", { project: film }); return { ok: true }; }],
@@ -357,7 +360,7 @@ const handle = (outside) => async (req, res) => {
     if (name.startsWith("/assets/")) return sendFile(req, res, dist, name.slice(1), "public, max-age=31536000, immutable");
     return sendFile(req, res, dist, name === "/player.html" ? "player.html" : "index.html");
   } catch (e) {
-    if (e instanceof Refused || e instanceof EditError || e instanceof IdeaError || e instanceof NoteError || e instanceof LookError || e instanceof EditorError || e instanceof PublishError || e instanceof SearchError || e instanceof ResultsError || e instanceof EvalError || e instanceof PhoneError || e?.name === "NotApproved") return say(e.status ?? 400, { error: e.message });
+    if (e instanceof Refused || e instanceof EditError || e instanceof IdeaError || e instanceof NoteError || e instanceof NewsError || e instanceof LookError || e instanceof EditorError || e instanceof PublishError || e instanceof SearchError || e instanceof ResultsError || e instanceof EvalError || e instanceof PhoneError || e?.name === "NotApproved") return say(e.status ?? 400, { error: e.message });
     console.error(e); say(500, { error: e.message ?? "Something went wrong" });
   }
 };

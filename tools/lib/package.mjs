@@ -1,7 +1,7 @@
 // The words of an upload package (projects/<p>/upload.json): YouTube's limits, and the checks on titles and thumbnail
 // text. Shared by the script agent, which writes the words, and tools/package.mjs, which builds the files from them.
 // Limits: developers.google.com/youtube/v3/docs/videos (title 100, description 5,000, tags 500 characters in all).
-export const LIMITS = { title: 100, titleShown: 70, description: 5000, tags: 500, thumbWords: 4, thumbLines: 3, hashtags: 5 };
+export const LIMITS = { title: 100, titleShown: 70, description: 5000, tags: 500, thumbWords: 4, thumbLines: 3, thumbPins: 3, hashtags: 5 };
 export const LAYOUTS = ["person", "scene", "document"];
 
 const wordsIn = (s) => String(s ?? "").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [], SMALL = new Set("a an and as at by for from had has he her his in is it its no not of on or she so that the their they this to was were who with".split(" "));
@@ -38,6 +38,8 @@ export function checkWords(p) {
     const n = `Thumbnail ${t.id}`, words = t.lines.join(" ").split(/\s+/).filter(Boolean).length;
     if (!LAYOUTS.includes(t.layout)) add("fail", n, `unknown layout ${t.layout}`);
     if (!t.lines.length || t.lines.length > LIMITS.thumbLines) add("fail", n, `${t.lines.length} lines of text; use 1 to ${LIMITS.thumbLines}`);
+    if (t.pins?.length && (t.layout !== "person" || !t.ground)) add("warn", n, "circled places need someone beside a map (layout person, with a map as ground)");
+    if (t.pins?.length > LIMITS.thumbPins) add("warn", n, `${t.pins.length} circled places: more than ${LIMITS.thumbPins} say nothing at a glance`);
     if (words > LIMITS.thumbWords) add("warn", n, `${words} words: too many to read at a glance`);
     const said = t.lines.join(" ").toLowerCase();
     if (titles.some((x) => x.text.toLowerCase() === said)) add("warn", n, "repeats a title word for word; let the two complete each other");

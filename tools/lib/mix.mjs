@@ -28,7 +28,9 @@ export const PRESETS = {
   corvid: { "3d": 53, photos: 13, maps: 13, documents: 12, data: 7, footage: 2, quotes: 0 },
   // Real film is the strongest proof there is, so it is wanted wherever it exists: when more is found the target goes up, and
   // what the archives cannot give goes to the other kinds (fitFilm in archive-film.mjs).
-  balanced: { "3d": 27, photos: 18, maps: 18, documents: 15, data: 10, footage: 8, quotes: 4 },
+  // What is quoted is shown on its real page (evidence.mjs), so the 4% that quote cards had is with the documents. A card may still
+  // stand where there is no page: this is an aim, and nothing is refused for it.
+  balanced: { "3d": 27, photos: 18, maps: 18, documents: 19, data: 10, footage: 8, quotes: 0 },
   documents: { "3d": 11, photos: 27, maps: 15, documents: 33, data: 9, footage: 3, quotes: 2 },
 };
 const ALIAS = { "3d scenes": "3d", scene3d: "3d", photo: "photos", map: "maps", document: "documents", docs: "documents", film: "footage", quote: "quotes", cards: "data" };
@@ -56,6 +58,13 @@ export function parseMix(text) {
 
 // Shares saved while there was a pinboard: what it had goes to the others.
 export const withoutBoard = ({ board, ...shares }) => (board ? Object.fromEntries(Object.entries(shares).map(([k, v]) => [k, +((v * 100) / (100 - board)).toFixed(1)])) : shares);
+
+// A film's saved target ({ asked, target }, target.json) as it counts today: without a pinboard, and, for a film held to "balanced",
+// with the share of quote cards given to the pages they are now shown on. A share you named yourself stays as you set it.
+export function savedTarget({ asked, target }) {
+  const t = withoutBoard(target), yours = asked?.set ?? {};
+  return asked && (asked.preset ?? "balanced") === "balanced" && !("quotes" in yours) && !("documents" in yours) ? { ...t, documents: +(t.documents + t.quotes).toFixed(1), quotes: 0 } : t;
+}
 
 export function resolveMix({ preset = null, set: { board: _, ...set } = {} }) {
   const base = PRESETS[preset ?? "balanced"], named = Object.keys(set);

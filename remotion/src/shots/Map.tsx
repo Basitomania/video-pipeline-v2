@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AbsoluteFill, continueRender, delayRender, staticFile } from "remotion";
 import type { ShotProps } from "./Cards";
 import type { MapSpec } from "../types";
-import { GOLD, RED, SANS, SIDE, clamp, ease } from "../theme";
+import { GOLD, MAP, RED, SANS, SIDE, clamp, ease } from "../theme";
 import { H as FH, SAFE_TOP, TALL, W as FW, fs } from "../size";
 import { nameLifts, nameSides } from "../sides";
 import { inFrame, isle, look } from "../dive";
@@ -103,7 +103,7 @@ export const MapShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
     const url = src(m.world);
     (cache[url] ??= fetch(url).then((r) => r.json())).then((w) => { setWorld(w); continueRender(handle); });
   }, [m.world]);
-  const canvas = useRef<HTMLCanvasElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null), hue = m.bright ? MAP.bright : MAP.dark;
   const pr = projection(m, t, D), d = m.dive, one = m.one;
   // Down there the finer outlines take over, as soon as they reach past the picture.
   const near = world?.close, mid = near?.center ?? d?.to, fine = near && mid && pr.span / 2 + Math.abs(pr.wrap(mid[0])) < near.half[0] && pr.span * pr.cos0 * (H / W) * 0.6 + Math.abs(pr.lat0 - mid[1]) < near.half[1];
@@ -122,10 +122,10 @@ export const MapShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
     ctx.clearRect(0, 0, W, H);
     // Corvid's palette: a near-black sea, dark grey land with a paper mottle, quiet labels.
     const sea = ctx.createRadialGradient(W / 2, H / 2, 100, W / 2, H / 2, W * 0.7);
-    sea.addColorStop(0, "#16181a"); sea.addColorStop(1, "#070808");
+    sea.addColorStop(0, hue.sea[0]); sea.addColorStop(1, hue.sea[1]);
     ctx.fillStyle = sea; ctx.fillRect(0, 0, W, H);
     const step = span > 150 ? 30 : span > 50 ? 10 : span > 15 ? 5 : 1;
-    ctx.strokeStyle = "#ffffff08"; ctx.lineWidth = 1;
+    ctx.strokeStyle = hue.grid; ctx.lineWidth = 1;
     for (let g = Math.ceil((lon0 - span) / step) * step; g <= lon0 + span; g += step) { const [x] = P(g, 0); ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
     for (let g = -80; g <= 80; g += step) { const [, y] = P(lon0, g); ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
     // Shapes are traced continuously and repeated a world-width aside if they cross the back of the globe.
@@ -141,16 +141,16 @@ export const MapShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
       for (const sh of shifts) { xy.forEach(([x, y], k) => (k ? ctx.lineTo(x + sh, y) : ctx.moveTo(x + sh, y))); if (close) ctx.closePath(); }
     };
     ctx.beginPath(); for (const r of lines.land) if (r.reduce((n, q) => n + q[1], 0) / r.length > -60) trace(r, true);
-    ctx.fillStyle = "#5b5a56"; ctx.fill("evenodd");
-    ctx.save(); ctx.clip("evenodd"); ctx.globalCompositeOperation = "multiply"; ctx.fillStyle = mottle(ctx); ctx.fillRect(0, 0, W, H); ctx.restore();
-    ctx.strokeStyle = "#8a867d66"; ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.fillStyle = hue.land; ctx.fill("evenodd");
+    ctx.save(); ctx.clip("evenodd"); ctx.globalCompositeOperation = "multiply"; ctx.globalAlpha = m.bright ? 0.35 : 1; ctx.fillStyle = mottle(ctx); ctx.fillRect(0, 0, W, H); ctx.restore();
+    ctx.strokeStyle = hue.coast; ctx.lineWidth = m.bright ? 2 : 1.2; ctx.stroke();
     ctx.beginPath(); lines.lakes.forEach((r, i) => { if (!(period && (lines.lake_years?.[i] ?? 0) > m.year!)) trace(r, true); });
-    ctx.fillStyle = "#101112"; ctx.fill("evenodd"); ctx.strokeStyle = "#8a867d55"; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = hue.lake; ctx.fill("evenodd"); ctx.strokeStyle = hue.shore; ctx.lineWidth = 1; ctx.stroke();
     if (!period) {
       ctx.beginPath();
       if (d || one) for (const b of lines.borders) for (const r of inFrame(b.map(([lo, la]) => P(lo, la)), W, H)) r.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
       else for (const b of lines.borders) trace(b, false);
-      ctx.setLineDash([7, 6]); ctx.strokeStyle = "#c9c3b566"; ctx.lineWidth = 1.4; ctx.stroke(); ctx.setLineDash([]);
+      ctx.setLineDash([7, 6]); ctx.strokeStyle = hue.border; ctx.lineWidth = m.bright ? 2 : 1.4; ctx.stroke(); ctx.setLineDash([]);
     }
     (m.fills ?? []).forEach((f, i) => {
       const fa = fillAlpha(f, t), ea = edgeAlpha(f, t), rings = lines.fills?.[i];
@@ -228,17 +228,17 @@ export const MapShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
       {labels.regions.map((r, i) => (
         <div key={`r${i}`} style={{ position: "absolute", left: r.x, top: r.y, transform: "translate(-50%, -80%)", whiteSpace: "nowrap", opacity: r.a * away * (r.water ? 0.7 : 0.82),
           fontFamily: SANS, fontWeight: r.water ? 500 : 600, fontSize: r.water ? r.size * 0.7 : r.size * 0.85, letterSpacing: r.water ? r.size * 0.22 : r.size * 0.42,
-          color: r.water ? "#a9a8a2" : tone(r) ?? "#ece6da", textTransform: "uppercase", textShadow: "0 1px 8px #000000cc" }}>{r.name}</div>
+          color: r.water ? hue.water : tone(r) ?? "#ece6da", textTransform: "uppercase", textShadow: m.bright ? hue.shadow : "0 1px 8px #000000cc" }}>{r.name}</div>
       ))}
       {labels.places.map((p, i) => (
         <div key={`p${i}`} style={{ position: "absolute", ...placed(p, d && p.name === d.name ? found : 0, ring), opacity: p.a * (d ? clamp((W / 2 + 60 - Math.abs(p.x - W / 2)) / 60, 0, 1) : 1), whiteSpace: "nowrap",
-          fontFamily: SANS, fontWeight: TALL ? 700 : 600, letterSpacing: TALL ? 1 : 3, textTransform: "uppercase", color: "#f4efe6", textShadow: "0 0 8px #000, 0 1px 3px #000" }}>{p.name}</div>
+          fontFamily: SANS, fontWeight: TALL ? 700 : 600, letterSpacing: TALL ? 1 : 3, textTransform: "uppercase", color: "#f4efe6", textShadow: hue.shadow }}>{p.name}</div>
       ))}
       {labels.lines.map((l, i) => (
         <Tag key={`l${i}`} text={l.text} x={l.x} y={l.y} bar={l.color} opacity={l.a * away} />
       ))}
-      {!one && <MapStamp label={m.label} text={clip.text.slice(0, 2)} top={ty} t={t} />}
-      <AbsoluteFill style={{ background: "radial-gradient(ellipse at 50% 45%, transparent 45%, #000000d0 100%)", pointerEvents: "none" }} />
+      {!one && <MapStamp label={m.label} text={clip.text.slice(0, 2)} top={ty} t={t} bright={m.bright} />}
+      <AbsoluteFill style={{ background: `radial-gradient(ellipse at 50% 45%, transparent 45%, ${hue.edge} 100%)`, pointerEvents: "none" }} />
       {one && <><DateStrip one={one} t={t} after={clip.chapter ? 3.2 : 0} /><SideKey one={one} t={t} /></>}
     </AbsoluteFill>
   );
@@ -274,13 +274,13 @@ function mottle(ctx: CanvasRenderingContext2D) {
 }
 
 // Top left, in the style of a date stamp: a short gold rule, the map's title in capitals, the scene's notes beneath.
-export const MapStamp: React.FC<{ label: string; text: string[]; top: number; t: number }> = ({ label, text, top, t }) => (
+export const MapStamp: React.FC<{ label: string; text: string[]; top: number; t: number; bright?: boolean }> = ({ label, text, top, t, bright }) => !!(label || text.length) && (
   <div style={{ position: "absolute", left: TALL ? 60 : 72, top: TALL ? SAFE_TOP : top - 30, maxWidth: TALL ? 940 : undefined, opacity: ease(0.2, 0.9, t) }}>
     <div style={{ width: 36, height: 3, background: GOLD, marginBottom: 12 }} />
-    {label && <div style={{ fontFamily: SANS, fontWeight: 700, fontSize: fs(22), letterSpacing: TALL ? 2 : 3.5, color: "#fff7ee", textTransform: "uppercase", textShadow: "0 1px 8px #000" }}>{label}</div>}
+    {label && <div style={{ fontFamily: SANS, fontWeight: 700, fontSize: fs(22), letterSpacing: TALL ? 2 : 3.5, color: "#fff7ee", textTransform: "uppercase", textShadow: bright ? MAP.bright.shadow : "0 1px 8px #000" }}>{label}</div>}
     {text.map((s, i) => (
-      <div key={i} style={{ marginTop: i || !label ? 6 : 8, fontFamily: SANS, fontWeight: 500, fontSize: fs(15), letterSpacing: TALL ? 1 : 2.5, color: "#e6dfd2cc", textTransform: "uppercase",
-        textShadow: "0 1px 6px #000", opacity: ease(0.6 + i * 0.3, 1 + i * 0.3, t) }}>{s}</div>
+      <div key={i} style={{ marginTop: i || !label ? 6 : 8, fontFamily: SANS, fontWeight: bright ? 700 : 500, fontSize: fs(bright ? 20 : 15), letterSpacing: TALL ? 1 : 2.5, color: bright ? "#fff7ee" : "#e6dfd2cc", textTransform: "uppercase",
+        textShadow: bright ? MAP.bright.shadow : "0 1px 6px #000", opacity: ease(0.6 + i * 0.3, 1 + i * 0.3, t) }}>{s}</div>
     ))}
   </div>
 );
@@ -291,6 +291,11 @@ export const Tag: React.FC<{ text: string; x: number; y: number; bar: string; op
     fontFamily: SANS, fontWeight: 600, fontSize: fs(17), letterSpacing: TALL ? 1 : 2.5, color: "#f1ece2", textTransform: "uppercase", whiteSpace: "nowrap" }}>{text}</div>
 );
 
+export function partNames(m: MapSpec, k: number, places: { left: boolean }[]) {
+  const list = m.places ?? [];
+  list.forEach((p, i) => list.forEach((q, j) => { if (j > i && Math.abs(p.lat - q.lat) * k < 46 && Math.abs(p.lon - q.lon) * k < 300) { const w = p.lon <= q.lon ? i : j; places[w].left = true; places[w === i ? j : i].left = false; } }));
+}
+
 // Where every label goes: region names kept in frame and off town names and each other;
 // line tags at the spot beside their line with the most room.
 function layoutLabels(m: MapSpec, pr: ReturnType<typeof projection>, t: number, later = 0) {
@@ -300,10 +305,7 @@ function layoutLabels(m: MapSpec, pr: ReturnType<typeof projection>, t: number, 
   const sides = sidesAt(m, pr.u), places = (m.places ?? []).map((p, i) => { const [x, y] = P(p.lon, p.lat); return { name: p.name, x, y: y + sides[i].dy, left: sides[i].left ?? x > W * (TALL ? 0.55 : 0.72), a: p.kept ? 1 : ease(later + 0.3 + i * 0.25, later + 0.7 + i * 0.25, t) }; });
   // Two towns close together on a small upright map: the western one's name goes to its left.
   // Judged once, at the shot's widest, so a name never changes sides as the camera moves in.
-  if (TALL) {
-    const k = W / (fitSpan(m) * 1.35), list = m.places ?? [];
-    list.forEach((p, i) => list.forEach((q, j) => { if (j > i && Math.abs(p.lat - q.lat) * k < 46 && Math.abs(p.lon - q.lon) * k < 300) { const w = p.lon <= q.lon ? i : j; places[w].left = true; places[w === i ? j : i].left = false; } }));
-  }
+  if (TALL) partNames(m, W / (fitSpan(m) * 1.35), places);
   const placeBoxes = places.map((p) => ({ x0: p.left ? p.x - 30 - p.name.length * 19 * big : p.x - 15, x1: p.left ? p.x + 15 : p.x + 30 + p.name.length * 19 * big, y0: p.y - 28, y1: p.y + 22 }));
   const regions: { name: string; color?: string; x: number; y: number; size: number; water: boolean; a: number; half: number }[] = [];
   (m.regions ?? []).forEach((r, i) => {

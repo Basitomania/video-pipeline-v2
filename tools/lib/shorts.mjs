@@ -2,6 +2,7 @@
 // script agent or by hand. Shared by the script agent (which checks what it wrote) and tools/shorts.mjs (which builds them).
 //
 // { "shorts": [{ "id": "S1", "title", "caption", "hashtags": ["#Panama"], "why",
+//     "method": "why",   how it was written, which sets its length and look (shorts-methods.mjs); none: "loop"
 //     "lines":  [{ "id": "S1-L1", "text", "fact_ids": ["F22"] }],
 //     "scenes": [{ "line_id": "S1-L1", "starts_at": "first words", "visual", "on_screen_text": [], "from": "C1-S3", ... }] }] }
 // "from" takes a film scene whole (its picture, page, map, 3D set...); anything the Short's scene says itself wins.
@@ -10,11 +11,11 @@
 // the film marks for other words can be marked for these: "marks": [{ "box": [x0, y0, x1, y1], "say": "ten miles wide" }].
 
 import { doubts, numbersIn, quotesIn } from "./claims.mjs";
+import { METHODS, isSignOff, methodOf } from "./shorts-methods.mjs";
 export { numbersIn, quotesIn };
 
-// Short enough to be watched to the end, on YouTube Shorts (up to 180 s), Reels and TikTok. It was 60 to 90 until Dec 2026: three
-// Shorts of 87 to 94 s each told most of the film. The voice runs 12 to 18% over the estimate below, so the words aim lower.
-export const LENGTH = { min: 30, max: 45, limit: 180, title: 100, caption: 2200, hashtags: 5 };
+// What the platforms take: YouTube Shorts are up to 180 s. How long a Short aims to be is its method's (shorts-methods.mjs).
+export const LENGTH = { limit: 180, title: 100, caption: 2200, hashtags: 5 };
 const WPS = 2.45; // words a second, as the film's narrator speaks, pauses included
 export const wordsOf = (s) => s.lines.reduce((n, l) => n + l.text.split(/\s+/).filter(Boolean).length, 0);
 export const secondsOf = (s) => wordsOf(s) / WPS;
@@ -42,17 +43,22 @@ export function checkShorts(shorts, film) {
     const add = (level, name, detail) => out.push({ id: s.id, level, name, detail });
     if (!/^S\d+$/.test(s.id)) add("fail", "Name", `"${s.id}": name Shorts S1, S2, S3`);
     if (seen.has(s.id)) add("fail", "Name", "used twice"); seen.add(s.id);
-    const sec = secondsOf(s), ids = new Set(s.lines.map((l) => l.id));
-    if (sec < LENGTH.min - 5 || sec > LENGTH.max) add("warn", "Length", `about ${sec.toFixed(0)} s (${wordsOf(s)} words); aim for ${LENGTH.min} to ${LENGTH.max} s`);
+    const sec = secondsOf(s), ids = new Set(s.lines.map((l) => l.id)), way = methodOf(s), aim = way.length;
+    if (s.method && !Object.hasOwn(METHODS, s.method)) add("fail", "Method", `"${s.method}" is not one of ${Object.keys(METHODS).join(", ")}`);
+    if (sec < aim.min - 5 || sec > aim.max) add("warn", "Length", `about ${sec.toFixed(0)} s (${wordsOf(s)} words); aim for ${aim.min} to ${aim.max} s`);
     if (s.title.length > LENGTH.title) add("fail", "Title", `${s.title.length} characters, over ${LENGTH.title}`);
     if (/[<>]/.test(s.title)) add("fail", "Title", "YouTube refuses < and >");
     if ((s.caption ?? "").length > LENGTH.caption) add("fail", "Caption", `${s.caption.length} characters, over ${LENGTH.caption}`);
     if ((s.hashtags ?? []).length > LENGTH.hashtags) add("warn", "Hashtags", `${s.hashtags.length}; use up to ${LENGTH.hashtags}`);
     const first = s.lines[0]?.text.split(/[.?!]/)[0].split(/\s+/).length ?? 0;
     if (first > 16) add("warn", "Hook", `the first sentence is ${first} words; people decide in about two seconds`);
+    if (way.asks && !s.lines.slice(0, 4).some((l) => l.text.includes("?"))) add("warn", "Question", "nothing is asked in the first lines, so nobody is waiting for an answer");
+    if (way.map && s.scenes.length) { const c = s.scenes[0], kind = c.visual ?? film.scenes.find((x) => x.id === c.from)?.visual; if (kind !== "map") add("warn", "Opening", "it does not open on a map of the place"); }
+    if (way.signOff && !s.lines.some((l) => isSignOff(s, l))) add("warn", "Ending", `it does not end on "${way.signOff}"`);
     for (const l of s.lines) {
       const unknown = (l.fact_ids ?? []).filter((f) => !facts[f]);
       if (unknown.length) add("fail", l.id, `cites ${unknown.join(", ")}, not in facts.json`);
+      if (isSignOff(s, l)) continue;
       if (!(l.fact_ids ?? []).length) { add("warn", l.id, "cites no fact"); continue; }
       // Words in quotation marks that nobody said are never right in a Short; the rest is for you to judge.
       for (const d of doubts(l, film.facts, { sources: film.sources, also: spoken })) add(d.path.startsWith("quote:") ? "fail" : "warn", l.id, d.path.startsWith("quote:") ? `quotes ${d.item}, which neither its facts nor the film says` : d.text);

@@ -1,7 +1,7 @@
 import { AbsoluteFill, Img, OffthreadVideo } from "remotion";
 import type { Clip } from "../types";
-import { DIM, GOLD, HEAVY, INK, MONO, PAPER, RED, SANS, SIDE, clamp, ease } from "../theme";
-import { H, SAFE_TOP, W, fitWord } from "../size";
+import { DIM, GOLD, MONO, PAPER, RED, SANS, SIDE, clamp, ease } from "../theme";
+import { H, SAFE_TOP, W } from "../size";
 
 // Layouts a Short needs of its own; the other shots only change their measurements (../size.ts).
 type Props = { clip: Clip; t: number; D: number; src: (f: string) => string };
@@ -32,7 +32,7 @@ export const TallPhoto: React.FC<Props> = ({ clip, t, D, src }) => {
         );
       })}
       <Shade />
-      <TallName text={clip.text} label={clip.label} t={t} color={clip.tints?.[0]} />
+      <TallName text={clip.text} label={clip.label} t={t} />
     </AbsoluteFill>
   );
 };
@@ -45,7 +45,7 @@ export const TallFootage: React.FC<Props> = ({ clip, t, D, src }) => {
       <OffthreadVideo src={src(f.file)} muted playbackRate={rate} style={{ position: "absolute", inset: -60, width: W + 120, height: H + 120, objectFit: "cover", filter: "grayscale(1) brightness(0.3) blur(26px)" }} />
       <OffthreadVideo src={src(f.file)} muted playbackRate={rate} style={{ position: "absolute", left: -W * 0.08, top: H * 0.4 - W * 0.435, width: W * 1.16, height: W * 0.87, objectFit: "cover", filter: look, transform: `scale(${1 + 0.05 * u})` }} />
       <Shade />
-      <TallName text={clip.text} label={clip.label} t={t} color={clip.tints?.[0]} />
+      <TallName text={clip.text} label={clip.label} t={t} />
     </AbsoluteFill>
   );
 };
@@ -55,18 +55,10 @@ export const Shade: React.FC = () => (
   <AbsoluteFill style={{ background: "linear-gradient(180deg, #000000a6 0%, transparent 20%, transparent 48%, #000000b8 70%, #000000e6 100%)" }} />
 );
 
-const TallName: React.FC<{ text: string[]; label?: string; t: number; color?: string | null }> = ({ text, label, t, color }) => {
-  const [name, sub] = text;
-  if (!name) return null;
-  const a = ease(0.3, 0.75, t);
-  return (
-    <div style={{ position: "absolute", left: 60 - 40 * (1 - a), bottom: H - 1270, width: 900, opacity: a }}>
-      <div style={{ display: "inline-block", background: INK, borderLeft: `10px solid ${SIDE[color ?? ""] ?? GOLD}`, padding: "14px 32px 18px 26px", fontFamily: HEAVY, fontWeight: 900, fontSize: fitWord(name, 56, 820), lineHeight: 1.12, color: PAPER }}>{name}</div>
-      {[sub, label].filter(Boolean).map((s, j) => (
-        <div key={j} style={{ fontFamily: MONO, fontWeight: 700, fontSize: 30, letterSpacing: 2, color: PAPER, textTransform: "uppercase", marginTop: j ? 8 : 16, textShadow: "0 2px 12px #000, 0 0 4px #000", opacity: ease(0.6, 1, t) }}>{s}</div>
-      ))}
-    </div>
-  );
+// One plain line, as under a film's photos (NameLine in Photo.tsx), larger and above the captions.
+const TallName: React.FC<{ text: string[]; label?: string; t: number }> = ({ text, label, t }) => {
+  const line = [...text, label].filter(Boolean).join(" · ");
+  return line ? <div style={{ position: "absolute", left: 60, bottom: H - 1270, width: 900, fontFamily: SANS, fontWeight: 700, fontSize: 42, lineHeight: 1.2, color: PAPER, textShadow: "0 2px 12px #000, 0 0 4px #000", opacity: ease(0.3, 0.75, t) }}>{line}</div> : null;
 };
 
 // A timeline that runs down the screen, one date under the next.

@@ -306,7 +306,8 @@ async function render(voiceId, lineSet, outDir, { label } = {}) {
     t += len;
     if (i < lineSet.length - 1) {
       const newChapter = meta[i + 1]?.chapter && meta[i + 1].chapter !== meta[i]?.chapter;
-      parts.push(newChapter ? chapterGap : gap); t += newChapter ? chapterPause : pause;
+      const own = Number(meta[i]?.pause_after) || 0;   // a longer moment after this line, set by hand in lines.json
+      parts.push(own ? silence(own, `own${i}.wav`) : newChapter ? chapterGap : gap); t += own || (newChapter ? chapterPause : pause);
     }
   }
   process.stdout.write("\n");

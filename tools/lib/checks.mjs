@@ -12,12 +12,16 @@ import { tooBrief } from "./measure.mjs";
 import { describe, loadEdits } from "./overrides.mjs";
 import { retentionOf } from "./retention.mjs";
 import { musicFirst } from "./film.mjs";
-import { LENGTH } from "./shorts.mjs";
+import { methodOf } from "./shorts-methods.mjs";
 import { sceneSeconds } from "./mix.mjs";
 import { sideNotes } from "./sides.mjs";
 import { momentNotes } from "./onemap.mjs";
 import { targetOf } from "./target.mjs";
-import { pageNotes } from "./evidence.mjs";
+import { pageNotes, readOutOn } from "./evidence.mjs";
+import { labelNotes } from "./labels.mjs";
+import { marksOfFilm } from "./marks.mjs";
+import { recentNotes } from "./recent.mjs";
+import { varietyOf } from "./variety.mjs";
 import { firstShotNotes, litOf, quietNotes, readingNotes } from "./viewing.mjs";
 
 const J = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
@@ -65,7 +69,7 @@ export function checkScript(project) {
   if (!fs.existsSync(path.join(ROOT, "remotion", "public", path.basename(project), "timeline.json")) && !fs.existsSync(path.join(project, "short.json"))) { const secs = sceneSeconds(scenes, lines); out.push(...watched(project, scenes.map((s, i) => ({ ...s, seconds: secs[i] + (i ? 0 : musicFirst(project)) })))); }
   // What is written on screen, and your own changes that did not fit the last plan.
   if (fs.existsSync(path.join(project, "facts.json"))) {
-    const { notes, unread, bare: alone } = checkScreen(scenes, lines, J(path.join(project, "facts.json")).facts, loadScreen(project), loadRight(project), fs.existsSync(path.join(project, "chapters.json")) ? J(path.join(project, "chapters.json")) : []);
+    const { notes, unread, bare: alone } = checkScreen(scenes, lines, J(path.join(project, "facts.json")).facts, loadScreen(project), loadRight(project), fs.existsSync(path.join(project, "chapters.json")) ? J(path.join(project, "chapters.json")) : [], J(path.join(project, "facts.json")).sources);
     for (const n of notes) out.push({ ...(n.level === "fail" ? fail : warn)("What is on screen rests on facts", n.text, n.id), ...(n.path ? { path: n.path, item: n.item } : {}) });
     out.push(unread.length ? warn("What is on screen was fact-checked", `${unread.length} ${unread.length === 1 ? "shot shows" : "shots show"} names, dates, numbers or labels that were not checked as they now stand${alone.length ? ` (${alone.length} name no fact of their own)` : ""}: ${unread.slice(0, 6).join(", ")}${unread.length > 6 ? "…" : ""}: see them with node tools/script-agent/onscreen.mjs --project projects/${path.basename(project)} --estimate`) : ok("What is on screen was fact-checked"));
   }
@@ -87,13 +91,18 @@ export function checkAssets(project) {
     if ((a.images ?? []).length && !a.credit && !a.post) out.push(warn("Asset has a credit or licence", "no credit recorded", id));
   }
   const pictured = scenes.filter((s) => PICTURE.includes(s.visual)).length, found = scenes.filter((s) => PICTURE.includes(s.visual) && (has(s.id) || assets[s.id]?.video)).length;
-  out.push(...onPages(project));
+  out.push(...onPages(project), ...pictures(project));
   out.unshift(found === pictured ? ok("Every photo scene has a picture", `${found} of ${pictured}`) : warn("Every photo scene has a picture", `${found} of ${pictured}; the rest show a placeholder`));
   return out;
 }
 
 // Whether what is quoted is seen on its real page (evidence.mjs).
 function onPages(project) { const l = pageNotes(project); return l.length ? l.map((n) => warn("Evidence is on its real page", n.text, n.id)) : [ok("Evidence is on its real page")]; }
+
+// Whether the pictures stay new, recent events are shown on film, and what is marked is what is said (variety, recent and marks.mjs). Advice.
+function pictures(project) {
+  return [["Every picture is a new one", varietyOf], ["Recent events are shown on real film", recentNotes], ["What is marked is what is said", marksOfFilm]].flatMap(([name, of]) => { const l = of(project); return l.length ? l.map((n) => warn(name, n.text, n.id)) : [ok(name)]; });
+}
 
 export function checkVoice(project) {
   const cf = path.join(project, "audio", "captions.json"), wav = path.join(project, "audio", "voice.wav");
@@ -142,7 +151,8 @@ export function checkPlan(project) {
   }
   for (const ids of repeats(clips)) out.push(warn("3D scenes all look different", `${ids.join(" and ")} show the same picture: give one another "view"`, ids.at(-1)));
   for (const n of sideNotes(project, clips)) out.push(warn("Each side keeps its colour", n.text, n.id));
-  if (tl.format !== "tall") out.push(...onPages(project));
+  if (tl.format !== "tall") out.push(...onPages(project), ...pictures(project));
+  if (tl.format !== "tall") { const l = labelNotes(scenes); out.push(...(l.length ? l.map((n) => warn("Photos carry few words", n.text, n.id)) : [ok("Photos carry few words")])); }
   if (tl.format !== "tall") for (const n of momentNotes(project, scenes)) out.push(warn("The one map tells its whole story", n.text, n.id));
   // Known from the plan, so not first when the film is rendered: five of the 71 notes on one film were words nobody could read in
   // time (Dec 2026).
@@ -159,9 +169,10 @@ export function checkPlan(project) {
   return out;
 }
 
+const aloudIn = (project) => { const f = (n) => path.join(project, n); return fs.existsSync(f("scenes.json")) && fs.existsSync(f("lines.json")) ? readOutOn(J(f("scenes.json")).scenes, J(f("lines.json"))) : new Set(); };
 // The first shot, and how much there is to read (viewing.mjs). Advice, like what the words show.
 function watched(project, shots, lit = null) {
-  const out = [], first = firstShotNotes(shots, { lit }), read = readingNotes(shots, targetOf(project));
+  const out = [], first = firstShotNotes(shots, { lit }), read = readingNotes(shots, targetOf(project), aloudIn(project));
   out.push(...(first.length ? first.map((n) => warn("The first shot holds people", n.text, n.id)) : [ok("The first shot holds people")]));
   out.push(...(read.length ? read.map((n) => warn("Not too much to read", n.text, n.id ?? undefined)) : [ok("Not too much to read")]));
   return out;
@@ -194,7 +205,8 @@ export function checkRender(project, file, measured = file && fs.existsSync(file
   if (fs.existsSync(path.join(project, "short.json"))) {
     const size = execFileSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x", file]).toString().trim(), d = probe(file);
     out.push(size === "1080x1920" ? ok("Upright, full size", size) : fail("Upright, full size", `${size}, not 1080x1920`));
-    out.push(d > 180 ? fail("Short enough for YouTube Shorts", `${d.toFixed(0)} s, over 180`) : d < LENGTH.min || d > LENGTH.max + 5 ? warn(`${LENGTH.min} to ${LENGTH.max} seconds`, `${d.toFixed(0)} s`) : ok(`${LENGTH.min} to ${LENGTH.max} seconds`, `${d.toFixed(0)} s`));
+    const aim = methodOf(J(path.join(project, "short.json"))).length;
+    out.push(d > 180 ? fail("Short enough for YouTube Shorts", `${d.toFixed(0)} s, over 180`) : d < aim.min || d > aim.max + 5 ? warn(`${aim.min} to ${aim.max} seconds`, `${d.toFixed(0)} s`) : ok(`${aim.min} to ${aim.max} seconds`, `${d.toFixed(0)} s`));
   }
   out.push(...measured);
   const chapters = file.replace(/\.mp4$/i, ".chapters.txt");

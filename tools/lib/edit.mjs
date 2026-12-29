@@ -269,7 +269,7 @@ export async function cutFilm(project, id, { start }) {
 // nothing to render again; once the words, their line or their facts change, the check speaks up again.
 const onFilm = (project) => {
   const P = (f) => path.join(project, f), scenes = J(P("scenes.json")).scenes, lines = J(P("lines.json")), chapters = fs.existsSync(P("chapters.json")) ? J(P("chapters.json")) : [], right = loadRight(project);
-  return { right, mark: (id) => { const s = [...cardsOf(chapters), ...scenes].find((x) => x.id === id); return s ? markFor(s, lines.find((l) => l.id === s.line_id)) : null; }, look: () => checkScreen(scenes, lines, J(P("facts.json")).facts, loadScreen(project), right, chapters) };
+  return { right, mark: (id) => { const s = [...cardsOf(chapters), ...scenes].find((x) => x.id === id); return s ? markFor(s, lines.find((l) => l.id === s.line_id)) : null; }, look: () => checkScreen(scenes, lines, J(P("facts.json")).facts, loadScreen(project), right, chapters, J(P("facts.json")).sources) };
 };
 export function sayRight(project, id, { path: at, why }) {
   const { right, mark, look } = onFilm(project); if (mark(id) === null) throw new EditError(`There is no scene ${id}`);

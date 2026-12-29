@@ -8,7 +8,7 @@ import path from "node:path";
 import { loadRight } from "./onscreen.mjs";
 import { saySo } from "./story.mjs";
 import { givenFor, holds, loadChecks, verdictOf } from "./checked.mjs";
-import { KINDS, withoutBoard } from "./mix.mjs";
+import { KINDS, savedTarget } from "./mix.mjs";
 const kindName = (k) => KINDS[k]?.name ?? "Pinboard (no longer used)";
 import { quotesOf } from "./pages.mjs";
 import { filmWait } from "./archive-film.mjs";
@@ -141,7 +141,7 @@ export function agentOf(project, { dealt = () => false } = {}) {
     film: film && { found: film.films.map((f) => ({ id: f.id, subject: f.subject, kind: f.kind, label: f.label, what: f.what, quote: f.quote, title: f.film.title, source: f.film.source, licence: f.film.licence, page: f.film.page, hand: !!f.film.by_hand, minutes: f.film.seconds ? +(f.film.seconds / 60).toFixed(1) : null, shots: plays(f) })), left: film.left_out, none: film.none, skipped: film.skipped ?? "", sources: film.sources ?? [], lost: film.lost ?? 0, listed: (film.listed ?? []).length, waiting: (film.waiting ?? []).map((w) => ({ query: w.query, source: w.source, subject: (film.subjects ?? []).find((s) => s.id === w.subject)?.subject ?? "" })), paused: !!filmWait(project), late: film.films.filter((f) => f.film.late && !plays(f).length).length },
     again: chapters.flatMap((c) => { const g = part[c.id].scenes?.again; return g ? [{ chapter: c.id, title: c.title, kept: g.kept, rows: g.over.map((o) => ({ kind: o.kind, aim: Math.round(o.aim), first: Math.round(o.now), second: Math.round(g.after.find((x) => x.kind === o.kind).now) })) }] : []; }),
     board: board && { pinned: (board.shots ?? []).map((s) => ({ shot: s.scene_id, why: s.why })), sets: (board.reconstructions ?? []).map((s) => ({ shot: s.scene_id, set: s.scene3d?.set, date: s.scene3d?.date ?? "" })), film: (board.footage ?? []).map((s) => ({ shot: s.scene_id, query: s.query })), behind: board.backdrops?.length ?? 0 },
-    aim: aim && { rows: Object.entries(KINDS).map(([k, v]) => ({ kind: k, name: v.name, target: aim.target ? Math.round(withoutBoard(aim.target)[k]) : null, before: Math.round(aim.before[k]), after: Math.round(aim.after[k]), now: mixNow ? Math.round(mixNow[k]) : null })),
+    aim: aim && { rows: Object.entries(KINDS).map(([k, v]) => ({ kind: k, name: v.name, target: aim.target ? Math.round(savedTarget(aim)[k]) : null, before: Math.round(aim.before[k]), after: Math.round(aim.after[k]), now: mixNow ? Math.round(mixNow[k]) : null })),
       changes: aim.changes.map((c) => ({ ...c, from: kindName(c.from), to: kindName(c.to), shot: scenes.find((s) => s.line_id === c.line_id && s.starts_at === c.starts_at)?.id ?? null })), left: aim.left.map((l) => ({ ...l, name: KINDS[l.kind].name })) }, ideas,
     screen: screen && { items: items.length, verdicts: Object.entries(Object.groupBy(items, (i) => i.verdict)).map(([verdict, l]) => ({ verdict, n: l.length })), fixes: screen.fixes ?? [] },
     titles: (pack?.titles ?? []).map(({ text, why }) => ({ text, why })), search: searchOf(project)?.phrase ?? null,

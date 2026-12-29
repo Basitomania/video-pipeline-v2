@@ -22,6 +22,7 @@ import { ROOT, checkRender } from "./lib/checks.mjs";
 import { PAGE_LOCK, saveLock } from "./lib/editor.mjs";
 import { mixAudio } from "./assemble/plan.mjs";
 import { LENGTH, checkShorts, fullScene, pageMarks, secondsOf, wordsOf } from "./lib/shorts.mjs";
+import { methodOf } from "./lib/shorts-methods.mjs";
 import { folderOf, postOf, voiceOf } from "./lib/shorts-now.mjs";
 import { mustCredit } from "./lib/film.mjs";
 import { sidesOf } from "./lib/sides.mjs";
@@ -65,8 +66,9 @@ function build(s) {
   // Anything timed to words only the film says (a country filling in, a box lighting up) comes in early on instead.
   const free = (list, line) => list?.map((x) => (x.say && !heard(x.say, text[line] ?? "") ? { ...x, say: "" } : x));
   const scenes = s.scenes.map((c, n) => fullScene(s, c, n, source)).map((c) => ({ ...c,
-    ...(c.map?.fills || c.map?.dive || c.map?.moment ? { map: { ...c.map, ...(c.map.fills ? { fills: free(c.map.fills, c.line_id) } : {}), ...(c.map.dive ? { dive: free([c.map.dive], c.line_id)[0] } : {}), ...(c.map.moment ? { moment: free([c.map.moment], c.line_id)[0] } : {}) } } : {}), ...(c.org?.highlights ? { org: { ...c.org, highlights: free(c.org.highlights, c.line_id) } } : {}) }));
-  put(P("short.json"), { id: s.id, title: s.title, film: slug });
+    ...(c.map?.fills || c.map?.dive || c.map?.moment ? { map: { ...c.map, ...(c.map.fills ? { fills: free(c.map.fills, c.line_id) } : {}), ...(c.map.dive ? { dive: free([c.map.dive], c.line_id)[0] } : {}), ...(c.map.moment ? { moment: free([c.map.moment], c.line_id)[0] } : {}) } } : {}), ...(c.org?.highlights ? { org: { ...c.org, highlights: free(c.org.highlights, c.line_id) } } : {}) }))
+    .map((c) => (methodOf(s).bright && c.map ? { ...c, map: { ...c.map, bright: true, ...(c.from ? { label: "" } : {}) } } : c));   // a daylight map, for a method that asks for one; the heading it had in the film is about the film
+  put(P("short.json"), { id: s.id, title: s.title, film: slug, ...(s.method ? { method: s.method } : {}) });
   if (sides.length) put(P("film.json"), { sides, ...(scenes.some((c) => c.map?.moment) ? { moments: listOf(film) } : {}) });   // the same colours as in the film, and the same dates on its one map
   put(P("lines.json"), s.lines);
   put(P("scenes.json"), { scenes });
@@ -167,7 +169,7 @@ const card = (s) => {
   const f = path.join(out, `${s.id}.mp4`), d = +execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", f]), state = recorded(s), text = postOf(film, s);
   fs.writeFileSync(path.join(out, `${s.id}.txt`), `${s.title}\n\n${text}\n`);
   const notes = [...problems.filter((p) => p.id === s.id), ...(state === "mock" ? [{ level: "fail", name: "Voice", detail: "free test voice: record the real one before uploading" }] : state ? [] : [{ level: "fail", name: "Voice", detail: "the script changed after this was recorded: render again" }]),
-    ...(d > LENGTH.limit ? [{ level: "fail", name: "Length", detail: `${d.toFixed(0)} s, over YouTube's 180 s for a Short` }] : d < LENGTH.min || d > LENGTH.max ? [{ level: "warn", name: "Length", detail: `${d.toFixed(0)} s; aim for ${LENGTH.min} to ${LENGTH.max}` }] : [])];
+    ...(d > LENGTH.limit ? [{ level: "fail", name: "Length", detail: `${d.toFixed(0)} s, over YouTube's 180 s for a Short` }] : d < methodOf(s).length.min || d > methodOf(s).length.max ? [{ level: "warn", name: "Length", detail: `${d.toFixed(0)} s; aim for ${methodOf(s).length.min} to ${methodOf(s).length.max}` }] : [])];
   return `<section data-s="${s.id}"><video src="${s.id}.mp4?${v}" controls preload="metadata" playsinline></video><div><h2>${esc(s.id)} <span class="dim">${d.toFixed(0)} s</span></h2><p class="dim">${esc(s.why ?? "")}</p>
 ${has(otherFile(s)) ? `<p>YouTube: <a href="${s.id}.mp4">${s.id}.mp4</a> · Reels and TikTok: <a href="${s.id}.reels-tiktok.mp4">${s.id}.reels-tiktok.mp4</a></p>` : ""}<p class="dim">Under its title, for the upload: ${esc(s.id)}/${esc(nameNow(film, s.id))}</p><h3>Title <button data-c="t${s.id}">Copy</button></h3><div class="box" id="t${s.id}">${esc(s.title)}</div><h3>Caption <button data-c="c${s.id}">Copy</button></h3><div class="box"><pre id="c${s.id}">${esc(text)}</pre></div>
 <h3>Checks</h3><ul>${notes.length ? notes.map((p) => `<li class="${p.level}">${esc(p.name)}: ${esc(p.detail)}</li>`).join("") : '<li class="ok">Ready to upload.</li>'}</ul></div></section>`;

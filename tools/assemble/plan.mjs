@@ -329,6 +329,7 @@ export const downThere = (map, dive) => ({ ...map, center: dive.to, span: dive.s
 // become shapes from Natural Earth (tools/maps/build-countries.mjs; today's borders), thinned for the shot.
 // Or a strip of land along a route, such as a canal zone, in place of countries: { strip: { points: [{ lon, lat }], miles: 10, without: [{ name, lon, lat, miles }] }, ... },
 // as wide in all as `miles`. `ends`: the words at which a fill is over; its colour goes and a faint outline stays.
+// `without: [{ name, lon, lat }]` beside `countries` leaves out small islands that were not yet theirs (today's borders have them).
 // On a period map a fill needs fact_ids, like a drawn line; without them it is dropped.
 const countryCache = {};
 // The outline of a strip: each point of its middle line moved half the width to either side, square at both ends.
@@ -383,6 +384,8 @@ export function mapFills(sc, timeSayFn, sides = [], again = false) {   // again:
     const all = f.strip ? stripRings(f.strip) : f.area ? [f.area.map((p) => [p.lon, p.lat])] : found.filter(Boolean).flatMap((c) => c.rings).map(thin).filter((r) => r.length >= 3);
     if (!all.length) return;
     const biggest = all.reduce((a, r) => (Math.abs(area(r)) > Math.abs(area(a)) ? r : a));
+    // An island left out: every shape with a corner within about 10 km of it, never the mainland.
+    if (f.countries && f.without?.length) all.splice(0, all.length, ...all.filter((r) => r === biggest || !f.without.some((w) => r.some((p) => Math.hypot((p[0] - w.lon) * Math.cos((w.lat * Math.PI) / 180), p[1] - w.lat) < 0.09))));
     const at = f.say && timeSayFn ? timeSayFn(f.say) : null, until = f.ends && timeSayFn ? timeSayFn(f.ends) : null;
     spec.push({ label: f.label === "" ? "" : label, color: sides.length ? fillColor(f, sides) : f.color === "gold" ? "gold" : "red", ...(sides.length && f.strip ? { inside: true } : {}), at: at ?? 0.6 + i * 0.9, ...(until == null ? {} : { until }),
       labelAt: f.label_at ?? centroid(biggest), countries: names });
@@ -581,7 +584,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     if (moment) {
       const shot = oneMapShot(c.sc, moments, sides, { prev: visits.at(-1), seen: visits.some((v) => v.id === c.sc.map.moment.id), joined: visits.at(-1)?.end === c.f0, seconds: (c.f1 - c.f0) / FPS, said: c.sc.map.moment.say ? timeSay(c.sc.map.moment.say, c) : null, frame: [W, H] });
       fs.writeFileSync(path.join(pub, "maps", `${c.sc.id}.json`), JSON.stringify(shot.files));
-      map = { ...shot.map, world: `maps/${c.sc.id}.json` }; visits.push({ ...shot.visit, id: c.sc.map.moment.id, end: c.f1 });
+      map = { ...shot.map, ...(c.sc.map.bright ? { bright: true } : {}), world: `maps/${c.sc.id}.json` }; visits.push({ ...shot.visit, id: c.sc.map.moment.id, end: c.f1 });
     } else if (visual === "map" && c.sc.map) {
       const fills = mapFills(c.sc, (say) => timeSay(say, c), sides), { dive, why } = diveOf(c.sc.map, (c.f1 - c.f0) / FPS, (say) => timeSay(say, c), [W, H]);
       if (why) console.warn(`  ${c.sc.id}: no dive to ${c.sc.map.dive.place || "a place"}: ${why}`);

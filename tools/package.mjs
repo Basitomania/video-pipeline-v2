@@ -21,6 +21,7 @@ import { PAGE_LOCK, filmOf, saveLock } from "./lib/editor.mjs";
 import { mustCredit } from "./lib/film.mjs";
 import { sidesOf, thumbColor } from "./lib/sides.mjs";
 import { checkWords, LIMITS } from "./lib/package.mjs";
+import { drawMap, fitPins, readOutline, standAt } from "./lib/thumbmap.mjs";
 import { checkSearch, searchOf } from "./lib/search.mjs";
 import { nameForUpload } from "./lib/upload-file.mjs";
 import { onStreets } from "./maps/city.mjs";
@@ -66,6 +67,15 @@ function design(t) {
     else { th.image = still(t.ground, t.at); if (!th.image) miss(`${t.ground} has no picture for the background`); }
   }
   if (t.layout === "person") { th.cutout = cutout(t.person); if (!th.cutout) miss(`could not lift a person out of ${t.person}'s photo`); }
+  if (t.layout === "person" && t.pins?.length && th.cutout) {
+    const map = clip[t.ground]?.map, places = t.pins.map((n) => map?.places?.find((p) => p.name === n)).filter(Boolean);
+    if (places.length < t.pins.length) miss(map ? `${t.ground} has no place called ${t.pins.filter((n) => !places.some((p) => p.name === n)).join(", ")}` : `${t.ground || "its ground"} is not a map, so nothing can be circled on it`);
+    if (places.length) {
+      const file = path.join(work, th.cutout.slice(8)), stand = standAt(readOutline(file, imageSize(file)), th.side), view = fitPins(places, stand.free, th.side, map.span), name = `${t.id}.map.png`;
+      if (!view.apart) miss(`the circles overlap: ${places.map((p) => p.name).join(", ")} lie too close together, circle fewer`);
+      drawMap(view, path.join(work, name)); Object.assign(th, stand, { map: null, image: `package/${name}`, pins: view.pins, ring: view.ring });
+    }
+  }
   if (t.layout === "document") {
     const c = clip[t.page], im = c?.images?.[0];
     // The film marks a page in the order it is read out; a thumbnail has one point to make: "mark" says which of them (0 is the first).
@@ -108,11 +118,18 @@ const clean = (s) => String(s ?? "").replace(/&amp;/g, "&").replace(/[<>]/g, "")
 const cut = (s, n) => (s.length <= n ? s : `${s.slice(0, n).replace(/[\s,;:.(\[]+\S*$/, "")}…`);
 const facts = J(P("facts.json")), factById = Object.fromEntries(facts.facts.map((f) => [f.id, f]));
 const citedIds = new Set(J(P("lines.json")).flatMap((l) => l.fact_ids).flatMap((id) => factById[id]?.source_ids ?? []));
-const sources = facts.sources.filter((s) => citedIds.has(s.id) && s.kind !== "other");
-// Credits only for pictures the film shows: the files in its timeline, matched to CREDITS.md by scene.
-const shown = new Set((JSON.stringify(tl.clips).match(/C\d+-S\d+[a-z]?(?=\.(?:jpg|png|webp|gif|post|footage|own\d))/g) ?? []));
-const credits = has(P("assets", "CREDITS.md")) ? fs.readFileSync(P("assets", "CREDITS.md"), "utf8").split("\n").flatMap((l) => {
-  const m = l.match(/^- ([\w-]+): (.*)$/); if (!m || !shown.has(m[1])) return [];
+const cited = facts.sources.filter((s) => citedIds.has(s.id) && s.kind !== "other");
+// One page is one line, however many times the fact sheet lists it.
+const sources = cited.filter((s, i) => !s.url || cited.findIndex((o) => o.url === s.url) === i);
+// Credits only for pictures the film shows: the files in its timeline, matched to CREDITS.md. A line that names its file
+// (C1-S2.own1.jpg) goes with that file; the others go with what was downloaded for the scene. A file no line names keeps
+// every line of its scene: a credit too many, never one too few.
+const shown = [...new Set(JSON.stringify(tl.clips).match(/C\d+-S\d+[a-z]?\.(?:jpg|png|webp|gif|post|footage|own\d)[\w.]*/g) ?? [])];
+const creditLines = has(P("assets", "CREDITS.md")) ? fs.readFileSync(P("assets", "CREDITS.md"), "utf8").split("\n") : [];
+const fileOf = (l) => l.match(/\(([\w-]+\.own\d+\.\w+)\)\s*$/)?.[1], named = new Set(creditLines.map(fileOf).filter(Boolean));
+const isShown = (id, file) => shown.some((f) => f.startsWith(`${id}.`) && (/\.own\d/.test(f) ? f === file || !named.has(f) : !file));
+const credits = creditLines.length ? creditLines.flatMap((l) => {
+  const m = l.match(/^- ([\w-]+): (.*)$/); if (!m || !isShown(m[1], fileOf(l))) return [];
   // A picture added by hand ends with its file's name, and may have no address.
   const line = m[2].replace(/\s*\([\w-]+\.own\d+\.\w+\)\s*$/, ""), own = line !== m[2], url = line.match(/https?:\/\/\S+$/)?.[0] ?? ""; return url || own ? [{ own, what: clean(line.replace(url, "").replace(/\.(jpe?g|png|tiff?)\b/i, "")).replace(/[.\s]+$/, "").replace(/^post by/, "Post by"), url }] : [];
 }) : [];
@@ -120,13 +137,13 @@ const unique = [...new Map(credits.map((c) => [c.url || c.what, c])).values()];
 const music = has(P("music", "CREDITS.txt")) ? fs.readFileSync(P("music", "CREDITS.txt"), "utf8").split("\n").map(clean).filter(Boolean) : [];
 const maps = [tl.clips.some((c) => c.map) && "Maps: Natural Earth (today's borders)", tl.clips.some((c) => c.map?.terrain) && "Elevation: Mapzen / AWS Terrain Tiles (SRTM, GMTED, ETOPO1)",
   tl.clips.some(onStreets) && "City buildings: © OpenStreetMap contributors (ODbL)"].filter(Boolean);
-const made = [tl.clips.some((c) => c.scene3d || c.city) && "3D scenes are illustrative reconstructions, labelled on screen.", has(P("audio", "captions.json")) && J(P("audio", "captions.json")).engine === "elevenlabs" && "Narrated with an AI voice."].filter(Boolean);
+const made = [tl.clips.some((c) => c.scene3d || c.city) && "The 3D scenes are illustrative reconstructions.", has(P("audio", "captions.json")) && J(P("audio", "captions.json")).engine === "elevenlabs" && "Narrated with an AI voice."].filter(Boolean);
 // As full as fits. Step by step: shorter titles; public-domain pictures as one line naming the collections (they need no
 // credit; a licence that does, like CC BY, is always spelled out); then the most used sources, with the whole list in
 // sources.txt for the first comment.
 const needsCredit = (c) => mustCredit(c.what); // the same rule as on screen
 const house = (u) => ({ "commons.wikimedia.org": "Wikimedia Commons", "en.wikisource.org": "Wikisource", "archive.org": "Internet Archive", "www.loc.gov": "Library of Congress" }[new URL(u).host] ?? new URL(u).host.replace(/^www\./, ""));
-const uses = (s) => facts.facts.filter((f) => f.source_ids.includes(s.id)).length;
+const uses = (s) => { const same = facts.sources.filter((o) => o === s || (s.url && o.url === s.url)).map((o) => o.id); return facts.facts.filter((f) => f.source_ids.some((id) => same.includes(id))).length; };
 const block = (head, lines) => (lines.length ? `\n${head}\n${lines.join("\n")}\n` : "");
 // A long publisher loses its bracketed details (author, volume) rather than being cut off inside them.
 const by = (p) => cut(p.length > 50 ? p.replace(/\s*\([^)]*\)\s*$/, "") : p, 50);
@@ -180,7 +197,7 @@ button{font:600 13px sans-serif;border:1px solid var(--line);background:var(--bg
 <h2>Description <button data-c="d">Copy</button></h2><div class="box"><pre id="d">${esc(description)}</pre></div><p class="dim">${description.length} of ${LIMITS.description} characters. The first two lines show before "more".</p>
 <h2>Tags <button data-c="g">Copy</button></h2><div class="box" id="g">${esc(pack.tags.join(", "))}</div>${pack.pinned_comment ? `<h2>Pinned comment <button data-c="c">Copy</button></h2><div class="box" id="c">${esc(pack.pinned_comment)}</div>` : ""}
 <h2>Checks</h2><ul>${problems.length ? problems.map((p) => `<li class="${p.level}">${esc(p.name)}: ${esc(p.detail)}</li>`).join("") : '<li class="ok">Everything fits YouTube\'s limits.</li>'}</ul>
-<h2>Uploading</h2><ol><li>Upload ${file ? `<b>${esc(path.relative(out, file))}</b>` : "the film"} in YouTube Studio and paste a title, the description and the tags.</li><li>Use "A/B testing" on the title and thumbnail to add all three; YouTube keeps the one with the most watch time.</li><li>Add <b>subtitles.srt</b> as English subtitles, with timing.</li><li>Answer "AI use" yourself. YouTube asks for it when something realistic is altered or made up; the 3D scenes here are stylised and labelled, and the voice is synthetic.</li><li>Open the video once it is public and check the chapters show.</li></ol>
+<h2>Uploading</h2><ol><li>Upload ${file ? `<b>${esc(path.relative(out, file))}</b>` : "the film"} in YouTube Studio and paste a title, the description and the tags.</li><li>Use "A/B testing" on the title and thumbnail to add all three; YouTube keeps the one with the most watch time.</li><li>Add <b>subtitles.srt</b> as English subtitles, with timing.</li><li>Answer "AI use" yourself. YouTube asks for it when something realistic is altered or made up; the 3D scenes here are stylised, the description says that they are illustrations, and the voice is synthetic.</li><li>Open the video once it is public and check the chapters show.</li></ol>
 </main><script src="lock.js"></script>${PAGE_LOCK}<script>locked(document.querySelector("main"),"film");document.querySelectorAll("button[data-c]").forEach(b=>b.onclick=async()=>{const t=document.getElementById(b.dataset.c).innerText;try{await navigator.clipboard.writeText(t)}catch{const a=document.createElement("textarea");a.value=t;document.body.append(a);a.select();document.execCommand("copy");a.remove()}b.textContent="Copied";setTimeout(()=>b.textContent="Copy",1500)})</script></body></html>`);
 saveLock(project);
 console.log(`${path.relative(ROOT, path.join(out, "index.html"))}: ${pack.thumbnails.length} thumbnails, ${pack.titles.length} titles, description ${description.length} of ${LIMITS.description} characters, ${stops.length} chapters, ${tl.captions.length} subtitles`);

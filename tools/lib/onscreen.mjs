@@ -32,7 +32,7 @@ export function shown(s, pinned = {}) {
     (maps.regions ?? []).forEach((p, i) => add(`map.regions.${i}.name`, "state or region label on a map", p.name, true, when));
     (maps.lines ?? []).forEach((l, i) => add(`map.lines.${i}.label`, `${l.style} drawn on a map`, l.label, true, `${when}; a ${l.style} through ${l.points.map((p) => `${p.lat},${p.lon}`).join(" > ")}`));
     (maps.fills ?? []).forEach((f, i) => (f.strip ? add(`map.fills.${i}.label`, "strip of land marked on a map", f.label, true, `${when}; a strip ${f.strip.miles} miles wide along ${f.strip.points.map((p) => `${p.lat},${p.lon}`).join(" > ")}${f.strip.without?.length ? `, with the land around ${f.strip.without.map((w) => w.name).join(" and ")} cut out of it` : ""}${f.ends ? `; its colour goes when the narrator says "${f.ends}"` : ""}`)
-      : add(`map.fills.${i}.label`, "country filled in on a map", f.label, !!maps.year, `${when}; filled with today's borders: ${f.countries.join(", ")}`)));
+      : add(`map.fills.${i}.label`, "country filled in on a map", f.label, !!maps.year, `${when}; filled with today's borders: ${f.countries.join(", ")}${f.without?.length ? `, with ${f.without.map((w) => w.name).join(" and ")} left out of the colour` : ""}`)));
     // A visit to the one map (lib/onemap.mjs). Who holds what is not words that could be corrected here: it is in the film's list.
     if (maps.moment) { add("map.moment.date", "date over a map", maps.moment.date, true); add("map.moment.event", "what happened on that date, over a map", maps.moment.event, true); if (maps.moment.holds?.length) add("map.moment.holds", "who holds which land from that date on, shown by its colour", maps.moment.holds.join("; "), true, `${when}; countries are filled with today's borders`); }
     (maps.arrows ?? []).forEach((a, i) => add(`map.arrows.${i}`, "arrow on a map", `${a.from} > ${a.to}`, true));
@@ -99,8 +99,10 @@ export const isRight = (right, path, mark) => right.find((r) => r.path === path 
 // What is wrong with the words on screen, without asking anyone: [{ id, level, text, path?, item? }], which scenes Claude has
 // not read as they now stand, and what would be listed if you had not said it is right. A note with a path can be answered so.
 // The free part looks at what must rest on a fact; a verdict of Claude's counts for anything it read, a chapter's title included.
-export function checkScreen(scenes, lines, facts, saved = { checked: {} }, right = [], chapters = []) {
+export function checkScreen(scenes, lines, facts, saved = { checked: {} }, right = [], chapters = [], sources = []) {
   const byId = Object.fromEntries(facts.map((f) => [f.id, f])), line = Object.fromEntries(lines.map((l) => [l.id, l])), notes = [], unread = [], bare = [], settled = [], pinned = pinnedBefore(scenes);
+  // A page says its own name and date, which are those of its source: "The Port Gazette, 9 May 1911" is no claim of the film's.
+  const pageNames = (s, ids) => sources.filter((x) => s.source_ids?.includes(x.id) || ids.some((id) => byId[id]?.source_ids?.includes(x.id))).map((x) => `${x.title} ${x.publisher ?? ""} ${String(x.url ?? "").replace(/[^\p{L}\p{N}]+/gu, " ")}`).join(" ");
   for (const s of [...cardsOf(chapters), ...scenes]) {
     const items = shown(s, pinned[s.id]), claims = items.filter((i) => i.claim), l = line[s.line_id], mark = markFor(s, l), done = saved.checked?.[s.id], read = done?.mark === mark ? done.items : null, own = refsOf(s);
     if (!claims.length && !read) continue;
@@ -112,7 +114,7 @@ export function checkScreen(scenes, lines, facts, saved = { checked: {} }, right
       const v = read?.find((r) => r.path === i.path);
       if (v && BAD.has(v.verdict)) { add(i, "fail", `${s.visual === "chapter_card" ? `The title of chapter ${s.chapter}, ` : ""}“${i.text || i.kind}” is ${v.verdict}: ${v.issue}${v.fix ? `${/[.!?]$/.test(v.issue) ? "" : "."} Say: “${v.fix}”` : ""}${s.visual === "chapter_card" ? ". It is in outline.json; then rebuild with --from report" : ""}`); continue; }
       if (!i.claim || /\.(links|arrows)\./.test(i.path)) continue; // its two ends are looked at themselves
-      const ids = [...new Set([...own, ...(v?.fact_ids ?? []), ...(l?.fact_ids ?? [])])], ground = `${ids.map((id) => byId[id]).filter(Boolean).map(words).join(" ")} ${l?.text ?? ""}`;
+      const ids = [...new Set([...own, ...(v?.fact_ids ?? []), ...(l?.fact_ids ?? [])])], ground = `${ids.map((id) => byId[id]).filter(Boolean).map(words).join(" ")} ${l?.text ?? ""} ${s.visual === "document" ? pageNames(s, ids) : ""}`;
       const odd = strange(i.text, ground); if (!odd.length) continue;
       const where = facts.filter((f) => odd.every((n) => !strange(String(n), words(f)).length)).map((f) => f.id).slice(0, 3);
       add(i, "warn", `${odd.join(", ")} in “${i.text.replace(/\n/g, " ")}” is in none of its facts${where.length ? `; it is in ${where.join(", ")}` : ""}`);

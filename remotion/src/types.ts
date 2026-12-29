@@ -15,6 +15,7 @@ export type MapSpec = {
   dive?: Dive;                       // the camera goes down to one of the places (dive.ts); its closer outlines are in the world file
   one?: OneMap;                      // a visit to the one map that carries through the film (onemap.ts, shots/DateStrip.tsx)
   world: string;
+  bright?: boolean;                  // a daylight map: sand and blue, for a Short that opens on it (tools/lib/shorts-methods.mjs)
   // Present when plan.mjs found elevation tiles for the shot: x0/y0 are the top-left tile at zoom z.
   terrain?: { z: number; x0: number; y0: number; nx: number; ny: number; credit: string; tiles: { file: string; col: number; row: number }[] };
 };
@@ -28,7 +29,7 @@ export type CitySpec = {
 };
 // An illustrative 3D reconstruction (remotion/src/shots/Scene3D.tsx). Text on it comes from the narration.
 export type Scene3DSpec = {
-  set: "study" | "warship" | "chamber" | "street" | "harbour" | "dig" | "march" | "town" | "hotel" | "gold" | "station" | (string & {});   // or one of your own (ownSets in tools/render3d/clips.mjs)
+  set: "study" | "warship" | "chamber" | "commons" | "westminster" | "street" | "harbour" | "dig" | "march" | "town" | "hotel" | "gold" | "station" | (string & {});   // or one of your own (ownSets in tools/render3d/clips.mjs)
   lon?: number; lat?: number; radius?: number; year?: number; glow?: boolean;   // town: where, how far round, the period, the square lit
   look?: "cinematic" | "clean";           // cinematic (default): haze, bloom, film grade, letterbox bars
   date?: string; place?: string;          // top-left stamp

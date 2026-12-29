@@ -13,6 +13,8 @@ const PACE = 2.15;                                           // words a second w
 export const HOOK_SECONDS = 30;                              // where most of those who leave have left
 export const OPENING = { min: 110, max: 160, figures: 4 };   // words in the cold open; figures a listener can take in during the hook
 export const LAST_SENTENCE = 14;                             // words
+// "These papers don't say" is honest, and no place to stop: whoever hears it last goes away with the film's gap and not its answer.
+const LIMIT = /\b((papers?|records?|files?|documents?|sources?|cables?|archives?|letters?|nothing|nobody|no one|none|we)\b[^.?!]{0,40}\b(do not|don['’]t|does not|doesn['’]t|did not|didn['’]t|cannot|can['’]t|never|may never|will never|ever)\b[^.?!]{0,20}\b(say|says|said|tell|tells|show|shows|know|known|knows|explain|explains|prove|proves|record|recorded)|(nobody|no one) knows|(is|are|remains?|stays?) (still )?(unknown|unclear|a mystery))\b/i;
 export const hookWords = Math.round(HOOK_SECONDS * PACE);
 // People a film can name before they run together: about one for every two minutes.
 export const castMost = (minutes) => Math.min(10, Math.max(4, Math.round(minutes / 2) + 2));
@@ -41,6 +43,7 @@ export function endingNotes(lines) {
   const total = lines.reduce((a, l) => a + count(l.text), 0), out = []; let n = 0;
   for (const l of lines) { if (n > total * 0.6) for (const s of sentences(l.text)) if (RECAP.test(s)) out.push({ line: l.id, text: `“${s}” tells people the film is over; give the answer as the last turn of the story instead` }); n += count(l.text); }
   const last = lines.length ? sentences(lines.at(-1).text).at(-1) : ""; if (count(last) > LAST_SENTENCE) out.push({ line: lines.at(-1).id, text: `The last sentence is ${count(last)} words; end on ${LAST_SENTENCE} or fewer` });
+  for (const l of lines.slice(-2)) for (const s of sentences(l.text)) if (LIMIT.test(s)) out.push({ line: l.id, text: `“${s}” leaves the film open at its very end; say it before the answer, and end on what is known` });
   return out;
 }
 

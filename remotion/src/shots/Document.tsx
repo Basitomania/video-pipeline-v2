@@ -1,6 +1,6 @@
 import { AbsoluteFill, Img } from "remotion";
 import type { ShotProps } from "./Cards";
-import { GOLD, INK, MONO, PAPER, SANS, SERIF, clamp, ease } from "../theme";
+import { INK, MONO, PAPER, SANS, SERIF, clamp, ease } from "../theme";
 import { H, SAFE_TOP, TALL, W, fs } from "../size";
 import { KeyWords, keyed } from "./KeyWords";
 
@@ -35,7 +35,11 @@ export const DocumentShot: React.FC<ShotProps> = (props) => {
   const fx = post ? iw / 2 + (cxBox - iw / 2) * u : iw / 2 + (cxBox - iw / 2) * (0.35 + 0.65 * u);
   const fy = post ? ih / 2 + (cyBox - ih / 2) * u : cyBox + (ih * 0.03) * (1 - u);
   // The quoted lines sit a little above the middle, clear of the captions.
-  const ox = W / 2 - fx * k, oy = (TALL ? H * (post ? 0.42 : 0.4) : post ? H * (0.47 - 0.03 * u) : H * 0.44) - fy * k;
+  // Where the top of the page is in the picture, it starts under the source strip, which else covers its first words (often who is
+  // speaking), as long as the quoted lines stay clear of the captions. One distance for the whole shot, so nothing jumps.
+  const ox = W / 2 - fx * k, set = (TALL ? H * (post ? 0.42 : 0.4) : post ? H * (0.47 - 0.03 * u) : H * 0.44) - fy * k;
+  const top = H * 0.44 - cyBox * k1, room = H * 0.76 - (H * 0.44 + ((box[3] - box[1]) / 2) * k1), under = 52 + (clip.credit ? 34 : 0) + clip.text.filter((s) => !isQuote(s)).length * 50;
+  const oy = set + (!TALL && !post && top > -40 && top < under ? clamp(under - top, 0, Math.max(0, room)) : 0);
 
   // The few words that then fill the screen come out of the place on the page where they stand.
   const key = clip.key, blur = keyed(key, t), at = key?.box ?? box, from = { x: ox + ((at[0] + at[2]) / 2) * k, y: oy + ((at[1] + at[3]) / 2) * k };
@@ -85,12 +89,12 @@ const Stamp: React.FC<{ credit: string; text: string[]; t: number }> = ({ credit
   <div style={{ position: "absolute", left: TALL ? 60 : 64, top: TALL ? SAFE_TOP : 52, maxWidth: TALL ? W - 120 : 900, opacity: ease(0.3, 1, t) }}>
     {/* In a Short the whole credit is read on a phone, so it wraps at a size a phone shows; on one line it was cut after "Wikisou". */}
     {credit && (
-      <div style={{ display: "inline-block", maxWidth: TALL ? W - 120 : 900, background: "#0b0b0af0", padding: "7px 12px", fontFamily: MONO, fontSize: TALL ? 24 : 12.5, letterSpacing: TALL ? 0.6 : 1.4,
+      <div style={{ display: "inline-block", maxWidth: TALL ? W - 120 : 900, background: "#0b0b0af0", padding: "7px 12px", fontFamily: MONO, fontSize: TALL ? 24 : 15, letterSpacing: TALL ? 0.6 : 1,
         color: "#d9d4c8", textTransform: "uppercase", ...(TALL ? { lineHeight: 1.3 } : { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }) }}>{credit.replace(/&amp;/g, "&")}</div>
     )}
     {text.map((s, i) => (
       <div key={i} style={{ marginTop: i ? 4 : 10, opacity: ease(0.6 + i * 0.3, 1.1 + i * 0.3, t) }}>
-        <div style={{ display: "inline-block", background: "#0b0b0af0", padding: i ? "6px 12px" : "8px 14px 8px 12px", borderLeft: i ? "none" : `4px solid ${GOLD}`,
+        <div style={{ display: "inline-block", background: "#0b0b0af0", padding: i ? "6px 12px" : "8px 14px 8px 12px",
           fontFamily: SANS, fontWeight: i ? 500 : 700, fontSize: fs(i ? 15 : 19), letterSpacing: TALL ? 1 : 2.5, color: i ? "#e6dfd2" : "#fff7ee", textTransform: "uppercase" }}>{s}</div>
       </div>
     ))}

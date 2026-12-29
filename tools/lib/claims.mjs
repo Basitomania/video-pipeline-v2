@@ -45,7 +45,7 @@ export function datesIn(text) {
 // Words written as names, but for the first of a sentence and of a quotation, which have a capital anyway.
 export const namesIn = (text) => [...new Set(String(text).split(/(?<=[.?!:]['"’”]?)\s+/).flatMap((s) => s.split(/\s+/).slice(1).filter((w) => !/^['"‘“(]/.test(w)).map((w) => w.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, "").replace(/['’]s$/, "")).filter((w) => /^\p{Lu}\p{Ll}{2}/u.test(w) && !MONTHS.includes(w))))];
 
-const HEDGE = /\b(report(ed|s|edly)?|said|says|accounts?|disput\w+|according|claim\w*|about|around|perhaps|probabl[ey]|may|might|historians?|argu\w+|disagree\w*|believ\w+|estimat\w+|nearly|almost|likely|appears?|seem(s|ed)|unclear|suggest\w*|alleg\w+|insist\w*|told|wrote|recalled|remember\w*|differ\w*|versions?|critics?)\b/i;
+const HEDGE = /\b(report(ed|s|edly)?|said|says?|accounts?|disput\w+|according|claim\w*|about|around|perhaps|probabl[ey]|may|might|historians?|argu\w+|disagree\w*|believ\w+|estimat\w+|nearly|almost|likely|appears?|seem(s|ed)|unclear|suggest\w*|alleg\w+|insist\w*|told|wrote|recalled|remember\w*|differ\w*|versions?|critics?)\b/i;
 const list = (l) => (l.length > 1 ? `${l.slice(0, -1).join(", ")} and ${l.at(-1)}` : l[0]);
 
 // [{ path, item, text }] for one sentence. facts: the whole sheet; sources: so that an author may be named; also: other words that

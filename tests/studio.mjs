@@ -151,6 +151,14 @@ if (tick) { await settle({ text: tick.text }); is("what you dealt with leaves th
 // ---------------------------------------------------------------- what is left before the upload
 { const p = await page(), at = (id) => p.left.find((x) => x.id === id), mine = p.wrong.list.filter((x) => x.id !== "news" && !x.news && (!x.note || x.note.what === "film"));
   is("what is left is one list, and agrees with the lock, the package and Corrections", p.left.length === 5 && (at("editor").state === "ok") === p.locks.film.open && (at("package").state === "ok") === (p.pack.built && !p.pack.stale) && (at("corrections").state === "ok") === !mine.length, p.left); }
+  { // The news: a line the check could not confirm, answered and taken back
+    const dir = path.join(root, "projects", P), f = path.join(dir, "news.json"), mine = path.join(dir, "news-right.json"), was = fs.existsSync(f) ? fs.readFileSync(f) : null, kept = fs.existsSync(mine) ? fs.readFileSync(mine) : null, l = JSON.parse(fs.readFileSync(path.join(dir, "lines.json"), "utf8"))[0];
+    try {
+      fs.rmSync(mine, { force: true }); fs.writeFileSync(f, JSON.stringify({ at: new Date().toISOString(), summary: "", items: [{ id: l.id, text: l.text, says: "", status: "unclear", now: "Nothing recent was found", sources: [], rewrite: "" }], read: { [l.id]: l.text } }));
+      const on = async () => (await get(`/projects/${P}`)).json.wrong.list.filter((w) => w.news && w.line === l.id).length, a = await on(), none = await post(`/projects/${P}/news/${l.id}/right`, { why: "" }), yes = await post(`/projects/${P}/news/${l.id}/right`, { why: "I read it today", url: "https://example.org/a" }), b = await on(), back = await post(`/projects/${P}/news/${l.id}/right`, { back: true });
+      const got = [a, none.code, yes.code, b, back.code, await on()]; is("a news finding can be answered Still true, with a reason, and taken back", got.join() === "1,400,200,0,200,1", got);
+    } finally { for (const [x, y] of [[f, was], [mine, kept]]) if (y) fs.writeFileSync(x, y); else fs.rmSync(x, { force: true }); }
+  }
 // ---------------------------------------------------------------- the upload, done by hand
 { const list = async () => (await get(`/projects/${P}/publish`)).json.upload, step = async (id) => (await list()).steps.find((x) => x.id === id), was = await list(), url = "https://youtu.be/aaaaaaaaaaa", mark = (what, x) => post(`/projects/${P}/uploaded/${what}`, x), one = was.steps[0].id;
   is("the steps are listed, none twice", was.steps.length > 5 && new Set(was.steps.map((x) => x.id)).size === was.steps.length, was); const then = (await step(one)).state;

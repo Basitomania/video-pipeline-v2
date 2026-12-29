@@ -2,8 +2,10 @@
 // Writes a film's Shorts (projects/<p>/shorts.json) with Claude, from the film's own checked facts and pictures.
 //
 //   node tools/script-agent/shorts.mjs --project projects/<p> --estimate     the expected cost, and stop
-//   node tools/script-agent/shorts.mjs --project projects/<p> [--count 3]    write them (paid); --max-usd 1 stops
-//                                                                           before a request that would pass that
+//   node tools/script-agent/shorts.mjs --project projects/<p> [--count 6] [--method why]    write them (paid);
+//                                                          --max-usd 1 stops before a request that would pass that
+//
+// --method: how they are written, by name (tools/lib/shorts-methods.mjs): "why", the usual one, or "loop", the one before it.
 //
 // Run it once the film is settled: it reads facts.json, lines.json and scenes.json as they are now, hand edits included.
 // One call writes the Shorts; a second, which never saw the reasoning, checks every line against the facts and rewrites what
@@ -17,17 +19,19 @@ import fs from "node:fs";
 import path from "node:path";
 import { call, ledger, fmt } from "./lib.mjs";
 import { ShortsPlan, ShortsCheck } from "./schemas.mjs";
-import { LENGTH, checkShorts, reanchor, secondsOf, wordsOf } from "../lib/shorts.mjs";
+import { PROMPTS } from "./shorts-prompts.mjs";
+import { DEFAULT_METHOD, METHODS, countFor, methodOf, signOff, unsigned } from "../lib/shorts-methods.mjs";
+import { checkShorts, reanchor, secondsOf, wordsOf } from "../lib/shorts.mjs";
 import { startRun } from "../lib/runlog.mjs";
 import { parseLimit, setLimit } from "../lib/budget.mjs";
 
 const argv = process.argv.slice(2), opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; };
-if (!opt("--project")) { console.error("usage: shorts.mjs --project projects/<p> [--count 3] [--estimate]"); process.exit(1); }
+if (!opt("--project")) { console.error(`usage: shorts.mjs --project projects/<p> [--count 6] [--method ${Object.keys(METHODS).join("|")}] [--estimate]`); process.exit(1); }
 const project = path.resolve(opt("--project")), P = (f) => path.join(project, f), J = (f) => JSON.parse(fs.readFileSync(P(f), "utf8"));
 for (const f of ["facts.json", "lines.json", "scenes.json"]) if (!fs.existsSync(P(f))) { console.error(`No ${f} in ${opt("--project")}: the film's script comes first (tools/script-agent/run.mjs)`); process.exit(1); }
 const lines = J("lines.json"), scenes = J("scenes.json").scenes, { facts } = J("facts.json");
-const count = Number(opt("--count") ?? Math.min(5, Math.max(3, Math.round(lines.length / 40))));
-if (!(count >= 1 && count <= 5)) { console.error("--count takes 1 to 5: a few strong Shorts, not many thin ones"); process.exit(1); }
+const method = opt("--method") ?? DEFAULT_METHOD, way = METHODS[method];
+let count, least; try { ({ count, least } = countFor(method, opt("--count"), lines.length)); } catch (e) { console.error(e.message); process.exit(1); }
 
 // The city, board and placeholders are left out: an aerial's stamp, a half-built board or an empty frame says little alone.
 const assets = fs.existsSync(P("assets/assets.json")) ? J("assets/assets.json") : {};
@@ -36,40 +40,16 @@ const usable = scenes.filter((s) => ["document", "map", "scene3d", "org_chart", 
 const pictures = usable.map((s) => ({ id: s.id, kind: s.visual, shows: s.asset_needed || s.map?.label || s.scene3d?.set || s.description, words: s.on_screen_text ?? [], over: (line[s.line_id] ?? "").slice(0, 140) }));
 const sheet = facts.map((f) => ({ id: f.id, claim: f.claim, when: f.when, evidence: f.evidence, confidence: f.confidence, disputed: f.disputed, note: f.note }));
 
-const words = `${Math.round(LENGTH.min * 2.45)} to ${Math.round((LENGTH.max - 5) * 2.45)} words`;
+const words = `${Math.round(way.length.min * 2.45)} to ${Math.round((way.length.max - way.over) * 2.45)} words`;
 // The film's own question is what a Short leaves for the film.
 const question = fs.existsSync(P("script.json")) ? J("script.json").central_question ?? "" : "";
-const SYSTEM = "You write vertical Shorts for a serious history and geopolitics channel. Each is one small, complete story in well under a minute, told in plain spoken sentences, true in every word. You never use outrage, never tease something you do not deliver, and never claim more than the facts given.", PROMPT = `This film is finished. Write ${count} Shorts from the same research, for YouTube Shorts, Instagram Reels and TikTok.
-
-A Short is not a piece cut out of the film and not a trailer for it. Each tells one different story from start to finish, for someone who has not seen the film and may have the sound off.
-
-Each Short:
-- ${words}, in 5 to 7 lines: one scene or one turning point, not the whole affair. Short sentences, easy to say aloud. Present it as a story, not a list.
-- Line 1 is the hook: at most 14 words in its first sentence, the strangest or sharpest true thing in this story, with the person or country named. No greeting, no question of the "did you know" kind.
-- Every name gets a few words saying who they are the first time. Assume no knowledge of the film.
-- The end settles what the hook opened, and reads well running back into line 1, because Shorts loop. No "follow for more", no "watch the full video".
-${question ? `- The film answers this: "${question}" A Short may raise it and never answers it, nor walks through the steps to its answer. It settles only the smaller thing its own first line opened.\n` : ""}- Every line cites the facts it rests on. Use only these facts: no outside knowledge, even if you are sure of it. A quotation is copied exactly from a fact's evidence. What is disputed or rests on one person's word is told as their account.
-- The Shorts share as few facts as possible: different people, different turning points.
-
-Pictures: a new one every 3 to 5 seconds, so 8 to 12 for each Short, the first on line 1. Most come from the film, by id: they fill a phone's screen with the same photo, page, map or 3D scene. A page is worth showing when its marked words are being said. Where no picture fits, use a card (data_card for one number, timeline for dates, title_card for a few words) with a photo behind it. The same picture at most twice in a Short. Mix the kinds: not three photos or three cards in a row.
-
-<facts>
-${JSON.stringify(sheet)}
-</facts>
-
-<pictures>
-${JSON.stringify(pictures)}
-</pictures>
-
-<film>
-${lines.map((l) => `${l.id}: ${l.text}`).join("\n")}
-</film>`;
+const SYSTEM = PROMPTS[method].system, PROMPT = PROMPTS[method].prompt({ count, least, words, question, sheet, pictures, lines });
 // The same question asked again, of the same facts, script and pictures: what was written for it is still good.
 const key = crypto.createHash("sha256").update(JSON.stringify([SYSTEM, PROMPT])).digest("hex").slice(0, 16);
 const draft = fs.existsSync(P("shorts.draft.json")) ? J("shorts.draft.json") : null, written = draft?.key === key ? ShortsPlan.parse(draft.shorts) : null;
 // --story: only the story check, on the Shorts there are now (--only S1,S2 for some of them).
 const storyOnly = argv.includes("--story"), only = opt("--only")?.split(",").map((x) => x.trim()).filter(Boolean);
-const before = fs.existsSync(P("shorts.json")) ? J("shorts.json").shorts : [], told = before.filter((s) => !only || only.includes(s.id));
+const before = fs.existsSync(P("shorts.json")) ? J("shorts.json").shorts : [], told = before.filter((s) => !only || only.includes(s.id)).map(unsigned);
 if (storyOnly && !told.length) { console.error(before.length ? `No such Short. There are: ${before.map((s) => s.id).join(", ")}` : "No Shorts yet: write them first"); process.exit(1); }
 
 let maxUsd = null;
@@ -78,10 +58,10 @@ if (argv.includes("--max-usd")) try { maxUsd = parseLimit(opt("--max-usd")); } c
   // Measured (Dec 2026): writing 3 Shorts read 28k tokens and wrote 34k, its thinking included, for $0.81; checking them, 11k and 8k
   // for $0.22. The story check of a Short (a viewer, an editor with the facts, a check of what the editor changed) is not measured yet.
   const keptFor = fs.existsSync(P("shorts.story.json")) ? JSON.parse(fs.readFileSync(P("shorts.story.json"), "utf8")) : {}, fresh = storyOnly ? told.filter((s) => !keptFor[s.id]?.fix || keptFor[s.id].key !== crypto.createHash("sha256").update(JSON.stringify([s.id, s.lines.map((l) => [l.id, l.text, l.fact_ids])])).digest("hex").slice(0, 16)).length : count;
-  const n = fresh + (storyOnly ? (told.length - fresh) * 0.35 : 0), story = { input: n * (5000 + JSON.stringify(sheet).length / 4), output: n * 11000 };
-  const read = (storyOnly || written ? 0 : PROMPT.length / 4) + (storyOnly ? 0 : 11000) + story.input, write = (storyOnly || written ? 0 : count * 11500) + (storyOnly ? 0 : 8000) + story.output;
+  const n = fresh + (storyOnly ? (told.length - fresh) * 0.35 : 0), story = { input: n * (5000 + JSON.stringify(sheet).length / 4), output: n * 11000 * (storyOnly ? 1 : way.work) };
+  const read = (storyOnly || written ? 0 : PROMPT.length / 4) + (storyOnly ? 0 : 11000 * way.work * count / 3) + story.input, write = (storyOnly || written ? 0 : count * 11500 * way.work) + (storyOnly ? 0 : 8000 * way.work * count / 3) + story.output;
   const { costOf } = await import("./price.mjs"), usd = costOf({ input: read, output: write, cacheWrite: 0, cacheRead: 0, searches: 0, fetches: 0 });
-  console.log(`${storyOnly ? `The story of ${told.map((s) => s.id).join(", ")}` : `${count} Shorts`}: about $${Math.max(0.1, usd * 0.7).toFixed(2)} to $${Math.max(0.2, usd * 1.6).toFixed(2)}${written && !storyOnly ? " for the checks alone: the Shorts written before for these same facts are kept" : ""} (an estimate)${argv.includes("--estimate") ? "" : `. Spending limit: $${(maxUsd ?? Math.max(0.5, usd * 1.6)).toFixed(2)}`}`);
+  console.log(`${storyOnly ? `The story of ${told.map((s) => s.id).join(", ")}` : `${least < count ? `${least} or ${count}` : count} Shorts (${way.name.toLowerCase()}, ${way.length.min} to ${way.length.max} s)`}: about $${Math.max(0.1, usd * 0.7).toFixed(2)} to $${Math.max(0.2, usd * 1.6).toFixed(2)}${written && !storyOnly ? " for the checks alone: the Shorts written before for these same facts are kept" : ""} (an estimate)${argv.includes("--estimate") ? "" : `. Spending limit: $${(maxUsd ?? Math.max(0.5, usd * 1.6)).toFixed(2)}`}`);
   if (argv.includes("--estimate")) process.exit(0);
   setLimit(maxUsd ?? Math.max(0.5, usd * 1.6));
 }
@@ -100,7 +80,7 @@ if (!storyOnly) {
   // ids the rest of the pipeline counts on, whatever the model called them; "same" keeps the film scene's own kind.
   shorts = plan.shorts.slice(0, count).map((s, i) => {
     const id = `S${i + 1}`, as = Object.fromEntries(s.lines.map((l, k) => [l.id, `${id}-L${k + 1}`]));
-    return { id, title: s.title, why: s.why, caption: s.caption, hashtags: s.hashtags, lines: s.lines.map((l) => ({ id: as[l.id], text: l.text.trim(), fact_ids: l.fact_ids })),
+    return { id, ...(method === "loop" ? {} : { method }), title: s.title, why: s.why, caption: s.caption, hashtags: s.hashtags, lines: s.lines.map((l) => ({ id: as[l.id], text: l.text.trim(), fact_ids: l.fact_ids })),
       scenes: s.scenes.flatMap((c) => {
         if (!as[c.line_id]) { console.warn(`  ${id}: a picture on ${c.line_id}, which is not a line; left out`); return []; }
         if (c.visual === "same" && !usable.some((u) => u.id === c.from)) { console.warn(`  ${id}: ${c.from || "no picture"} cannot be used; left out`); return []; }
@@ -153,6 +133,7 @@ ${list.map((s) => `<short id="${s.id}" title="${s.title}">\n${s.lines.map((l) =>
 // them again.
 const STORY = P("shorts.story.json"), storyKey = (s) => crypto.createHash("sha256").update(JSON.stringify([s.id, s.lines.map((l) => [l.id, l.text, l.fact_ids])])).digest("hex").slice(0, 16);
 const keptStory = () => (fs.existsSync(STORY) ? JSON.parse(fs.readFileSync(STORY, "utf8")) : {}), keepStory = (s, k, v) => { const all = keptStory(); all[s.id] = { ...(all[s.id]?.key === k ? all[s.id] : { key: k }), ...v }; fs.writeFileSync(STORY, JSON.stringify(all, null, 1)); };
+const nameOf = (s) => Object.keys(METHODS).find((k) => METHODS[k] === methodOf(s)), endingFor = (s) => PROMPTS[nameOf(s)].ending, wordsFor = (s) => { const w = methodOf(s); return `${Math.round(w.length.min * 2.45)} to ${Math.round((w.length.max - w.over) * 2.45)} words`; };
 async function storyOf(s) {
   const { ShortView, ShortFix } = await import("./schemas.mjs"), said = s.lines.map((l) => `${l.id}: ${l.text}`).join("\n"), now = wordsOf(s), k = storyKey(s), kept = keptStory()[s.id]?.key === k ? keptStory()[s.id] : {};
   if (kept.view) console.log(`  ${s.id}: what the viewer and the editor said for these same words is kept`);
@@ -182,8 +163,8 @@ ${said}
 
 - Answer a question only with the facts below, and cite every fact a line rests on. Where no fact answers it, leave it, and say so.
 - Keep every line, in the same order and with the same id. Change only a line that answers one of the questions below, and say which in "for"; or a line that gives up words to make room for such an answer, with "for" ROOM. Every other line stays exactly as it is, word for word, even where you would put it differently.
-- The whole Short stays within ${words}; it is ${now} now. It is spoken: short sentences, easy to say aloud.
-${question ? `- The film itself answers "${question}" If a question below is that one, leave it, and list it under left.\n` : ""}- Line 1 stays the hook. The last line settles what line 1 opened and reads well running back into it, because Shorts loop.
+- The whole Short stays within ${wordsFor(s)}; it is ${now} now. It is spoken: short sentences, easy to say aloud.
+${question ? `- The film itself answers "${question}" If a question below is that one, leave it, and list it under left.\n` : ""}- ${endingFor(s)}
 - A quotation is copied exactly from a fact's evidence. What is disputed or rests on one person's word is told as their account.
 - Give back every line, changed or not.
 
@@ -223,6 +204,7 @@ console.log("A first-time viewer reads each one");
 const changed = new Set((await Promise.all(reading.map(storyOf))).flat());
 if (changed.size) { console.log("Checking the rewritten lines against the facts"); rewritten += await factCheck("shorts-story-check", reading.filter((s) => s.lines.some((l) => changed.has(l.id))), changed); }
 
+for (const s of shorts) signOff(s);
 if (fs.existsSync(P("shorts.json"))) {
   const stamp = new Date().toISOString().slice(0, 23).replace(/[:T.]/g, "-"), copy = `shorts.before-${stamp}.json`;
   fs.copyFileSync(P("shorts.json"), P(copy), fs.constants.COPYFILE_EXCL);

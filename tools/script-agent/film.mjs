@@ -2,6 +2,7 @@
 // it, and what each reel really shows. Two requests with a free search between them; the rules are in
 // tools/lib/archive-film.mjs, which has the last word. Nothing is downloaded here.
 import { FIRST_FILM, WAITS, askAgain, fromLists, near, net, searchFilm, settleFilm, sources, unfit, words } from "../lib/archive-film.mjs";
+import { lateRule, recentLines, since } from "../lib/recent.mjs";
 
 const system = "You are the archive producer of a narrated history channel whose name rests on showing the real thing. You know what cameras filmed and when, how archives catalogue it, and how often early 'news' film was acted out for the camera.";
 
@@ -10,14 +11,14 @@ const system = "You are the archive producer of a narrated history channel whose
 const LATE = 6;
 export async function findFilm({ topic, lines, facts, want, once = (_, make) => make(), put = () => {}, again = false, was = [] }) {
   const [{ call }, { FilmSubjects, FilmRead }] = await Promise.all([import("./lib.mjs"), import("./schemas.mjs")]);
-  const where = sources(), europe = where.includes("Europeana"), most = Math.min(12, Math.max(4, want * 2)), known = new Set(lines.map((l) => l.id));
+  const where = sources(), europe = where.includes("Europeana"), late = recentLines(lines, facts), most = Math.min(12, Math.max(4, want * 2)) + (late.length ? 2 : 0), known = new Set(lines.map((l) => l.id));
   const asked = await once("subjects", async () => (await call({
     stage: "film", effort: "medium", schema: FilmSubjects, system,
     prompt: `This is the finished script of a film about: ${topic}
 
 Name up to ${most} subjects in it that a camera plausibly filmed, from ${FIRST_FILM} on, best first. We look them up in the Internet Archive (US National Archives, Library of Congress films, Prelinger, newsreels)${europe ? ", Wikimedia Commons and Europeana (the archives of Europe)" : " and Wikimedia Commons"}.
 - First the events themselves: an arrival, a ceremony, a ship, troops, a crowd, a building site, a speech. Then the places, machines and people of the story as they looked within a few years of it.
-- A subject must be something the narration talks about, in line_ids. Never a private talk, a document, a letter, or anything nobody would have filmed.
+${lateRule(late)}- A subject must be something the narration talks about, in line_ids. Never a private talk, a document, a letter, or anything nobody would have filmed.
 - year: the year of the event the lines tell, or null when they are about a place or thing and not one event.
 - years: [from, to], the years in which film of this would still be honest to show here: for an event its own year and the years close to it, in which the place, the dress and the machines were the same. At most about 15 years in all.
 - queries: 1 to 3 searches of 2 to 4 words each, as a catalogue would name it (the place and the thing, or the person and the place), the most exact first. Every word of a search has to match, so leave out dates and words like "film".${europe ? `
@@ -37,6 +38,7 @@ ${JSON.stringify(facts.map(({ id, claim, when }) => ({ id, claim, when })))}
     .filter((s) => s.line_ids.length && s.queries.length && s.years && s.years[0] <= s.years[1]).slice(0, most).map((s, i) => ({ ...s, id: `T${i + 1}`, query: s.queries[0] }));
   if (!subjects.length) return { films: [], left_out: [], none: [], subjects: [], sources: where };
 
+  if (late.length && !subjects.some((s) => s.years[1] >= since())) console.warn(`  ${late.length} line${late.length === 1 ? " tells" : "s tell"} of the last years, and no film of them was asked for`);
   const best = (s, list) => list.filter((c) => near(c, s.queries)).sort((a, b) => b.score - a.score);
   const tell = (s, list, more = "") => console.log(`  ${s.subject} (${s.years.join("-")}): ${list.length}${more} found, ${list.filter((c) => !unfit(c, s.years)).length} with rights and a date that hold`);
   const asker = (by) => { const of = Object.fromEntries(subjects.map((s) => [s.id, s])); return (w, list) => { for (const c of list) by[w.subject].set(c.url, by[w.subject].get(c.url) ?? c); }; };

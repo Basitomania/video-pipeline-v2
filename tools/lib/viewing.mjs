@@ -3,7 +3,8 @@
 // a near black room, spent more than half its time on things to read, and kept one card up for twelve seconds.
 //
 //   the first shot    a picture, bright enough for a phone, not up too long, and the place named or shown within three seconds
-//   reading           pages, cards, timelines and charts: never more than two in a row, and not more than about a third of the film
+//   reading           pages, cards, timelines and charts: never more than two in a row, and not more than about a third of the film. A
+//                     page whose words the narrator is reading out counts for the row but not for the third: it is heard, not read
 //   nothing new       a shot may be long, if something comes in every few seconds
 //
 // The planner is told the same numbers (run.mjs). What is left is advice on the plan's checks; nothing here stops a film.
@@ -55,13 +56,14 @@ export function readingRuns(shots, most = READ.inARow) {
   return runs;
 }
 // `target`: the film's own mix, if it has one. A film that is meant to be made of pages may have as many as it asks for.
-export function readingNotes(shots, target = null) {
+// `aloud`: the ids of the pages that are read out (readOutOn in evidence.mjs).
+export function readingNotes(shots, target = null, aloud = new Set()) {
   const out = readingRuns(shots).map((r) => ({ id: r[0].id, text: `${r.length} screens to read in a row (${r[0].id} to ${r.at(-1).id}, ${sec(r.reduce((n, s) => n + s.seconds, 0))}); put a person, a place or a map after the second` }));
-  const all = shots.filter((s) => s.visual !== "chapter_card"), total = all.reduce((n, s) => n + s.seconds, 0), share = total ? (100 * all.filter(isReading).reduce((n, s) => n + s.seconds, 0)) / total : 0;
+  const all = shots.filter((s) => s.visual !== "chapter_card"), total = all.reduce((n, s) => n + s.seconds, 0), share = total ? (100 * all.filter((s) => isReading(s) && !aloud.has(s.id)).reduce((n, s) => n + s.seconds, 0)) / total : 0;
   const most = Math.max(READ.share, target ? Math.round(target.documents + target.data + target.quotes) + 5 : 0);
   // Words that fill the screen are the end of a page, not a kind of page: on every one of them they are only one more card.
   const pages = all.filter((s) => s.visual === "document"), big = pages.filter((s) => s.key?.words); if (big.length > 1 && big.length * 2 > pages.length) out.push({ id: big.at(-1).id, text: `Key words fill the screen on ${big.length} of ${pages.length} pages; keep them for the half that matters most` });
-  if (share > most) out.push({ id: null, text: `${Math.round(share)}% of the film is something to read (pages, cards, timelines, charts); keep it to about ${most}%` });
+  if (share > most) out.push({ id: null, text: `${Math.round(share)}% of the film is something to read (pages, cards, timelines, charts)${aloud.size ? ", without the pages that are read out" : ""}; keep it to about ${most}%` });
   return out;
 }
 

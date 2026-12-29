@@ -21,6 +21,7 @@ import { ocrPage, locate } from "./locate.mjs";
 import { startRun } from "../lib/runlog.mjs";
 import { otherPick, pictureKey, pictureName, picturesWaiting, printOf, requireDownloads } from "../lib/approvals.mjs";
 import { checkAssets } from "../lib/checks.mjs";
+import { freshPick } from "../lib/variety.mjs";
 import { photosFromLists, yearIn } from "./lists.mjs";
 import { NAME as ARCHIVES, NOTICE, archivesKey, searchArchives } from "../lib/national-archives.mjs";
 
@@ -422,8 +423,9 @@ if (!args.download) {
   for (const [id, c] of Object.entries(candidates)) { const was = plan[id]?.pick == null ? null : prev[id]?.found?.[plan[id].pick]; if (!was || c.found[plan[id].pick]?.url === was.url) continue; const at = c.found.findIndex((f) => f.url === was.url); if (at < 0) c.found.push(was); plan[id] = { ...plan[id], pick: at < 0 ? c.found.length - 1 : at }; }
   save("candidates.json", candidates);
   // New scenes get the top candidate; a scene that had nothing before gets one now. Picks you set are kept. What you have to
-  // look at and save yourself is never picked for you.
-  const top = (c) => { const i = c.found.findIndex((f) => !f.by_hand); return i < 0 ? null : i; };
+  // look at and save yourself is never picked for you, and a photo that another shot has already only if there is no other (lib/variety.mjs).
+  const taken = new Set(Object.entries(plan).filter(([id]) => candidates[id]?.visual !== "document").map(([id, p]) => candidates[id]?.found[p.pick]?.url).filter(Boolean));
+  const top = (c) => { const i = freshPick(c.found, c.visual === "document" ? new Set() : taken); if (i !== null && c.visual !== "document") taken.add(c.found[i].url); return i; };
   for (const [id, c] of Object.entries(candidates)) if (!(id in plan) || (plan[id].pick === null && c.found.length && !plan[id].manual)) plan[id] = { pick: top(c) };
   save("plan.json", plan);
 

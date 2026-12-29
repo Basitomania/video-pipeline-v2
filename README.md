@@ -115,6 +115,9 @@ node tools/script-agent/news.mjs --project projects/<slug>               # check
 
 It finds what the narration, Shorts, titles and description say about the present and looks it up in recent news. What moved is shown
 beside its line in the Studio with words to replace it. An answer holds for the exact words that were read, for a week.
+Where it could not find out, or you know better, **Still true** (on Corrections, Script and Publish) keeps your reason and your link
+in `news-right.json`. It holds until the words change or the news is checked again. A line that only lost a
+sentence keeps its answer.
 
 ## 1. Script (Claude API, about $25–45 for 35 minutes)
 
@@ -222,7 +225,7 @@ chapter with a long row of things to read is planned once more (one more scene p
   named or shown within 3.
 - **Reading**: pages, cards, timelines and org charts, never more than two in a row, and at most about 35% of the film. A film whose own mix asks for more
   may have it.
-- **Something new every 8 seconds.** Two things are done by the plan itself: a single photo that stays longer is cut to a closer look half way, and the lines
+- **Something new every 8 seconds.** Two things are done by the plan itself: in a single photo that stays longer the camera moves in half way (smoothly: a cut to the same photo reads as showing it twice), and the lines
   under a data card's figure come in as they are said. Shorts are left as they were.
 - **Titles** (`titleNotes` in `tools/lib/package.mjs`): "Topic: the rest" is pointed out, and so are titles of which none holds a contradiction.
 
@@ -235,13 +238,32 @@ paper or on a dark ground (`tools/lib/evidence.mjs`, since Dec 2026):
 
 - **The planner** asks for a page wherever the narrator quotes something written or the point is a printed number. A card is for spoken words without a
   written record, and for numbers no source prints: worked out, or put together from several sources.
+- **What the narrator quotes comes first.** While words in quotation marks are being said, the page they stand on is on screen, even for two or three of them;
+  who says it or where is shown before that, for a few seconds. A chapter that leaves quoted words to a photo, a map or a 3D scene is planned once more, with the list of them.
+  What is left is on Corrections with the place to look, or with the shot that has the page already. Films on YouTube are left alone.
 - **When the preview is updated**, a card whose words or figures stand on a page the film already has gives way to that page. All of them have to be on it, and a few
   words or a number only count on a page of the source they are from. "$10 million" is also found as "ten million dollars". A page you add yourself gets its marks the same way.
   Both are kept with your changes: Undo brings the card back, and it then stays. The on-screen fact-check reads such a shot again.
 - **A page that is missing** is listed on Corrections and before you approve the cut, with where to look for it. Until it is there the shot shows the words set in
   type, and says so on screen. Add the page on Downloads, or show something else.
 
-A page takes a card's place, so there is no more to read than before. Films planned earlier keep the shots they have (their shots have no `page_first`).
+A page takes a card's place, so there is no more to read than before. A page whose words are read out is heard more than read: it does not count for the 35%, only for
+the two in a row. Films planned earlier keep the shots they have (their shots have no `page_first`).
+
+### What a film was sent back for
+
+Five things one film was corrected for again and again (Dec 2026). The planner is told each of them, and the checks say what slips through. It is
+advice, on Corrections and before you approve the cut; films on YouTube and Shorts are left alone. The checks are free.
+
+| | The planner | The check |
+|---|---|---|
+| **A new picture each time** (`tools/lib/variety.mjs`) | A face is for the moment the viewer meets a person, and once more at most. Each chapter is told who was met before it, and photos with a known face are the first to be staged in 3D. The photo search does not pick a photo another shot has, unless there is no other | The same photo in two shots, under any file name; more than two photos of one person, or two in a row |
+| **Real film for new events** (`recent.mjs`) | The film search is told which lines tell of the last ten years, and looks for those first | Shots of such events when none shows film and nobody looked for any |
+| **Country and place together** (`mapview.mjs`) | Where a country claims, threatens or holds a place, it names the country (`map.whole`), and the view is widened by the country's real outline until both are in it | None: a map that needs it and does not name it is for you to see |
+| **What is marked is what is said** (`marks.mjs`) | The whole claim is marked, not a name out of it. A chapter whose pages mark other words than are read out is planned once more | Other words marked than are read out; only a name marked; none of the marked words said. What you marked yourself is not held to the last one |
+| **An ending that settles it** (`retention.mjs`) | The question of the opening is answered plainly, what the sources leave open comes before that, and the last picture is a new one | The last two lines when they stop at what nobody knows; a last photo that was shown before |
+
+None of them can tell whether a picture is the best one for its words. That is what watching the preview is for, or the paid editor's look.
 
 ### Your own changes
 
@@ -271,6 +293,7 @@ changing pictures, read the changed ones:
 node tools/script-agent/onscreen.mjs --project projects/<slug> --estimate    # what is unread, and the cost
 node tools/script-agent/onscreen.mjs --project projects/<slug>               # read it (paid); changes nothing itself
 node tools/script-agent/onscreen.mjs --project projects/<slug> --again       # read every shot again, not only what changed
+node tools/script-agent/onscreen.mjs --project projects/<slug> --only C1-S3  # read this shot once more, and what is unread
 ```
 
 The status page also checks, for free, that the numbers on screen are in the facts behind them. Whatever the checker calls wrong is
@@ -378,7 +401,10 @@ node tools/mix.mjs --default --set balanced                               # for 
 node tools/script-agent/run.mjs --topic "..." --mix "corvid, quotes=5"    # or straight away, for a new video
 ```
 
-The default, `balanced`, aims for 8% archive film. **Real film is wanted wherever it exists:** when
+The default, `balanced`, gives quote cards no share of their own: what is quoted is shown on its real page, so documents aim for 19%.
+A card may still be used where there is no page to show.
+
+It aims for 8% archive film. **Real film is wanted wherever it exists:** when
 the search finds more than the target needs, film may take up to twice its share, out of the other kinds, and when it finds
 less, the others take its place. That is room, not a duty: what film does not use goes back to the others. A share you name yourself (`footage=5`) is never raised. Kinds: `3d` (Blender sets and city aerials), `photos`, `maps`, `documents`, `data`, `footage`, `quotes`.
 It is an aim, not a quota: the planner is told never to choose a picture that does not show what is being said.
@@ -497,7 +523,8 @@ node tools/voice/run.mjs --project projects/<slug> --voice <id> --again C2-L4   
 node tools/voice/run.mjs --project projects/<slug> --voice <id> --take C2-L4:1   # back to its earlier recording (free)
 ```
 
-Defaults: normal speed, 0.5s between lines, 1.4s between chapters, pauses inside a line capped at 0.7s.
+Defaults: normal speed, 0.5s between lines, 1.4s between chapters, pauses inside a line capped at 0.7s. `"pause_after": 2` on a line in `lines.json` leaves
+that many seconds after it instead (a page to read, a moment to sink in); running the voice again then costs nothing, as every recording is kept.
 Each line is cached, so re-running after an edit pays only for changed lines. `--mock` tests for free.
 
 ## 4. Cut (local, free)
@@ -549,10 +576,15 @@ chapter as well; `none` has no pauses and a banner over each chapter's first sho
 credit (public domain, CC0, a collection given for free use, drawn for the film) shows none and is listed with the video instead,
 in full in the package's `sources.txt`. On screen stay the credits that have to be there: a licence that asks for one (CC BY), a
 short excerpt of someone's work, a social post (who and when), anything whose rights are not clear, and the makers of the maps.
-What is on screen is still always named: a page by its label (its own title if it has none), film by a tag with what it really shows.
+A page still says what it is (its own title if it has no label), and film what it really shows.
+
+**Photos carry few words.** Most have none: the subtitles carry what is said and the description lists the sources. A photo gets one plain line under it
+when a viewer needs it: who a person is, the first time they are seen, and what a picture really shows when it could be taken for the event and is not
+("House of Commons, 1961"). The planner is asked for this, the plan is held to it (`tools/lib/labels.mjs`), and the check "Photos carry few words" says
+where a film as it stands has more, or the same words twice. A line that you write yourself in the Studio is always shown. Films planned before Dec 2026 keep their words.
 
 **One colour for each side.** The outline lists the 2 to 4 sides of the story and every name each may appear under. The first gets red, then blue,
-green and gold, and keeps it on every map (land, dots, arrows, names of empires), card, timeline, chart, name plate, the thumbnail and the Shorts
+green and gold, and keeps it on every map (land, dots, arrows, names of empires), card, timeline, chart, the thumbnail and the Shorts
 (`tools/lib/sides.mjs`). What belongs to nobody stays plain. To change it, put your own list in `film.json`: `{ "sides": [{ "name": "France",
 "countries": ["France"], "also": ["French", "Paris"], "color": "blue" }, ...] }`; an empty list turns it off. A film without a list looks as before,
 and is told when a country changes colour from one shot to another.
@@ -582,7 +614,8 @@ names them: `{ "countries": ["Panama"], "label": "", "color": "red", "say": "dec
 Several countries in one fill share a colour and label. Shapes are Natural Earth's (public domain), built once with
 `node tools/maps/build-countries.mjs` from `tools/maps/src/ne_*_admin_0_countries.geojson`; they are TODAY's borders,
 so on a period map a fill needs `fact_ids` (else plan.mjs drops it) and the script agent fills only states whose
-borders then were about the same as today. Empires and vanished states get a `regions` label instead.
+borders then were about the same as today. `"without": [{ "name": "An island", "lon": 10.4, "lat": 50.2 }]` beside `countries` leaves a small island
+uncoloured that was not theirs yet. Empires and vanished states get a `regions` label instead.
 
 **Strips.** For a zone along a canal, railway or river, a fill takes a `strip` in place of `countries`:
 `{ "strip": { "points": [{ "lon": 10.2, "lat": 50.1 }, ...], "miles": 10 }, "label": "RAILWAY ZONE", "label_at": [10.6, 50.3], "ends": "the zone was given back", "fact_ids": [...] }`.
@@ -653,8 +686,8 @@ so it comes up in the pauses; the master is -14 LUFS. `"volume_db"` in `music.js
 drone plays; `--bgm none` gives narration only.
 
 **3D reconstructions.** A scene with `"visual": "scene3d"` is an illustrative 3D set in the same model style as the
-city shots (simple shapes, faceless mannequin figures, warm low light, haze, a slow camera move), labelled
-"Illustrative reconstruction" on screen (`remotion/src/shots/Scene3D.tsx`). There are eleven sets (table below).
+city shots (simple shapes, faceless mannequin figures, warm low light, haze, a slow camera move)
+(`remotion/src/shots/Scene3D.tsx`). No label says that it is a reconstruction: the faceless figures do, and one sentence in the video's description. There are eleven sets (table below).
 
 ```json
 "scene3d": { "set": "chamber", "date": "1914 to 1921", "place": "U.S. Senate",
@@ -674,6 +707,8 @@ the mix and the checks read that list.
 | `study` | a desk by lamplight in a book-lined room with a fire, at night | `people` seats two figures, one writing (a signing, a meeting); `shot: "page"` goes close, `paper` lays a scene's real page on it; `room` study/hotel |
 | `warship` | white gunboats off a jungle coast, 1875-1925 | `ships` 1-3, `flag` none/american/british/french/russian/dutch |
 | `chamber` | the United States Senate in session, 1859-1949, after photographs of its chamber; no other legislature | |
+| `commons` | Britain's House of Commons sitting, its chamber as rebuilt in 1950, after photographs; no other parliament | |
+| `westminster` | the Houses of Parliament from the Thames at nightfall, the clock tower's dials lit | |
 | `street` | a town street, 1840-1930 | `style` european/colonial, `crowd`, `time` |
 | `harbour` | a quay with a ship alongside, 1600-1935 | `ship` steam/sail, `ships` 1-3, `crowd`, `time`, `land` temperate/jungle |
 | `dig` | a canal or railway cutting, 1860-1914 | `state` working/abandoned, `land` jungle/dry |
@@ -700,18 +735,18 @@ shot says "today's street plan" and credits OpenStreetMap, and so does the descr
 **A warship flies a flag only when you say whose she is.** `flag` is a navy's ensign, drawn in `flags.py`; without it there is none. Navies whose
 ensign carries arms or an eagle (Germany, Italy, Spain) are not in the list, rather than drawn wrong.
 
-**Views.** Every set has three to six cameras, chosen with `view`: study `wide lamp over desk high far`, warship `wide bow
-broadside high horizon`, chamber `wide rostrum speaker members high`, street `wide high low side back tower`, harbour
+**Views.** Every set has two to six cameras, chosen with `view`: study `wide lamp over desk high far`, warship `wide bow
+broadside high horizon`, chamber `wide rostrum speaker members high`, commons `wide box questions high`, westminster `wide clock`, street `wide high low side back tower`, harbour
 `wide high water cargo across gangway`, dig `wide high floor machine bench rim`, march `wide low high side`, town `wide low high`, hotel `rise street window`, station
 `platform meet wide` and gold `push slide top`. The dig has the same cameras in both states,
 so one shot can follow the other: the same cutting, years later. Its machines follow photographs of the French works in
-Panama (named in `dig.py`), the study follows photographs of private libraries of about 1900 (named in `indoors.py`), and the chamber photographs of the Senate's room of about 1880 and 1901 (named in `chamber.py`). Street, harbour, dig and march also take `variant` (1, 2, 3...): another town, port or stretch of line of the
+Panama (named in `dig.py`), the study follows photographs of private libraries of about 1900 (named in `indoors.py`), and the chamber photographs of the Senate's room of about 1880 and 1901 (named in `chamber.py`); the commons follow photographs of the rebuilt room (named in `commons.py`). Street, harbour, dig and march also take `variant` (1, 2, 3...): another town, port or stretch of line of the
 same kind, with other houses, colours, ships, cargo, light and people. The script agent sets both: no view of a set twice
 (except, after three minutes, by the other light or with other people), at most two scenes of one set in a row, and the
 same place always looks the same.
 
 **3D by length.** A longer video needs more different pictures, so the 3D share follows what the sets can show
-(`tools/lib/coverage.mjs`; 69 looks from eleven sets). At 25% a film of up to about 32 minutes is covered; past that the
+(`tools/lib/coverage.mjs`; 75 looks from thirteen sets). At 25% a film of up to about 35 minutes is covered; past that the
 share is lowered and the rest of the mix takes the time, rather than repeating. `--estimate`, the script agent and
 `tools/mix.mjs` all say so before anything is spent. New sets raise it.
 
@@ -839,7 +874,9 @@ Nothing is uploaded.
   hand and run the command again.
 - **Thumbnails** (`remotion/src/thumbnail.tsx`) use the film's own pictures in three layouts: `person` (someone lifted
   off their photo by macOS, on this machine: `tools/assets/cutout.swift`), `scene` (a filled map, a 3D scene or a photo)
-  and `document` (the real page with its marked words). A is the one to bet on, and shows a face if the film has one. The checks point out more than
+  and `document` (the real page with its marked words). A `person` whose ground is a map can have `"pins"` in upload.json, 1 to 3 places as that map names them:
+  they are circled on a bright map under the words, the person is placed so that no word touches the face, and a torn lower edge stays out of the frame
+  (`tools/lib/thumbmap.mjs`; it uses the elevation tiles that are here, else the coastline, and downloads nothing). A is the one to bet on, and shows a face if the film has one. The checks point out more than
   four words, a word its own title already says, and a long word that is slow to read.
 - **Chapters**: YouTube shows them only from three stamps up, at least 10 seconds apart. A film with fewer chapters gets
   more stops from `extra_chapters`.
@@ -850,7 +887,7 @@ Nothing is uploaded.
 ## 7. Shorts (9:16, for YouTube Shorts, Reels and TikTok)
 
 ```bash
-node tools/script-agent/shorts.mjs --project projects/<slug> --estimate   # what writing them costs; without --estimate it writes them (paid)
+node tools/script-agent/shorts.mjs --project projects/<slug> --estimate   # what writing them costs; without --estimate it writes them (paid). --count 4, --method loop
 node tools/shorts.mjs --project projects/<slug> --list                    # check the words, lengths and the voice cost (free)
 node tools/shorts.mjs --project projects/<slug> --mock --plan             # hear them in the Studio's Preview with a free test voice, seconds
 node tools/shorts.mjs --project projects/<slug> --mock --draft            # the same as video files, half size
@@ -858,8 +895,20 @@ node tools/approve.mjs shorts --project projects/<slug>                   # your
 node tools/shorts.mjs --project projects/<slug> --voice --open            # real voice (paid), finished videos, review page
 ```
 
-A Short is not cut out of the film. Each tells one small story of its own in 30 to 45 seconds, using only the film's
-`facts.json`, in a layout made for a phone. It settles what its first line opens, and leaves the film's own question to the film. Three to five a film is plenty.
+A Short is not cut out of the film. Each tells one small story of its own, using only the film's `facts.json`, in a layout
+made for a phone. It settles what its first line opens, and leaves the film's own question to the film.
+
+There are two ways to write them. Choose with `--method`, or on the Studio's Shorts page:
+
+| `--method` | What it is | Length | How many |
+|---|---|---|---|
+| `why` (the usual one) | Something odd that is true, asked as a "why" and answered. Opens on a bright map, asks its question by the third line, ends on a short dry line, then "Subscribe for the history behind the news." | 60 to 100 s | 6, or 5 if the facts hold no more good stories |
+| `loop` (before Dec 2026) | One turning point, whose ending runs back into its first line. No question, no subscribe line, the film's dark maps | 30 to 45 s | 3 to 5, by the film's length |
+
+`why` comes from what does well in geography Shorts on YouTube, read from public pages in December 2026. The numbers are in
+`tools/lib/shorts-methods.mjs`. They are view counts, which do not show how long people watched, so judge it by your own Shorts.
+Each Short keeps the name of its method in `shorts.json` and is checked by that method's rules; one without a name counts as `loop`.
+The instructions Claude gets are in `tools/script-agent/shorts-prompts.mjs`.
 
 - **The words and pictures** are in `projects/<slug>/shorts.json`, from the script agent (one call writes, a second checks
   every line against the facts) or by hand. A scene with `"from": "C1-S3"` takes that film scene whole: its photo, page,

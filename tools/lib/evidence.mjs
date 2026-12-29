@@ -5,6 +5,9 @@
 //   update of the cut  a card whose words or figures stand on a page the film already has is shown on that page instead, and a page you
 //                      added yourself gets its marks (usePages, from tools/assemble/plan.mjs). Both are kept with your changes, so Undo
 //                      brings the card back, and then it stays a card.
+//   what is spoken     a quotation the narrator reads out has its page on screen while it is said, whatever stood there before: a person,
+//                      a place, a 3D scene. The planner is asked again when a chapter has one without (run.mjs), and what is left is
+//                      listed for every film that is not on YouTube yet (unseenIn).
 //   checks             a page that is not there yet is listed, with where to look for it (pageNotes). Until then the cut shows its words
 //                      set in type, and says on screen that they are.
 //
@@ -119,6 +122,28 @@ export function pageFor(scene, line, sheet, scenes, assets, readPage) {
   return null;
 }
 
+// ---------------------------------------------------------------- what the narrator quotes
+// Every quotation in the narration, with the shot that is on screen halfway through it: [{ line, quote, scene }]. One word in quotation
+// marks is a name or a doubt, and not a quotation.
+export function quotesSaid(scenes, lines) {
+  const nth = new Map(lines.map((l, i) => [l.id, i])), from = scenes.filter((s) => nth.has(s.line_id)).map((s) => ({ s, line: nth.get(s.line_id), word: Math.max(0, placeOf(wordsIn(s.starts_at), wordsIn(lines[nth.get(s.line_id)].text))) })).sort((a, b) => a.line - b.line || a.word - b.word);
+  return lines.flatMap((line, i) => [...new Set(quotesIn(line.text))].flatMap((quote) => {
+    const q = wordsIn(quote), at = placeOf(q, wordsIn(line.text)); if (q.length < 2 || at < 0) return [];
+    const mid = at + ((q.length - 1) >> 1); return [{ line, quote, scene: from.filter((x) => x.line < i || (x.line === i && x.word <= mid)).at(-1)?.s ?? null }];
+  }));
+}
+const showsIt = (s) => s.visual === "document" || s.visual === "post" || !!s.post_url;
+// The pages that are up while their words are read out: they are the proof of a sentence, not one more thing to read (viewing.mjs).
+export const readOutOn = (scenes, lines) => new Set(quotesSaid(scenes, lines).filter((x) => x.scene && showsIt(x.scene)).map((x) => x.scene.id));
+// The quotations without their page on screen, though a written source has them: [{ id, line, quote, source, mark }], mark as printed() gives it.
+export function unseenIn(scenes, lines, { facts = [], sources = [] }) {
+  return quotesSaid(scenes, lines).flatMap(({ line, quote, scene }) => {
+    if (!scene || showsIt(scene)) return [];
+    const cited = [...new Set([...(line.fact_ids ?? []), ...(scene.fact_ids ?? [])])].map((id) => facts.find((f) => f.id === id)).filter((f) => f && printed({ quote }, f.evidence)), source = cited.flatMap((f) => f.source_ids ?? []).map((id) => sources.find((s) => s.id === id)).find((s) => s && WRITTEN.has(s.kind));
+    return source ? [{ id: scene.id, line: line.id, quote, source, mark: printed({ quote }, cited.find((f) => f.source_ids?.includes(source.id)).evidence) }] : [];
+  });
+}
+
 // ---------------------------------------------------------------- the cut
 // Puts cards on their page, and marks pages that came without marks. Returns what it did: [{ id, page }], page null for a page marked.
 export function usePages(project, { readPage } = {}) {
@@ -149,7 +174,7 @@ const where = (s) => (s ? `${s.title}${s.scan_url || s.url ? `: ${s.scan_url || 
 // [{ id, text }]: pages that are not there, and quotations on a card whose source is something written.
 export function pageNotes(project) {
   const P = (...a) => path.join(project, ...a), scenes = read(P("scenes.json"), { scenes: [] }).scenes, assets = read(P("assets", "assets.json"), {}), sheet = read(P("facts.json"), { facts: [], sources: [] }), lines = Object.fromEntries(read(P("lines.json"), []).map((l) => [l.id, l]));
-  return scenes.flatMap((s) => {
+  const notes = scenes.flatMap((s) => {
     if (s.visual === "document" && !assets[s.id]?.images?.length) {
       const ids = [...(s.source_ids ?? []), ...(s.fact_ids ?? []).flatMap((id) => sheet.facts.find((f) => f.id === id)?.source_ids ?? [])], src = [...new Set(ids)].map((id) => sheet.sources.find((x) => x.id === id)).filter(Boolean), look = where(src.find((x) => x.scan_url) ?? src[0]);
       return [{ id: s.id, text: `No page for ${s.asset_needed || "this document"} yet, so its words are set in type. ${look ? `Look in ${look}. ` : ""}Add the page on Downloads, or show something else` }];
@@ -158,4 +183,14 @@ export function pageNotes(project) {
     const p = printedIn(s, lines[s.line_id], sheet); if (!p || !WRITTEN.has(p.source.kind)) return [];
     return [{ id: s.id, text: `“${p.marks[0].words}” is on a card, and it is printed in ${where(p.source)}. Add that page to the shot, or keep the card` }];
   });
+  // A film that is on YouTube, and a Short, which has no room for a second picture, stay as they are.
+  if (fs.existsSync(P("short.json")) || read(P("published.json"), {}).film?.up) return notes;
+  // A page the film has already may hold the words too. Only pages that were read before are looked at: a check reads nothing itself.
+  const holds = (mark) => scenes.find((s) => { const f = s.visual === "document" && assets[s.id]?.images?.[0], ocr = f && read(P("assets", `${f}.ocr.json`), null); return ocr && boxesOn(ocr, mark); });
+  for (const { id, quote, source, mark } of unseenIn(scenes, Object.values(lines), sheet)) {
+    if (notes.some((n) => n.id === id)) continue;
+    const has = holds(mark), short = wordsIn(quote).length > 12 ? `${wordsIn(quote).slice(0, 12).join(" ")}…` : quote;
+    notes.push({ id, text: `The narrator quotes “${short}” and its page is not on screen. ${has ? `The page in ${has.id} has these words: start a new shot at the quotation and show it there` : `Look in ${where(source)}, and show that page from the quotation on`}` });
+  }
+  return notes;
 }

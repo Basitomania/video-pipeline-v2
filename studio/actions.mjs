@@ -11,6 +11,7 @@ import { IDEAS, briefOf, loadIdeas } from "../tools/lib/ideas.mjs";
 import { looksWait } from "../tools/lib/looks.mjs";
 import { behind, fileOf } from "../tools/lib/editor.mjs";
 import { EVALS } from "../tools/lib/evals.mjs";
+import { DEFAULT_METHOD, countFor } from "../tools/lib/shorts-methods.mjs";
 import { openNotes } from "../tools/lib/notes.mjs";
 import { offTarget } from "../tools/lib/target.mjs";
 
@@ -173,8 +174,8 @@ export const ACTIONS = {
       return { heading: "Approve this cut?", yes: "Approve and render", version: cutKey(d), detail: `${is === "changed" ? "It changed since you last approved it. " : ""}The film is rendered exactly as the preview shows it now; any change after this asks again.${notes.length ? ` You have ${notes.length} open note${notes.length > 1 ? "s" : ""} on it.` : ""}${look.length || notes.length ? " Worth a look first:" : " Every check passed."}`, items: [...notes.map((n) => ({ scene: n.shot, title: `Your note: ${n.text}` })), ...look.slice(0, 30).map((c) => ({ ...(c.step ? { scene: c.step } : {}), title: `${c.name}: ${c.detail.replace(/(: see them with)? \(?(run )?(node )?tools\/.*$/s, "")}` }))] }; },
     approve: (s, p, q) => approve(projectDir(s), "cut", { by: "studio", expected: q.version }) },
   package: { label: () => "Build the upload package", args: (s) => tool("package.mjs", "--project", rel(s)) },
-  "write-shorts": { label: () => "Write Shorts", args: (s, p) => tool("script-agent/shorts.mjs", "--project", rel(s), "--count", String(shortCount(p))),
-    quote: async (s, p) => { needClaude(); const t = await capture(tool("script-agent/shorts.mjs", "--project", rel(s), "--count", String(shortCount(p)), "--estimate")); return { usd: lastNumber(t), about: true, pays: "Claude", detail: "Writes them from this film's facts, then checks every line. Shorts you have now are kept as a copy." }; } },
+  "write-shorts": { label: () => "Write Shorts", args: (s, p) => tool("script-agent/shorts.mjs", "--project", rel(s), ...howShorts(p)),
+    quote: async (s, p) => { needClaude(); const t = await capture(tool("script-agent/shorts.mjs", "--project", rel(s), ...howShorts(p), "--estimate")); return { usd: lastNumber(t), about: true, pays: "Claude", detail: "Writes them from this film's facts, then checks every line. Shorts you have now are kept as a copy." }; } },
   "story-shorts": { label: (p) => `Improve the story of ${p.shorts || "the Shorts"}`, args: (s, p) => tool("script-agent/shorts.mjs", "--project", rel(s), "--story", ...shortsOnly(p)),
     quote: async (s, p) => { needClaude(); const t = await capture(tool("script-agent/shorts.mjs", "--project", rel(s), "--story", ...shortsOnly(p), "--estimate")); return { usd: lastNumber(t), about: true, pays: "Claude", detail: "This can rewrite lines. A line that changes has to be recorded again (paid), and the Short approved and rendered again. A first-time viewer says what it leaves open; an editor answers that from this film's facts in the same length, and what changes is checked against the facts. The Shorts you have now are kept as a copy." }; } },
   "voice-shorts": { label: (p) => `Record ${p.shorts || "the Shorts"}`, args: (s, p) => { needVoice(); return tool("shorts.mjs", "--project", rel(s), ...shortsOnly(p), "--voice"); },
@@ -188,7 +189,8 @@ export const ACTIONS = {
       return { heading: list.length > 1 ? "Approve these Shorts?" : "Approve this Short?", yes: "Approve and render", version: shortVersions(s, p), detail: "Rendered exactly as they are now; any change after this asks again.", items: [...list.map((x) => ({ scene: x.id, title: x.title })), ...openNotes(projectDir(s)).filter((n) => list.some((x) => x.id === n.what)).map((n) => ({ scene: n.shot, title: `Your note: ${n.text}` }))] }; },
     approve: approveShorts },
 };
-const shortCount = (p) => { const n = Number(p.count ?? 3); if (!(n >= 1 && n <= 5)) throw new Refused("1 to 5 Shorts"); return n; };
+// How Shorts are written, and how many; no number: as many as the method finds right for the film.
+const howShorts = (p) => { const method = String(p.method ?? DEFAULT_METHOD); try { countFor(method, p.count, 100); } catch (e) { throw new Refused(e.message); } return ["--method", method, ...(p.count == null ? [] : ["--count", String(Number(p.count))])]; };
 // These write the script or its pictures, so editing by hand waits until they are done.
 export const REWRITES_SHORTS = new Set(["write-shorts", "story-shorts"]);
 export const REWRITES = new Set(["script", "ask-archives", "get-pictures", "get-film", "get-posts", "find-pictures", "find-film"]);

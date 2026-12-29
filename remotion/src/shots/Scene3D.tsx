@@ -11,7 +11,8 @@ import { Shade } from "./Tall";
 //   study    a lamp-lit desk at night (optionally two figures signing; optionally a real page lying on the desk)
 //   warship  white-hulled gunboats of c. 1900 on a hazy sea at low sun
 //   chamber  a legislative chamber: tiers of seated figures around a rostrum
-// Each shot is labelled "Illustrative reconstruction"; any text on it comes from the narration.
+// Any text on a shot comes from the narration. No shot is labelled a reconstruction: faceless figures say it, and so does the
+// video's description (tools/package.mjs). Only a town says that its streets are today's.
 
 const SUIT = "#2b2926", SKIN = "#cdb8a0";
 
@@ -275,11 +276,13 @@ export const Scene3DShot: React.FC<{ spec: Scene3DSpec; t: number; D: number; sr
         <div style={{ width: 36, height: 3, background: GOLD, marginBottom: 12 }} />
         {spec.date && <div style={{ fontFamily: SANS, fontWeight: 700, fontSize: fs(22), letterSpacing: TALL ? 2 : 3.5, color: "#fff7ee", textTransform: "uppercase", textShadow: "0 1px 6px #0009" }}>{spec.date}</div>}
         {spec.place && <div style={{ ...small, marginTop: 6 }}>{spec.place}</div>}
-        <div style={{ ...small, fontSize: TALL ? 22 : 11, color: "#f3eada99", marginTop: 14 }}>{spec.set === "town" ? "Illustrative · today's street plan · heights simplified" : "Illustrative reconstruction"}</div>
+        {spec.set === "town" && <div style={{ ...small, fontSize: TALL ? 22 : 11, color: "#f3eada99", marginTop: 14 }}>Today's street plan · heights simplified</div>}
       </div>
       {/* A town stands on OpenStreetMap's streets, whose licence asks for this, as on a city shot. */}
       {spec.set === "town" && rendered && <div style={{ position: "absolute", ...(TALL ? { left: 60, top: SAFE_TOP - 50 } : { right: 46, top: 34 }), padding: "6px 12px", background: "#071419c0", fontFamily: MONO, fontSize: TALL ? 18 : 13,
         letterSpacing: 1.5, color: "#c9d6d6", textTransform: "uppercase" }}>Buildings: © OpenStreetMap contributors</div>}
+      {/* A list over a pale ship or sand: the corner under it goes dark, softly, so white words can be read on a phone. */}
+      {!TALL && !spec.figure && !!spec.lines?.length && <div style={{ position: "absolute", left: 0, bottom: cine ? BAR : 0, width: 900, height: 420, opacity: ease(0.8, 1.5, t), background: "radial-gradient(ellipse 100% 100% at 0% 100%, #000000e0 0%, #000000b0 42%, transparent 100%)" }} />}
       {(spec.figure || !!spec.lines?.length) && (
         <div style={{ position: "absolute", left: TALL ? 60 : 64, bottom: TALL ? H - 1270 : cine ? BAR + 34 : 170, opacity: ease(0.8, 1.5, t), transform: `translateY(${16 * (1 - ease(0.8, 1.5, t))}px)` }}>
           {spec.figure && <div style={{ fontFamily: SANS, fontWeight: 800, fontSize: TALL ? 118 : 66, ...(TALL ? { lineHeight: 1 } : {}), color: "#fff7ee", letterSpacing: 1, textShadow: "0 4px 24px #000c" }}>{spec.figure}</div>}
