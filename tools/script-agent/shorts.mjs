@@ -25,6 +25,7 @@ import { ShortsPlan, ShortsCheck } from "./schemas.mjs";
 import { PROMPTS } from "./shorts-prompts.mjs";
 import { DEFAULT_METHOD, METHODS, countFor, methodOf, signOff, unsigned } from "../lib/shorts-methods.mjs";
 import { checkShorts, reanchor, secondsOf, wordsOf } from "../lib/shorts.mjs";
+import { coverFrom, thumbProblems } from "../lib/short-thumb.mjs";
 import { startRun } from "../lib/runlog.mjs";
 import { parseLimit, setLimit } from "../lib/budget.mjs";
 
@@ -46,7 +47,7 @@ let count, least; try { ({ count, least } = countFor(method, one ? 1 : opt("--co
 const assets = fs.existsSync(P("assets/assets.json")) ? J("assets/assets.json") : {};
 const line = Object.fromEntries(lines.map((l) => [l.id, l.text]));
 const usable = scenes.filter((s) => ["document", "map", "scene3d", "org_chart", "timeline", "data_card", "quote_card"].includes(s.visual) || (["archive_photo", "archive_footage"].includes(s.visual) && (assets[s.id]?.images?.length || assets[s.id]?.video)));
-const pictures = usable.map((s) => ({ id: s.id, kind: s.visual, shows: s.asset_needed || s.map?.label || s.scene3d?.set || s.description, words: s.on_screen_text ?? [], over: (line[s.line_id] ?? "").slice(0, 140) }));
+const pictures = usable.map((s) => ({ id: s.id, kind: s.visual, shows: s.asset_needed || s.map?.label || s.scene3d?.set || s.description, words: s.on_screen_text ?? [], ...(s.visual === "map" && s.map?.places?.length ? { places: s.map.places.map((p) => p.name) } : {}), over: (line[s.line_id] ?? "").slice(0, 140) }));
 // Pictures kept for this Short by name ("S4-harbour" in assets.json), which no film shot has.
 const own = one ? Object.keys(assets).filter((k) => k.startsWith(`${one}-`) && (assets[k].video || assets[k].images?.length)) : [];
 for (const id of own) pictures.push({ id, kind: assets[id].video ? "archive_footage" : "archive_photo", shows: assets[id].credit ?? "", words: [], over: `kept for this Short: use it, once${assets[id].label ? `, it already carries these words: ${assets[id].label}` : ""}` });
@@ -59,7 +60,7 @@ const others = one && fs.existsSync(P("shorts.json")) ? J("shorts.json").shorts.
 const subject = one ? `\n\n<subject>\nThis one Short tells the following. The story is chosen; everything said above about how to tell it still holds.\n${about}${day ? `\nIt goes out on ${day}, and only then: in this Short you may say "today" for that day, and for no other.` : ""}${others.length ? `\nThese Shorts are out already. Tell none of their stories again:\n${others.map((s) => `- ${s.title}`).join("\n")}` : ""}\n</subject>` : "";
 const SYSTEM = PROMPTS[method].system, PROMPT = PROMPTS[method].prompt({ count, least, words, question, sheet, pictures, lines }) + subject;
 // The same question asked again, of the same facts, script and pictures: what was written for it is still good.
-const key = crypto.createHash("sha256").update(JSON.stringify([SYSTEM, PROMPT])).digest("hex").slice(0, 16);
+const key = crypto.createHash("sha256").update(JSON.stringify([SYSTEM, PROMPT, "with a thumbnail, its person and circles"])).digest("hex").slice(0, 16);
 const draft = fs.existsSync(P("shorts.draft.json")) ? J("shorts.draft.json") : null, written = draft?.key === key ? ShortsPlan.parse(draft.shorts) : null;
 // --story: only the story check, on the Shorts there are now (--only S1,S2 for some of them).
 const storyOnly = argv.includes("--story"), only = opt("--only")?.split(",").map((x) => x.trim()).filter(Boolean);
@@ -103,6 +104,10 @@ if (!storyOnly) {
         return [{ line_id: as[c.line_id], starts_at: c.starts_at, ...(c.visual === "same" ? { from: c.from } : { visual: c.visual, ...photo }), on_screen_text: c.on_screen_text.slice(0, 3) }];
       }) };
   });
+  shorts.forEach((s, i) => {
+    const t = coverFrom(s, plan.shorts[i].thumbnail, (id) => scenes.find((x) => x.id === id)?.visual, (id) => scenes.find((x) => x.id === id)?.map?.places?.map((p) => p.name)); if (!t) { console.warn(`  ${s.id}: no picture or no words for a thumbnail`); return; }
+    s.thumbnail = t; for (const w of thumbProblems(s)) console.warn(`  ${s.id}: its thumbnail: ${w}`);
+  });
 }
 
 // A line's new words, with the pictures on it moved to where their words are now.
@@ -122,13 +127,13 @@ async function factCheck(stage, list, judge = null) {
 
 For a line that fails, rewrite it: same place in the story, same length or shorter, as plain and as sharp as the facts allow. Read each Short through again with your rewrites in it: it must still make sense.${judge ? `
 
-Judge only these lines, which were just rewritten: ${[...judge].join(", ")}. The others were checked before and are here so you can read each Short through; leave them out of your answer, and leave the titles out.` : ""}
+Judge only these lines, which were just rewritten: ${[...judge].join(", ")}. The others were checked before and are here so you can read each Short through; leave them out of your answer, and leave the titles and thumbnails out.` : ""}
 
 <facts>
 ${JSON.stringify(sheet.filter((f) => cited.has(f.id)))}
 </facts>
 
-${list.map((s) => `<short id="${s.id}" title="${s.title}">\n${s.lines.map((l) => `${l.id} [${l.fact_ids.join(" ")}]: ${l.text}`).join("\n")}\n</short>`).join("\n\n")}`,
+${list.map((s) => `<short id="${s.id}" title="${s.title}"${s.thumbnail ? ` thumbnail="${s.thumbnail.lines.join(" / ")}"` : ""}>\n${s.lines.map((l) => `${l.id} [${l.fact_ids.join(" ")}]: ${l.text}`).join("\n")}\n</short>`).join("\n\n")}`,
   });
   let n = 0;
   for (const v of c.parsed.lines) {
@@ -138,6 +143,8 @@ ${list.map((s) => `<short id="${s.id}" title="${s.title}">\n${s.lines.map((l) =>
     reword(s, l, v.rewrite.trim(), `rewritten by the checker: ${v.issue}`); n++;
   }
   if (!judge) for (const t of c.parsed.titles ?? []) { const s = list.find((x) => x.id === t.short_id); if (s && !t.ok && t.rewrite.trim()) { console.log(`  ${s.id} title: ${t.issue}\n    was: ${s.title}\n    now: ${t.rewrite}`); s.title = t.rewrite.trim(); } }
+  // Words on a thumbnail that say too much are taken off: there is no line around them to put them right.
+  if (!judge) for (const t of c.parsed.thumbnails ?? []) { const s = list.find((x) => x.id === t.short_id); if (s?.thumbnail && !t.ok) { console.warn(`  ${s.id}: its thumbnail said "${s.thumbnail.lines.join(" ")}", and ${t.issue}. Taken off: write other words on the Shorts page`); delete s.thumbnail; } }
   return n;
 }
 

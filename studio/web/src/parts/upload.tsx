@@ -15,7 +15,7 @@ import { RunButton } from "@/parts/run";
 // The upload, in the order YouTube Studio asks for things. You do it there by hand: this holds what to paste, and how far you are.
 const call = async (slug: string, url: string, method: string, body: unknown, done?: string) => { try { await api(`/projects/${slug}${url}`, method, body); await refresh(slug); if (done) toast.success(done); return true; } catch (e) { toast.error((e as Error).message); return false; } };
 // Finder opens on the Mac, so a phone does not offer it.
-const Reveal = ({ file, label = "Show in Finder" }: { file: string; label?: string }) => onPhone ? null : <Button variant="outline" size="xs" onClick={async () => { try { await api("/reveal", "POST", { file }); } catch (e) { toast.error((e as Error).message); } }}><FolderOpen />{label}</Button>;
+export const Reveal = ({ file, label = "Show in Finder", size = "xs" }: { file: string; label?: string; size?: "xs" | "sm" }) => onPhone ? null : <Button variant="outline" size={size} onClick={async () => { try { await api("/reveal", "POST", { file }); } catch (e) { toast.error((e as Error).message); } }}><FolderOpen />{label}</Button>;
 // The file for YouTube: the render under its title. It is given the name of this moment when you press it.
 export const UploadFile = ({ slug, what, label = "Show in Finder" }: { slug: string; what: string; label?: string }) => onPhone ? null : <Button variant="outline" size="xs" onClick={() => void call(slug, `/upload-file/${what}`, "POST", {})}><FolderOpen />{label}</Button>;
 // Nothing to copy or to pick up while Publish is locked; the server refuses to hand the files out as well.

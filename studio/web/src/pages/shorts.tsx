@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
-import { ChevronDown, FolderOpen, LoaderCircle, Play } from "lucide-react";
+import { ChevronDown, Download, LoaderCircle, Play } from "lucide-react";
 import { cn } from "cn";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -9,18 +9,18 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { api, refresh, useJobs, useShorts, type Job, type Project, type Short, type ShortMethod, type Up } from "@/lib/api";
+import { api, onPhone, refresh, useJobs, useShorts, type Job, type Project, type Short, type ShortMethod, type Up } from "@/lib/api";
 import { ago, kind, many } from "@/lib/format";
 import { settled, useUnsaved } from "@/lib/leave";
 import { CopyButton, Empty, Loading, Notes, Oops, Page, State } from "@/parts/bits";
 import { EditorCheck } from "@/parts/editor";
 import { RunButton, useRun } from "@/parts/run";
-import { MarkUploaded, OnYouTube, UploadFile } from "@/parts/upload";
+import { MarkUploaded, OnYouTube, Reveal, UploadFile } from "@/parts/upload";
 import { HistorySheet } from "@/pages/script";
 
 
 // What is at work on this Short now, whether it was started for it alone or for all of them.
-const WORK = ["voice-shorts", "render-shorts", "plan-shorts", "try-shorts", "story-shorts", "write-shorts", "check-edit", "measure-edit"];
+const WORK = ["voice-shorts", "render-shorts", "plan-shorts", "thumb-shorts", "try-shorts", "story-shorts", "write-shorts", "check-edit", "measure-edit"];
 const workOn = (jobs: Job[] | undefined, slug: string, id: string) => jobs?.find((j) => j.project === slug && ["running", "queued"].includes(j.state) && WORK.includes(j.action) && (j.action.endsWith("-edit") ? j.params.what === id : !j.params.shorts || String(j.params.shorts).split(",").includes(id)));
 
 // The one next thing for a Short, and why. Everything else it could be used for is a quiet button beside it.
@@ -64,6 +64,32 @@ function Words({ slug, s }: { slug: string; s: Short }) {
   </form>;
 }
 
+// Its thumbnail: the picture, in Finder on the Mac and to download on a phone, and the words on it. Free, and no part of the video: changing it asks for no new yes.
+const thumbUrl = (slug: string, s: Short) => `/media/out/package/${slug}/shorts/${s.id}.thumbnail.jpg?${s.thumb?.at}`;
+function Thumbnail({ slug, s, may, busy }: { slug: string; s: Short; may: boolean; busy: boolean }) {
+  const t = s.thumb!, pics = s.scenes.filter((c) => t.shots.includes(c.id)), start = () => ({ words: t.lines.join("\n"), accent: t.accent, shot: t.shot || pics[0]?.id || "", person: t.person ?? "", stand: t.stand ?? "right", pins: t.pins ?? [] });
+  const [d, setD] = useState(start), [open, setOpen] = useState(false), [saving, setSaving] = useState(false), key = JSON.stringify(start()), was = useRef(key), changed = JSON.stringify(d) !== key, lines = d.words.split("\n").map((x) => x.trim()).filter(Boolean);
+  useUnsaved(open && changed, "Leave without saving the thumbnail’s words?");
+  useEffect(() => { if (JSON.stringify(d) === was.current) setD(JSON.parse(key)); was.current = key; }, [key]); // eslint-disable-line
+  const places = t.places?.[d.shot] ?? [], photos = s.scenes.filter((c) => t.photos?.includes(c.id) && c.id !== d.shot), said = (c: Short["scenes"][number]) => `${c.n + 1}. ${kind(c.visual)}: ${(c.starts_at || s.lines.find((l) => l.id === c.line)?.text || "").slice(0, 44)}`;
+  const save = async () => { setSaving(true); try { await api(`/projects/${slug}/shorts/${s.id}`, "PUT", { thumbnail: { lines, accent: Math.min(d.accent, lines.length - 1), shot: d.shot, person: d.person, stand: d.stand, pins: d.pins } }); settled(); await refresh(slug); setOpen(false); } catch (e) { toast.error((e as Error).message); } finally { setSaving(false); } };
+  return <div className="flex flex-wrap items-start gap-4">
+    {t.at ? <img src={thumbUrl(slug, s)} alt={`Thumbnail of ${s.id}: ${t.lines.join(" ")}`} className={cn("aspect-[9/16] w-28 rounded-md bg-well object-cover", busy && "opacity-50")} /> : <span className="grid aspect-[9/16] w-28 place-items-center rounded-md bg-well px-2 text-center text-[13px] text-muted-foreground">No thumbnail yet</span>}
+    <div className="min-w-0 flex-1 basis-44"><h4 className="font-medium">Thumbnail</h4>
+      {busy ? <State level="live">Making it</State> : t.old ? <State level="warn">Shows the words from before</State> : <p className="text-[13px] text-muted-foreground">{t.at ? "1080 by 1920. Changing it leaves the video as it is." : "A few words over one of this Short’s pictures. Free."}</p>}
+      {!open && <div className="mt-3 flex flex-wrap gap-2">{t.at && may && <Reveal file={`out/package/${slug}/shorts/${s.id}.thumbnail.jpg`} size="sm" />}{t.at && may && onPhone && <Button asChild size="sm" variant="outline"><a href={thumbUrl(slug, s)} download={`${s.id} thumbnail.jpg`}><Download />Download</a></Button>}{t.lines.length > 0 && (t.old || !t.at) && <RunButton project={slug} action="thumb-shorts" params={{ shorts: s.id }} size="sm">Make it</RunButton>}{pics.length > 0 && <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>{t.lines.length ? "Change it" : "Write its words"}</Button>}</div>}
+      {!open && t.at && <p className="mt-2 text-[13px] text-muted-foreground">Not every YouTube account can add one to a Short. If yours cannot, choose a frame there.</p>}</div>
+    {open && <form className="grid basis-full gap-3" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <div className="grid gap-1.5"><Label htmlFor={`th-${s.id}`}>Words, one line each: up to 3 lines and 5 words</Label><Textarea id={`th-${s.id}`} value={d.words} rows={3} maxLength={60} onChange={(e) => setD({ ...d, words: e.target.value })} /></div>
+      {lines.length > 1 && <fieldset><legend className="mb-1.5 text-sm font-medium">On the coloured block</legend><div className="flex flex-wrap gap-x-4 gap-y-1">{lines.map((l, i) => <label key={i} className="flex items-center gap-2 text-[13px]"><input type="radio" name={`ac-${s.id}`} checked={Math.min(d.accent, lines.length - 1) === i} onChange={() => setD({ ...d, accent: i })} className="accent-current" />{l}</label>)}</div></fieldset>}
+      <div className="grid gap-1.5"><Label htmlFor={`pic-${s.id}`}>Picture</Label><Select value={d.shot} onValueChange={(shot) => setD({ ...d, shot, pins: [], person: d.person === shot ? "" : d.person })}><SelectTrigger id={`pic-${s.id}`} className="w-full min-w-0"><SelectValue /></SelectTrigger><SelectContent>{pics.map((c) => <SelectItem key={c.id} value={c.id}>{said(c)}</SelectItem>)}</SelectContent></Select></div>
+      {places.length > 0 && <fieldset><legend className="mb-1.5 text-sm font-medium">Circle on a bright map: up to 3</legend><div className="flex flex-wrap gap-x-4 gap-y-1">{places.map((p) => { const on = d.pins.includes(p); return <label key={p} className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={on} disabled={!on && d.pins.length >= 3} onChange={() => setD({ ...d, pins: on ? d.pins.filter((x) => x !== p) : [...d.pins, p] })} className="accent-current" />{p}</label>; })}</div></fieldset>}
+      {photos.length > 0 && <div className="grid gap-1.5"><Label htmlFor={`who-${s.id}`}>Someone in front, cut out of their photo</Label><Select value={d.person || "none"} onValueChange={(p) => setD({ ...d, person: p === "none" ? "" : p })}><SelectTrigger id={`who-${s.id}`} className="w-full min-w-0"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Nobody</SelectItem>{photos.map((c) => <SelectItem key={c.id} value={c.id}>{said(c)}</SelectItem>)}</SelectContent></Select></div>}
+      {d.person && <fieldset><legend className="mb-1.5 text-sm font-medium">Where they stand</legend><div className="flex gap-4">{(["left", "right"] as const).map((x) => <label key={x} className="flex items-center gap-2 text-[13px]"><input type="radio" name={`st-${s.id}`} checked={d.stand === x} onChange={() => setD({ ...d, stand: x })} className="accent-current" />{x === "left" ? "Left" : "Right"}</label>)}</div></fieldset>}
+      <div className="flex flex-wrap gap-2"><Button type="submit" size="sm" disabled={saving || !lines.length || (!changed && !t.old)}>{saving && <LoaderCircle className="animate-spin" />}Save and make it</Button><Button type="button" size="sm" variant="ghost" onClick={() => { setD(start()); setOpen(false); }}>Cancel</Button></div></form>}
+  </div>;
+}
+
 function Row({ slug, s, film, open, show }: { slug: string; s: Short; film?: Up; open: boolean; show: () => void }) {
   const [marking, setMarking] = useState(false), { data: jobs } = useJobs(), work = workOn(jobs, slug, s.id), video = `/media/out/package/${slug}/shorts/${s.id}.mp4?${s.at}`, may = s.editor.open;
   return <article id={`short-${s.id}`} aria-labelledby={`h-${s.id}`} className="scroll-mt-6 py-6">
@@ -83,6 +109,7 @@ function Row({ slug, s, film, open, show }: { slug: string; s: Short; film?: Up;
         {s.next === "answer" && <EditorCheck slug={slug} e={s.editor} small />}
         <section className="rounded-lg bg-card p-4"><h3 className="font-medium">For the upload</h3>{!may ? <p className="mt-1 text-[13px] text-muted-foreground">The files and copy buttons open here once the editor’s check is done.</p> : <>{!s.fresh && <div className="mt-1"><State level="warn">The video shows the Short as it was before your changes</State></div>}<div className="mt-3 flex flex-wrap gap-2">{s.at && <UploadFile slug={slug} what={s.id} label={s.elsewhere ? "Files for the upload" : "File for the upload"} />}</div>{s.at && s.file && <p className="mt-2 text-[13px] break-words text-muted-foreground">“{s.file}”{s.elsewhere && ", and beside it the one for Reels and TikTok"}</p>}</>}
           <div className="mt-4 flex items-start justify-between gap-3 border-t pt-3"><p className="min-w-0 break-words">{s.title}</p>{may && <CopyButton text={s.title} label="Copy title" />}</div><div className="mt-3 flex items-start justify-between gap-3 border-t pt-3"><p className="min-w-0 text-[13px] leading-relaxed break-words whitespace-pre-wrap">{s.post}</p>{may && <CopyButton text={s.post} label="Copy caption" />}</div>
+          {s.thumb && <div className="mt-3 border-t pt-4"><Thumbnail slug={slug} s={s} may={may} busy={work?.action === "thumb-shorts"} /></div>}
           <p className="mt-3 border-t pt-3 text-[13px] text-muted-foreground">“Related video”: {film ? <>choose <span className="text-foreground">{film.title}</span></> : "the film, once it is up"}. Answer “AI use” yourself, as for the film.</p>
           <div className="mt-4 border-t pt-4">{s.up ? <OnYouTube slug={slug} what={s.id} up={s.up} small /> : marking ? <MarkUploaded slug={slug} what={s.id} title={s.title} close={() => setMarking(false)} /> : <Button size="sm" variant="outline" onClick={() => setMarking(true)}>Mark as uploaded</Button>}</div></section>
         {s.at && s.next !== "answer" && <EditorCheck slug={slug} e={s.editor} small />}
@@ -136,6 +163,6 @@ export function Shorts({ p, sel, go }: { p: Project; sel: string | null; go: (id
 export function ShortsBrief({ slug }: { slug: string }) {
   const { data } = useShorts(slug); if (!data) return null;
   const NEXT = { fix: "Words to fix", try: "To hear", record: "To approve and record", render: "To render", check: "For the editor", answer: "Editor’s points to answer", ready: "Ready to upload" } as const;
-  return data.shorts.length ? <ul className="divide-y border-y">{data.shorts.map((s) => <li key={s.id}><Link href={`/film/${slug}/shorts/${s.id}`} className="group flex items-baseline justify-between gap-4 py-2.5"><span className="min-w-0"><span className="mr-2 text-[13px] text-muted-foreground">{s.id}</span><span className="group-hover:underline">{s.title}</span></span><State level={s.up || s.next === "ready" ? "ok" : s.next === "fix" ? "fail" : "idle"} className="shrink-0">{s.up ? "On YouTube" : NEXT[s.next]}</State></Link></li>)}</ul>
+  return data.shorts.length ? <ul className="divide-y border-y">{data.shorts.map((s) => <li key={s.id}><Link href={`/film/${slug}/shorts/${s.id}`} className="group flex items-center justify-between gap-4 py-2.5"><span className="flex min-w-0 items-center gap-3">{s.thumb?.at && <img src={thumbUrl(slug, s)} alt="" loading="lazy" className="aspect-[9/16] w-9 shrink-0 rounded-sm bg-well object-cover" />}<span className="min-w-0"><span className="mr-2 text-[13px] text-muted-foreground">{s.id}</span><span className="group-hover:underline">{s.title}</span></span></span><State level={s.up || s.next === "ready" ? "ok" : s.next === "fix" ? "fail" : "idle"} className="shrink-0">{s.up ? "On YouTube" : NEXT[s.next]}</State></Link></li>)}</ul>
     : <p className="text-muted-foreground">None yet. <Link href={`/film/${slug}/shorts`} className="underline underline-offset-2 hover:text-foreground">Make some from this film</Link></p>;
 }

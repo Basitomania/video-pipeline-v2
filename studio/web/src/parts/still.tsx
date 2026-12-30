@@ -9,7 +9,7 @@ import { ago } from "@/lib/format";
 const say = async (slug: string, id: string, body: object, done: string) => { try { await api(`/projects/${slug}/news/${encodeURIComponent(id)}/right`, "POST", body); await refresh(slug); toast.success(done); return true; } catch (e) { toast.error((e as Error).message); return false; } };
 
 // The news check could not confirm a line, or took it for changed, and you know better: it is still so, how you know, and where
-// you read it. The answer holds until the words change or the news is checked again. `children`: other buttons beside it.
+// you read it. The answer holds until the words change or a source says it is no longer so. `children`: other buttons beside it.
 export function StillTrue({ slug, id, children }: { slug: string; id: string; children?: ReactNode }) {
   const [open, setOpen] = useState(false), [why, setWhy] = useState(""), [url, setUrl] = useState(""), [busy, setBusy] = useState(false), at = `still-${id.replace(/\W+/g, "-")}`;
   if (!open) return <div className="mt-1.5 flex flex-wrap gap-2"><Button variant="outline" size="xs" aria-label={`Still true: ${id}`} onClick={() => setOpen(true)}><Check />Still true</Button>{children}</div>;

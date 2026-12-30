@@ -174,6 +174,11 @@ function publish(slug) {
 // The Shorts and where each stands. Its small project is brought up to date with shorts.json first (free, a third of a second),
 // but only when something it is made from changed, and never while a job is at work on it.
 const tidied = new Map();
+// What a change to a Short asks for: its preview brought up to date, or only its thumbnail made again.
+const afterShort = (slug, id, a, b) => {
+  const { thumbnail: was, ...rest } = a, { thumbnail: now, ...since } = b, thumb = JSON.stringify(was) !== JSON.stringify(now) && now ? jobs.add(slug, "thumb-shorts", { shorts: id }) : null;
+  return JSON.stringify(rest) !== JSON.stringify(since) ? jobs.add(slug, "plan-shorts", { shorts: id }) : thumb;
+};
 const waysOf = (slug) => { const f = path.join(must(slug), "lines.json"), n = has(f) ? J(f).length : 0; return Object.entries(METHODS).map(([id, m]) => { const { count, least } = countFor(id, undefined, n); return { id, name: m.name, about: m.about, most: m.most, usual: least < count ? `${least} or ${count}` : String(count) }; }); };
 async function shorts(slug) {
   const P = (...a) => path.join(must(slug), ...a), u = has(P("upload.json")) ? J(P("upload.json")) : null, out = { title: titleOf(must(slug)), titles: (u?.titles ?? []).map((t) => t.text), chosen: !!u?.title_used, words: !!u, methods: waysOf(slug) };
@@ -274,7 +279,7 @@ const routes = [
   ["POST", "/api/projects/:p/scenes/:id/right", async ({ p, id }, req) => { editable(p); const { path: at, why, back } = await json(req); if (back) takeBackRight(must(p), id, at); else sayRight(must(p), id, { path: at, why }); return { ok: true }; }],
   ["POST", "/api/projects/:p/scenes/:id/picture", async ({ p, id }, req, url) => { editable(p); ownPicture(must(p), id, await body(req, 40e6), req.headers["content-type"], { credit: url.searchParams.get("credit"), licence: url.searchParams.get("licence") }); return { changed: true, job: replan(p) }; }],
   ["GET", "/api/projects/:p/history", ({ p }) => history(must(p)).reverse().slice(0, 200)],
-  ["POST", "/api/projects/:p/undo/:n", ({ p, n }) => { editable(p); const e = undo(must(p), Number(n)); if (e.kind === "scene") replan(p); if (e.kind === "short") jobs.add(p, "plan-shorts", { shorts: e.id }); return { ok: true }; }],
+  ["POST", "/api/projects/:p/undo/:n", ({ p, n }) => { editable(p); const e = undo(must(p), Number(n)); if (e.kind === "scene") replan(p); if (e.kind === "short") afterShort(p, e.id, e.before, e.after); return { ok: true }; }],
   ["GET", "/api/projects/:p/approvals", async ({ p }) => { must(p); return { ...waiting(p), maps: await mapsMissing(p) }; }],
   // The words and pictures of the US National Archives, asked for when Downloads is opened. Only their numbers are kept.
   ["GET", "/api/projects/:p/archives", async ({ p }) => { must(p); const w = waiting(p), of = (l, kind) => l.flatMap((x) => x.found.filter((f) => f.naid).map((f) => ({ naid: f.naid, kind }))); return { records: await lookUp([...new Map([...of(w.pictures, "photo"), ...of(w.film, "film")].map((x) => [x.naid, x])).values()]) }; }],
@@ -285,7 +290,7 @@ const routes = [
   }],
   ["GET", "/api/projects/:p/publish", ({ p }) => publish(p)],
   ["GET", "/api/projects/:p/shorts", ({ p }) => shorts(p)],
-  ["PUT", "/api/projects/:p/shorts/:id", async ({ p, id }, req) => { must(p); const j = jobs.busy(p); if (j && REWRITES_SHORTS.has(j.action)) throw Object.assign(new Refused(`Wait until “${j.label}” is done: it is writing these words`), { status: 409 }); const changed = editShort(must(p), id, await json(req)); return { changed, job: changed ? jobs.add(p, "plan-shorts", { shorts: id }) : null }; }],
+  ["PUT", "/api/projects/:p/shorts/:id", async ({ p, id }, req) => { must(p); const j = jobs.busy(p); if (j && REWRITES_SHORTS.has(j.action)) throw Object.assign(new Refused(`Wait until “${j.label}” is done: it is writing these words`), { status: 409 }); const changed = editShort(must(p), id, await json(req)); const [e] = history(must(p)).slice(-1); return { changed, job: changed ? afterShort(p, id, e.before, e.after) : null }; }],
   ["PUT", "/api/projects/:p/film-title", async ({ p }, req) => { useTitle(must(p), (await json(req)).title); return { ok: true }; }],
   // The upload is done by hand in YouTube Studio: these only write down how far you are, and where the video is.
   ["PUT", "/api/projects/:p/upload/:id", async ({ p, id }, req) => { tick(must(p), id, (await json(req)).done === true); return { ok: true }; }],

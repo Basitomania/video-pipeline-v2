@@ -183,6 +183,7 @@ export const ACTIONS = {
       return m[2] === "0" ? { ...shown, heading: shown.items.length > 1 ? "Approve these Shorts?" : "Approve this Short?", yes: "Approve and record", detail: `Every line was recorded before, so the real voice costs nothing. ${then}` } : { ...shown, usd: Math.max(0.01, +m[3]), pays: "ElevenLabs", detail: `${m[2]} characters. ${then}` }; },
     approve: approveShorts },
   "plan-shorts": { label: (p) => `Update the preview of ${p.shorts || "the Shorts"}`, args: (s, p) => tool("shorts.mjs", "--project", rel(s), ...shortsOnly(p), "--plan") },
+  "thumb-shorts": { label: (p) => `Make the thumbnail${p.shorts ? ` of ${p.shorts}` : "s of the Shorts"}`, args: (s, p) => tool("shorts.mjs", "--project", rel(s), ...shortsOnly(p), "--thumbnails") },
   "try-shorts": { label: (p) => `Say ${p.shorts || "the Shorts"} with the test voice`, args: (s, p) => tool("shorts.mjs", "--project", rel(s), ...shortsOnly(p), "--plan", "--mock") },
   "render-shorts": { label: (p) => `Render ${p.shorts || "the Shorts"}`, args: (s, p) => tool("shorts.mjs", "--project", rel(s), ...shortsOnly(p)),
     quote: async (s, p) => { await capture(tool("shorts.mjs", "--project", rel(s), ...shortsOnly(p), "--list")); const list = shortDirs(s, p); if (list.every((x) => state(x.dir, "short") === "approved")) return list.length && list.every((x) => done(projectDir(s), x.id)) ? again(list.length > 1 ? "these Shorts" : list[0].id, list.length > 1) : null;

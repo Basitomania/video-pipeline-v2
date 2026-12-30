@@ -8,6 +8,7 @@ import { behind, fileOf, reportOf } from "./editor.mjs";
 import { mustCredit } from "./film.mjs";
 import { playing, readNotes } from "./notes.mjs";
 import { checkShorts, fullScene, secondsOf, wordsOf } from "./shorts.mjs";
+import { canShow, thumbOf } from "./short-thumb.mjs";
 import { onStreets } from "../maps/city.mjs";
 
 const J = (f) => JSON.parse(fs.readFileSync(f, "utf8")), has = (f) => fs.existsSync(f), mtime = (f) => (has(f) ? fs.statSync(f).mtimeMs : 0), flat = (t) => t.replace(/\s+/g, " ").trim(), many = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -48,8 +49,9 @@ export function shortsNow(project) {
       { id: "video", name: "Video", level: fresh ? "ok" : file ? "warn" : "idle", text: fresh ? "Rendered" : file ? "Out of date" : "Not rendered" },
       { id: "editor", name: "Editor", level: !file || e.state === "new" ? "idle" : e.state === "open" || !fresh ? "warn" : "ok", text: !file || e.state === "new" ? "Not checked" : !fresh ? "Saw the old one" : e.state === "open" ? `${left} to answer` : "Passed" }];
     const next = wrong.length ? "fix" : voice === "none" || voice === "old" ? "try" : voice === "test" ? "record" : !fresh || yes !== "approved" ? "render" : e.state === "new" ? "check" : e.state === "open" ? "answer" : "ready";
-    const scenes = s.scenes.map((c, n) => ({ n, line: c.line_id, ...(({ id, visual, on_screen_text, starts_at }) => ({ id, visual, words: on_screen_text ?? [], starts_at }))(fullScene(s, c, n, film)) }));
+    const full = s.scenes.map((c, n) => fullScene(s, c, n, film)), places = Object.fromEntries(full.filter((c) => c.visual === "map" && c.map?.places?.length).map((c) => [c.id, c.map.places.map((p) => p.name)]));
+    const scenes = s.scenes.map((c, n) => ({ n, line: c.line_id, ...(({ id, visual, on_screen_text, starts_at }) => ({ id, visual, words: on_screen_text ?? [], starts_at }))(full[n]) }));
     return { id: s.id, title: s.title, why: s.why ?? "", caption: s.caption ?? "", hashtags: s.hashtags ?? [], lines: s.lines.map(({ id, text, fact_ids }) => ({ id, text, fact_ids: fact_ids ?? [] })), scenes, problems: mine.map(({ level, name, detail }) => ({ level, text: `${name}: ${detail}` })),
-      notes: notes.filter((n) => n.what === s.id).length, voice, seconds: Math.round(seconds ?? secondsOf(s)), guessed: seconds == null, yes, at: file ? Math.round(mtime(file)) : null, elsewhere: !!file && has(file.replace(/\.mp4$/, ".reels-tiktok.mp4")), fresh, preview: !!playing(project, s.id).tl, steps, next, post: postOf(project, s), editor: e };
+      notes: notes.filter((n) => n.what === s.id).length, voice, seconds: Math.round(seconds ?? secondsOf(s)), guessed: seconds == null, yes, at: file ? Math.round(mtime(file)) : null, elsewhere: !!file && has(file.replace(/\.mp4$/, ".reels-tiktok.mp4")), fresh, preview: !!playing(project, s.id).tl, thumb: { ...thumbOf(project, s), shots: scenes.filter((c) => canShow(c.visual)).map((c) => c.id), photos: scenes.filter((c) => c.visual === "archive_photo").map((c) => c.id), places }, steps, next, post: postOf(project, s), editor: e };
   });
 }

@@ -9,6 +9,7 @@
 //   node tools/approve.mjs shorts --project projects/<p>              your yes to their words and pictures: the real voice and
 //                                                                     the full-size video need it, and an edit cancels it
 //   node tools/shorts.mjs --project projects/<p> [--only S1,S2]       render again after an edit (free)
+//   node tools/shorts.mjs --project projects/<p> --thumbnails         only make their upright thumbnails (free; see tools/lib/short-thumb.mjs)
 //
 // The words and scenes are in projects/<p>/shorts.json (see tools/lib/shorts.mjs), from the script agent or by hand.
 // Each Short becomes a small project of its own, projects/<p>/shorts/<p>-S1/, rebuilt from that file every time, so
@@ -26,6 +27,7 @@ import { mapLook, methodOf } from "./lib/shorts-methods.mjs";
 import { folderOf, postOf, voiceOf } from "./lib/shorts-now.mjs";
 import { mustCredit } from "./lib/film.mjs";
 import { sidesOf } from "./lib/sides.mjs";
+import { makeThumb } from "./lib/short-thumb.mjs";
 import { listOf } from "./lib/onemap.mjs";
 import { lineKey } from "./lib/takes.mjs";
 import { nameForUpload, nameNow } from "./lib/upload-file.mjs";
@@ -34,7 +36,7 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) =>
   if (a.startsWith("--")) acc.push([a.slice(2), all[i + 1] && !all[i + 1].startsWith("--") ? all[i + 1] : true]);
   return acc;
 }, []));
-if (!args.project) { console.error("usage: shorts.mjs --project projects/<p> [--only S1] [--list] [--mock | --voice] [--draft] [--no-3d] [--open]"); process.exit(1); }
+if (!args.project) { console.error("usage: shorts.mjs --project projects/<p> [--only S1] [--list] [--mock | --voice] [--draft] [--no-3d] [--thumbnails] [--open]"); process.exit(1); }
 const film = path.resolve(args.project), slug = path.basename(film), rel = (f) => path.relative(ROOT, f);
 const J = (f) => JSON.parse(fs.readFileSync(f, "utf8")), has = (f) => fs.existsSync(f), F = (...a) => path.join(film, ...a);
 if (!has(F("shorts.json"))) { console.error(`No ${rel(F("shorts.json"))} yet. The script agent writes it (its "shorts" stage, paid), or write it by hand: see tools/lib/shorts.mjs`); process.exit(1); }
@@ -128,6 +130,18 @@ if (args.plan) {
   process.exit(0);
 }
 
+// ---------------------------------------------------------------- thumbnails: three at a time, and one that fails does not hold up the others
+async function thumbnails(list) {
+  let failed = 0;
+  for (let i = 0; i < list.length; i += 3) await Promise.all(list.slice(i, i + 3).map((s) => makeThumb(film, s).then((f) => console.log(`  ${rel(f)}`), (e) => { failed++; console.error(`  ${s.id}: ${String(e.stderr || e.message).trim().split("\n").at(-1)}`); })));
+  return failed;
+}
+if (args.thumbnails) {
+  const have = todo.filter((s) => s.thumbnail); for (const s of todo.filter((s) => !s.thumbnail)) console.log(`${s.id}: no words for a thumbnail yet`);
+  console.log(`\nThumbnails: ${have.map((s) => s.id).join(", ") || "none to make"}`);
+  process.exit((await thumbnails(have)) || (only && !have.length) ? 1 : 0);
+}
+
 // ---------------------------------------------------------------- voice, picture, checks
 const out = path.join(ROOT, "out", "package", slug, "shorts"); fs.mkdirSync(out, { recursive: true });
 const voiceId = typeof args.voice === "string" ? args.voice : cap?.engine !== "mock-say" ? cap?.voice : undefined;
@@ -161,6 +175,8 @@ for (const s of todo) {
 }
 if (bad.length) { console.error(`\nNot finished: ${bad.join(", ")}`); process.exitCode = 1; }
 if (args.draft) process.exit();
+// A thumbnail that cannot be made is said, and is no reason to call the video unfinished.
+{ const have = todo.filter((s) => s.thumbnail && !bad.includes(s.id)); if (have.length) { console.log(`\nThumbnails: ${have.map((s) => s.id).join(", ")}`); await thumbnails(have); } }
 
 // ---------------------------------------------------------------- the review page
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])), v = Date.now();
@@ -171,7 +187,7 @@ const card = (s) => {
   const notes = [...problems.filter((p) => p.id === s.id), ...(state === "mock" ? [{ level: "fail", name: "Voice", detail: "free test voice: record the real one before uploading" }] : state ? [] : [{ level: "fail", name: "Voice", detail: "the script changed after this was recorded: render again" }]),
     ...(d > LENGTH.limit ? [{ level: "fail", name: "Length", detail: `${d.toFixed(0)} s, over YouTube's 180 s for a Short` }] : d < methodOf(s).length.min || d > methodOf(s).length.max ? [{ level: "warn", name: "Length", detail: `${d.toFixed(0)} s; aim for ${methodOf(s).length.min} to ${methodOf(s).length.max}` }] : [])];
   return `<section data-s="${s.id}"><video src="${s.id}.mp4?${v}" controls preload="metadata" playsinline></video><div><h2>${esc(s.id)} <span class="dim">${d.toFixed(0)} s</span></h2><p class="dim">${esc(s.why ?? "")}</p>
-${has(otherFile(s)) ? `<p>YouTube: <a href="${s.id}.mp4">${s.id}.mp4</a> · Reels and TikTok: <a href="${s.id}.reels-tiktok.mp4">${s.id}.reels-tiktok.mp4</a></p>` : ""}<p class="dim">Under its title, for the upload: ${esc(s.id)}/${esc(nameNow(film, s.id))}</p><h3>Title <button data-c="t${s.id}">Copy</button></h3><div class="box" id="t${s.id}">${esc(s.title)}</div><h3>Caption <button data-c="c${s.id}">Copy</button></h3><div class="box"><pre id="c${s.id}">${esc(text)}</pre></div>
+${has(path.join(out, `${s.id}.thumbnail.jpg`)) ? `<p><a href="${s.id}.thumbnail.jpg" download><img src="${s.id}.thumbnail.jpg?${v}" alt="Thumbnail" style="width:120px;border-radius:8px;display:block"></a></p>` : ""}${has(otherFile(s)) ? `<p>YouTube: <a href="${s.id}.mp4">${s.id}.mp4</a> · Reels and TikTok: <a href="${s.id}.reels-tiktok.mp4">${s.id}.reels-tiktok.mp4</a></p>` : ""}<p class="dim">Under its title, for the upload: ${esc(s.id)}/${esc(nameNow(film, s.id))}</p><h3>Title <button data-c="t${s.id}">Copy</button></h3><div class="box" id="t${s.id}">${esc(s.title)}</div><h3>Caption <button data-c="c${s.id}">Copy</button></h3><div class="box"><pre id="c${s.id}">${esc(text)}</pre></div>
 <h3>Checks</h3><ul>${notes.length ? notes.map((p) => `<li class="${p.level}">${esc(p.name)}: ${esc(p.detail)}</li>`).join("") : '<li class="ok">Ready to upload.</li>'}</ul></div></section>`;
 };
 fs.writeFileSync(path.join(out, "index.html"), `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(slug)} · Shorts</title><style>
@@ -180,7 +196,7 @@ fs.writeFileSync(path.join(out, "index.html"), `<!doctype html><html lang="en"><
 section{display:grid;grid-template-columns:270px 1fr;gap:26px;padding:26px 0;border-top:1px solid var(--line);margin-top:22px}section>div{min-width:0}@media(max-width:700px){section{grid-template-columns:1fr}}video{width:270px;aspect-ratio:9/16;border-radius:14px;background:#000}
 .box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:0}button{font:600 12px sans-serif;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:7px;padding:4px 10px;cursor:pointer;margin-left:6px}li.warn{color:var(--warn)}li.fail{color:var(--fail)}li.ok{color:var(--ok)}ol,ul{padding-left:20px;margin:6px 0}.locked{color:var(--fail);font-weight:600}
 </style></head><body><main><h1>${esc(slug)}: Shorts</h1><p class="dim">Same picture and voice everywhere. Where there are two files, the music differs: YouTube Audio Library tracks stay on YouTube.</p>${done.map(card).join("")}
-<h2 style="margin-top:34px">Uploading</h2><ol><li>Upload the film first, then one Short every day or two.</li><li>On YouTube, set <b>Related video</b> to the film: links in a Short's description and comments cannot be clicked.</li><li>Pick a cover frame from the first seconds. Shorts have no thumbnail test.</li><li>Answer "AI use" yourself on each platform: the voice is synthetic and the 3D scenes are labelled reconstructions.</li></ol>
+<h2 style="margin-top:34px">Uploading</h2><ol><li>Upload the film first, then one Short every day or two.</li><li>On YouTube, set <b>Related video</b> to the film: links in a Short's description and comments cannot be clicked.</li><li>Add the thumbnail where the upload offers one; not every account has it for Shorts. Otherwise pick a cover frame from the first seconds.</li><li>Answer "AI use" yourself on each platform: the voice is synthetic and the 3D scenes are labelled reconstructions.</li></ol>
 </main><script src="../lock.js"></script>${PAGE_LOCK}<script>document.querySelectorAll("section[data-s]").forEach(x=>locked(x.lastElementChild,x.dataset.s));document.querySelectorAll("button[data-c]").forEach(b=>b.onclick=async()=>{const t=document.getElementById(b.dataset.c).innerText;try{await navigator.clipboard.writeText(t)}catch{const a=document.createElement("textarea");a.value=t;document.body.append(a);a.select();document.execCommand("copy");a.remove()}b.textContent="Copied";setTimeout(()=>b.textContent="Copy",1500)})</script></body></html>`);
 saveLock(film);
 console.log(`\n${rel(path.join(out, "index.html"))}: ${done.length} of ${shorts.length} Shorts`);

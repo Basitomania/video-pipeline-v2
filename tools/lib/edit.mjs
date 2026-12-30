@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { doubts } from "./claims.mjs";
 import { lineMark, sayAlso, sayStanding, standing } from "./checked.mjs";
 import { LENGTH, checkShorts, fullScene, reanchor } from "./shorts.mjs";
+import { thumbProblems } from "./short-thumb.mjs";
 import { SETS } from "../render3d/clips.mjs";
 import { cardsOf, checkScreen, isRight, loadRight, loadScreen, markFor, saveRight } from "./onscreen.mjs";
 import { capture, ensurePlan } from "./overrides.mjs";
@@ -316,9 +317,9 @@ const logFile = (project) => path.join(project, "edits.jsonl");
 const note = (project, e) => { fs.appendFileSync(logFile(project), JSON.stringify({ n: history(project).length + 1, t: new Date().toISOString(), ...e }) + "\n"); capture(project); };
 export const history = (project) => (fs.existsSync(logFile(project)) ? fs.readFileSync(logFile(project), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 // ---------------------------------------------------------------- the words of a Short
-// { title, caption, hashtags, lines: [{ id, text }], words: [{ n, list }] }, each only when it changes; `n` counts the Short's shots from 0.
+// { title, caption, hashtags, lines: [{ id, text }], words: [{ n, list }], thumbnail: { lines, accent, shot, person, stand, pins } }, each only when it changes; `n` counts the Short's shots from 0.
 // A shot that starts on words that are gone starts at the same place in the new wording. What the Shorts tool would refuse is refused here.
-export function editShort(project, id, { title, caption, hashtags, lines = [], words = [] }) {
+export function editShort(project, id, { title, caption, hashtags, lines = [], words = [], thumbnail }) {
   const P = (...a) => path.join(project, ...a), doc = J(P("shorts.json")), i = doc.shorts.findIndex((s) => s.id === id); if (i < 0) throw new EditError(`There is no Short ${id}`);
   const before = doc.shorts[i], s = structuredClone(before), film = { facts: J(P("facts.json")).facts, scenes: J(P("scenes.json")).scenes, lines: J(P("lines.json")), assets: fs.existsSync(P("assets", "assets.json")) ? J(P("assets", "assets.json")) : {} };
   if (title !== undefined) { s.title = text(title, LENGTH.title, "Title"); if (!s.title || /[<>]/.test(s.title)) throw new EditError("A title is 1 to 100 characters, without < or >"); }
@@ -333,6 +334,17 @@ export function editShort(project, id, { title, caption, hashtags, lines = [], w
   for (const w of words) {
     const c = s.scenes[w.n]; if (!c || !Array.isArray(w.list) || w.list.length > 5) throw new EditError("Up to 5 lines of words on a shot");
     const list = w.list.map((t) => text(t, 140, "On-screen text")).filter(Boolean); if (JSON.stringify(list) !== JSON.stringify(fullScene(before, before.scenes[w.n], w.n, film).on_screen_text ?? [])) c.on_screen_text = list;
+  }
+  if (thumbnail !== undefined) {
+    const list = Array.isArray(thumbnail?.lines) ? thumbnail.lines.map((t) => text(t, 40, "Thumbnail")).filter(Boolean) : [], was = before.thumbnail, same = was?.shot === thumbnail?.shot;
+    s.thumbnail = { ...(same ? was : was?.color ? { color: was.color } : {}), lines: list, accent: thumbnail?.accent, shot: thumbnail?.shot };   // where the old picture was placed says nothing about a new one
+    // Nobody and no places take theirs away; left unsaid, they stay with the picture they were chosen for.
+    for (const k of ["person", "stand", "pins"]) if (thumbnail?.[k] !== undefined) { if (thumbnail[k]?.length) s.thumbnail[k] = thumbnail[k]; else delete s.thumbnail[k]; }
+    if (!s.thumbnail.person) delete s.thumbnail.stand;
+    const wrong = thumbProblems(s), at = (id) => { const n = Number(id.split("-")[1]) - 1; return fullScene(s, s.scenes[n], n, film); };
+    if (!wrong.length && s.thumbnail.person && at(s.thumbnail.person).visual !== "archive_photo") wrong.push("the person comes from a photo");
+    if (!wrong.length) { const names = at(s.thumbnail.shot).map?.places?.map((p) => p.name) ?? [], lost = (s.thumbnail.pins ?? []).filter((p) => !names.includes(p)); if (lost.length) wrong.push(`its picture is not a map with ${lost.join(", ")} on it`); }
+    if (wrong.length) throw new EditError(`Thumbnail: ${wrong.join(". ")}`);
   }
   if (JSON.stringify(s) === JSON.stringify(before)) return false;
   const fails = (list) => checkShorts(list, film).filter((p) => p.id === id && p.level === "fail").map((p) => `${p.name}: ${p.detail}`), had = new Set(fails(doc.shorts)); doc.shorts[i] = s;

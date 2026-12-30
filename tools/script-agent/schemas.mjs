@@ -459,11 +459,19 @@ export const ShortsPlan = z.object({
     scenes: z.array(z.object({
       line_id: z.string(),
       starts_at: z.string().describe("The 3 to 5 words where the picture changes, copied exactly from the line; empty for its start"),
-      visual: z.enum(["same", "data_card", "timeline", "title_card"]).describe("same: the film picture named in 'from', as it is; else a new card"),
+      visual: z.enum(["same", "data_card", "timeline", "title_card"]).describe("same: the film picture named in 'from', as it is, which is nearly always the right one; else a new card, only where no picture fits"),
       from: z.string().describe("For 'same': a picture's id; else empty"),
       backdrop: z.string().describe("For a card: the id of an archive_photo or document picture to show darkened behind it; else empty"),
       on_screen_text: z.array(z.string()).describe("Up to 3 short items in this Short's own terms. A photo: empty, or one line the first time a person is seen, their name and who they are. data_card: the figure first, at most 12 characters, then what it counts. timeline: 'Nov 3: what happened'. A 3D scene or org chart: empty"),
     })),
+    thumbnail: z.object({
+      lines: z.array(z.string()).describe("2 or 3 lines, at most 5 words in all and 16 letters a line, plain and concrete: the oddest true thing in this Short, or the question it answers, without repeating the title. It may say no more than the lines do"),
+      accent: z.number().describe("Which line (0, 1 or 2) sits on the coloured block: the surprising one"),
+      picture: z.string().describe("The id of the picture under the words: one named in 'from' above, clear at a glance on a phone. A person, a 3D scene, film or a map with few names; a page only if nothing else fits"),
+      person: z.string().describe("The id of an archive_photo picture named in 'from' above that shows one person clearly, large and alone: they are lifted off it and stand in front. Someone this Short is about, whose face goes with the words; else empty"),
+      stand: z.enum(["left", "right"]).describe("person only: the side they stand on, so that they look into the picture"),
+      pins: z.array(z.string()).describe("picture is a map from the film only: 1 to 3 places to circle on it, named exactly as that map names them; it is then drawn bright and close around them. The strongest cover is a person before such a map. Else empty"),
+    }).describe("The upright cover people see before they play it"),
   })),
 });
 export const ShortsCheck = z.object({
@@ -473,6 +481,7 @@ export const ShortsCheck = z.object({
     rewrite: z.string().describe("The line as the facts allow it; empty if ok"),
   })).describe("Every line, in order"),
   titles: z.array(z.object({ short_id: z.string(), ok: z.boolean(), issue: z.string(), rewrite: z.string().describe("Empty if ok") })).describe("Every Short's title, judged the same way"),
+  thumbnails: z.array(z.object({ short_id: z.string(), ok: z.boolean(), issue: z.string().describe("Empty if ok") })).describe("The words on every Short's thumbnail, judged as a passer-by would take them. A question passes if the Short answers it"),
 });
 
 // A Short's story (tools/script-agent/shorts.mjs): what a first-time viewer is left asking, then the lines that answer it.

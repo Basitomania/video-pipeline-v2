@@ -116,7 +116,7 @@ node tools/script-agent/news.mjs --project projects/<slug>               # check
 It finds what the narration, Shorts, titles and description say about the present and looks it up in recent news. What moved is shown
 beside its line in the Studio with words to replace it. An answer holds for the exact words that were read, for a week.
 Where it could not find out, or you know better, **Still true** (on Corrections, Script and Publish) keeps your reason and your link
-in `news-right.json`. It holds until the words change or the news is checked again. A line that only lost a
+in `news-right.json`. It holds, in later checks too, until the words change or a source says it is no longer so. A line that only lost a
 sentence keeps its answer.
 
 ## 1. Script (Claude API, about $25–45 for 35 minutes)
@@ -895,6 +895,7 @@ node tools/shorts.mjs --project projects/<slug> --mock --plan             # hear
 node tools/shorts.mjs --project projects/<slug> --mock --draft            # the same as video files, half size
 node tools/approve.mjs shorts --project projects/<slug>                   # your yes to their words and pictures
 node tools/shorts.mjs --project projects/<slug> --voice --open            # real voice (paid), finished videos, review page
+node tools/shorts.mjs --project projects/<slug> --thumbnails              # only their thumbnails, seconds (free)
 ```
 
 A Short is not cut out of the film. Each tells one small story of its own, using only the film's `facts.json`, in a layout
@@ -910,6 +911,7 @@ There are two ways to write them. Choose with `--method`, or on the Studio's Sho
 `why` comes from what does well in geography Shorts on YouTube, read from public pages in December 2026. The numbers are in
 `tools/lib/shorts-methods.mjs`. They are view counts, which do not show how long people watched, so judge it by your own Shorts.
 A Short's maps look like the film's. For bright daylight maps instead, give that Short `"maps": "bright"`.
+In the `why` way, words on a dark background are the last resort: a real page, photo, film, map or 3D scene goes there instead, and more than one such card in a Short is said.
 Each Short keeps the name of its method in `shorts.json` and is checked by that method's rules; one without a name counts as `loop`.
 The instructions Claude gets are in `tools/script-agent/shorts-prompts.mjs`.
 Without `--id` a run writes the whole set anew (the old one is kept as `shorts.before-<time>.json`); once some are on YouTube, use
@@ -930,6 +932,11 @@ Without `--id` a run writes the whole set anew (the old one is kept as `shorts.b
   that matters sits where the apps put their buttons. The film's own layout is untouched.
 - **Music**: YouTube Audio Library tracks may not be licensed outside YouTube, so such a Short also gets
   `S1.reels-tiktok.mp4`: the same picture and voice over music generated here.
+- **Thumbnails** (1080x1920, `S1.thumbnail.jpg`) are a few words over one of the Short's own pictures, made with its final video. The words come from the
+  script agent and are checked with the lines; change them and the picture on the Shorts page, under "For the upload", where "Show in Finder" takes you to the file (on a phone: Download). Like the film's, one can show **who and where**: someone cut out
+  of a photo in the Short (`person`, `stand`), before a bright map with one to three of its places circled (`pins`), the lit countries lit there too. They are kept
+  as `"thumbnail"` in `shorts.json`, and are no part of the video: a change touches neither your yes nor the editor's check. A picture that sits badly is
+  moved there by hand (`zoom`, `x`, `y`, `down`, `at`: see `tools/lib/short-thumb.mjs`). Not every YouTube account can add one to a Short.
 - **Output**: `out/package/<slug>/shorts/`, with a page to review them, titles and captions. Links in a Short cannot be
   clicked, so set YouTube's "Related video" to the film.
 

@@ -3,6 +3,7 @@
 //
 // { "shorts": [{ "id": "S1", "title", "caption", "hashtags": ["#Panama"], "why",
 //     "method": "why",   how it was written, which sets its length and look (shorts-methods.mjs); none: "loop"
+//     "thumbnail": { "lines", "accent", "shot": "S1-5" },   its upright thumbnail (short-thumb.mjs)
 //     "maps": "film",    the film's dark maps, which is what it gets without this, or "bright"
 //     "lines":  [{ "id": "S1-L1", "text", "fact_ids": ["F22"] }],
 //     "scenes": [{ "line_id": "S1-L1", "starts_at": "first words", "visual", "on_screen_text": [], "from": "C1-S3", ... }] }] }
@@ -13,6 +14,7 @@
 
 import { doubts, numbersIn, quotesIn } from "./claims.mjs";
 import { MAPS, METHODS, isSignOff, methodOf } from "./shorts-methods.mjs";
+import { thumbProblems } from "./short-thumb.mjs";
 export { numbersIn, quotesIn };
 
 // What the platforms take: YouTube Shorts are up to 180 s. How long a Short aims to be is its method's (shorts-methods.mjs).
@@ -52,10 +54,13 @@ export function checkShorts(shorts, film) {
     if (/[<>]/.test(s.title)) add("fail", "Title", "YouTube refuses < and >");
     if ((s.caption ?? "").length > LENGTH.caption) add("fail", "Caption", `${s.caption.length} characters, over ${LENGTH.caption}`);
     if ((s.hashtags ?? []).length > LENGTH.hashtags) add("warn", "Hashtags", `${s.hashtags.length}; use up to ${LENGTH.hashtags}`);
+    for (const p of thumbProblems(s)) add("warn", "Thumbnail", p);
     const first = s.lines[0]?.text.split(/[.?!]/)[0].split(/\s+/).length ?? 0;
     if (first > 16) add("warn", "Hook", `the first sentence is ${first} words; people decide in about two seconds`);
     if (way.asks && !s.lines.slice(0, 4).some((l) => l.text.includes("?"))) add("warn", "Question", "nothing is asked in the first lines, so nobody is waiting for an answer");
     if (way.map && s.scenes.length) { const c = s.scenes[0], kind = c.visual ?? film.scenes.find((x) => x.id === c.from)?.visual; if (kind !== "map") add("warn", "Opening", "it does not open on a map of the place"); }
+    // Words on a darkened picture say again what the voice and the captions say. Once can be right; more is a habit.
+    if (way.asks) { const cards = s.scenes.flatMap((c, i) => (["title_card", "data_card"].includes(c.visual) ? [i + 1] : [])); if (cards.length > 1) add("warn", "Cards", `pictures ${cards.join(", ")} are words on a dark background; show a real page, a photo, film, a map or a 3D scene there`); }
     if (way.signOff && !s.lines.some((l) => isSignOff(s, l))) add("warn", "Ending", `it does not end on "${way.signOff}"`);
     for (const l of s.lines) {
       const unknown = (l.fact_ids ?? []).filter((f) => !facts[f]);
