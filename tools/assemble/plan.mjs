@@ -570,7 +570,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       }
     }
     if (visual === "city") {
-      const osm = c.sc.city && findOsm(c.sc.city);
+      const osm = c.sc.city && findOsm(c.sc.city, project);
       if (osm) {
         fs.mkdirSync(path.join(pub, "city"), { recursive: true });
         fs.writeFileSync(path.join(pub, "city", `${c.sc.id}.json`), JSON.stringify(buildCity(osm, c.sc.city)));

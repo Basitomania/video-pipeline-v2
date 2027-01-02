@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // OpenStreetMap street plans for 3D city shots (remotion/src/shots/City.tsx). A scene with
 // visual "city" and a `city` spec ({ lon, lat, radius?, ... }) needs the buildings, coastline, parks and
-// streets around its focus point. Raw Overpass exports are kept in tools/maps/osm/ (listed in index.json
-// with the area each covers); plan.mjs turns them into a compact city file per shot with buildCity().
+// streets around its focus point. Raw Overpass exports are kept with the film that asked for them, in
+// projects/<p>/streets/ (listed in index.json with the area each covers), because their names and places say what
+// a film is about; plan.mjs turns them into a compact city file per shot with buildCity(). tools/maps/osm/ holds
+// the one that comes with the engine, which any film may use.
 //
 // A 3D town ("visual": "scene3d", set "town") says where it is the same way, and is fetched the same way.
 //
@@ -19,7 +21,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 export const OSM_DIR = path.join(here, "osm");
 export const CITY_CREDIT = "Buildings: © OpenStreetMap contributors";
 export const CITY_RADIUS = 1200; // metres around the focus point a shot needs
-const INDEX = path.join(OSM_DIR, "index.json");
+// Where a film keeps its street plans. A Short (projects/<film>/shorts/<short>) shares its film's.
+export const streetsDir = (project) => path.join(path.basename(path.dirname(project)) === "shorts" ? path.resolve(project, "../..") : project, "streets");
 // The public Overpass servers, tried in turn (the main one is sometimes unreachable).
 const SERVERS = ["https://overpass-api.de/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
   "https://overpass.kumi.systems/api/interpreter"];
@@ -31,12 +34,15 @@ export function areaFor(spec) {
   const r = spec.radius ?? CITY_RADIUS, dlat = r / KY, dlon = r / kxAt(spec.lat);
   return [spec.lat - dlat, spec.lon - dlon, spec.lat + dlat, spec.lon + dlon].map((v) => +v.toFixed(5));
 }
-const readIndex = () => (fs.existsSync(INDEX) ? JSON.parse(fs.readFileSync(INDEX, "utf8")) : []);
-// The cached export that covers a shot's area, if any.
-export function findOsm(spec) {
+const readIndex = (dir) => { const f = path.join(dir, "index.json"); return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : []; };
+// The cached export that covers a shot's area, if any: the film's own first, then the engine's.
+export function findOsm(spec, project) {
   const [s, w, n, e] = areaFor(spec);
-  const hit = readIndex().find((x) => x.bbox[0] <= s && x.bbox[1] <= w && x.bbox[2] >= n && x.bbox[3] >= e);
-  return hit ? path.join(OSM_DIR, hit.file) : null;
+  for (const dir of [...(project ? [streetsDir(project)] : []), OSM_DIR]) {
+    const hit = readIndex(dir).find((x) => x.bbox[0] <= s && x.bbox[1] <= w && x.bbox[2] >= n && x.bbox[3] >= e && fs.existsSync(path.join(dir, x.file)));
+    if (hit) return path.join(dir, hit.file);
+  }
+  return null;
 }
 
 const COAST = 0.03; // degrees, about 3 km
@@ -53,8 +59,8 @@ const query = ([s, w, n, e]) => {
 out body geom;`;
 };
 
-export async function fetchOsm(spec, name) {
-  const bbox = areaFor(spec);
+export async function fetchOsm(spec, name, project) {
+  const bbox = areaFor(spec), dir = streetsDir(project);
   for (const url of SERVERS) {
     try {
       const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "video-pipeline/1.0" },
@@ -62,10 +68,10 @@ export async function fetchOsm(spec, name) {
       const text = await res.text();
       const json = JSON.parse(text); // an error page is HTML, and fails here
       if (!Array.isArray(json.elements)) throw new Error("no elements");
-      fs.mkdirSync(OSM_DIR, { recursive: true });
+      fs.mkdirSync(dir, { recursive: true });
       const file = `${name}.json`;
-      fs.writeFileSync(path.join(OSM_DIR, file), text);
-      fs.writeFileSync(INDEX, JSON.stringify([...readIndex().filter((x) => x.file !== file), { file, bbox, fetched: new Date().toISOString().slice(0, 10), server: url }], null, 1));
+      fs.writeFileSync(path.join(dir, file), text);
+      fs.writeFileSync(path.join(dir, "index.json"), JSON.stringify([...readIndex(dir).filter((x) => x.file !== file), { file, bbox, fetched: new Date().toISOString().slice(0, 10), server: url }], null, 1));
       return { file, mb: text.length / 1e6, server: url };
     } catch (err) {
       console.warn(`  ${new URL(url).host}: ${err.message.slice(0, 80)}`);
@@ -159,10 +165,10 @@ export function buildCity(osmFile, spec) {
 // out and so is fetched wide. [{ id, city, osm }]: where each is, and its plan if that is here.
 const placed = (x) => Number.isFinite(x?.lon) && Number.isFinite(x?.lat);
 const wide = (x) => ({ lon: x.lon, lat: x.lat, radius: Math.max(x.radius ?? CITY_RADIUS, CITY_RADIUS) });
-export const planFor = (scene3d) => (scene3d?.set === "town" && placed(scene3d) ? findOsm(wide(scene3d)) ?? findOsm(scene3d) ?? undefined : undefined);
-export const streetShots = (scenes) => scenes.flatMap((s) => (s.visual === "city" && s.city ? [{ id: s.id, city: s.city, osm: findOsm(s.city) }]
-  : s.visual === "scene3d" && s.scene3d?.set === "town" && placed(s.scene3d) ? [{ id: s.id, city: { ...wide(s.scene3d), label: s.scene3d.place ?? "" }, osm: planFor(s.scene3d) ?? null }] : []));
-export const missingCities = (scenes) => streetShots(scenes).filter((s) => !s.osm);
+export const planFor = (scene3d, project) => (scene3d?.set === "town" && placed(scene3d) ? findOsm(wide(scene3d), project) ?? findOsm(scene3d, project) ?? undefined : undefined);
+export const streetShots = (scenes, project) => scenes.flatMap((s) => (s.visual === "city" && s.city ? [{ id: s.id, city: s.city, osm: findOsm(s.city, project) }]
+  : s.visual === "scene3d" && s.scene3d?.set === "town" && placed(s.scene3d) ? [{ id: s.id, city: { ...wide(s.scene3d), label: s.scene3d.place ?? "" }, osm: planFor(s.scene3d, project) ?? null }] : []));
+export const missingCities = (scenes, project) => streetShots(scenes, project).filter((s) => !s.osm);
 // Is a street plan on screen in this clip of the timeline? Then its makers are credited.
 export const onStreets = (c) => !!c.city || c.scene3d?.set === "town";
 
@@ -172,8 +178,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const pi = args.indexOf("--project");
   if (pi < 0) { console.error("usage: city.mjs --project projects/<p> [--fetch]"); process.exit(1); }
   const project = path.resolve(args[pi + 1]);
-  const slug = path.basename(project);
-  const scenes = JSON.parse(fs.readFileSync(path.join(project, "scenes.json"), "utf8")).scenes, shots = streetShots(scenes);
+  const scenes = JSON.parse(fs.readFileSync(path.join(project, "scenes.json"), "utf8")).scenes, shots = streetShots(scenes, project);
   if (!shots.length) { console.log("No city shots (visual \"city\" with a city spec, or a 3D town with its lon and lat)."); process.exit(0); }
   const missing = [];
   for (const s of shots) {
@@ -188,8 +193,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const { cityKey, requireDownloads } = await import("../lib/approvals.mjs");
   requireDownloads(project, missing.map((s) => ({ key: cityKey(s.city), scene: s.id, title: "streets from OpenStreetMap" })), "maps");
   for (const s of missing) {
-    if (findOsm(s.city)) continue; // an earlier fetch in this run covered it
-    const r = await fetchOsm(s.city, `${slug}-${s.id}`.toLowerCase());
+    if (findOsm(s.city, project)) continue; // an earlier fetch in this run covered it
+    const r = await fetchOsm(s.city, s.id.toLowerCase(), project);
     console.log(`${s.id}: ${r.file} (${r.mb.toFixed(1)} MB from ${new URL(r.server).host})`);
     log.approval({ step: s.id, file: r.file, kind: "map data", source: new URL(r.server).host, licence: "ODbL (OpenStreetMap)", mb: +r.mb.toFixed(2) });
   }

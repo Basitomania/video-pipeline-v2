@@ -97,8 +97,8 @@ export function specFor(project, scene3d, assets) {
   const page = scene3d.paper && assets[scene3d.paper]?.images?.[0];
   const { date, place, figure, lines, say, ...drawn } = scene3d;
   // A Short (tools/shorts.mjs leaves a short.json in its folder) is drawn upright.
-  // A town is built from the street plan kept for its area (tools/maps/osm/); render.mjs turns it into the set's city file.
-  const osm = planFor(scene3d);
+  // A town is built from the street plan kept for its area (tools/maps/city.mjs); render.mjs turns it into the set's city file.
+  const osm = planFor(scene3d, project);
   return { ...drawn, ...(fs.existsSync(path.join(project, "short.json")) ? { tall: true } : {}), paper: page ? path.join(project, "assets", page) : undefined, ...(osm ? { osm } : {}) };
 }
 export const fingerprint = (spec, quality, samples = QUALITY[quality].samples) => sum((page, src, shared) => [2, { ...spec, paper: page }, Number(samples), QUALITY[quality].percent, src, shared], spec);

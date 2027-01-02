@@ -113,7 +113,7 @@ export const cityKey = (c) => `city ${c.lon},${c.lat},${c.radius ?? ""}`;
 export async function mapsWaiting(project) {
   const [{ missingTiles }, { missingCities }] = await Promise.all([import("../maps/terrain.mjs"), import("../maps/city.mjs")]), scenes = scenesOf(project);
   return [...(await missingTiles(scenes)).map((t) => ({ key: tileKey(t), tile: true, title: `elevation tile ${t.z}/${t.x}/${t.y}`, from: "AWS Terrain Tiles", licence: "open data", mb: 0.12 })),
-    ...missingCities(scenes).map((s) => ({ key: cityKey(s.city), scene: s.id, title: `streets around ${s.city.label || `${s.city.lat}, ${s.city.lon}`}`, from: "OpenStreetMap (Overpass)", licence: "ODbL", mb: 3 }))];
+    ...missingCities(scenes, project).map((s) => ({ key: cityKey(s.city), scene: s.id, title: `streets around ${s.city.label || `${s.city.lat}, ${s.city.lon}`}`, from: "OpenStreetMap (Overpass)", licence: "ODbL", mb: 3 }))];
 }
 
 // ---------------------------------------------------------------- saying yes, and asking for it

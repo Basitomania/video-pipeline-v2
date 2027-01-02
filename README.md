@@ -648,8 +648,9 @@ drifting in on a focus point. Its spec, in `scenes.json`:
 
 `radius` is the metres of street plan needed around the focus (default 1200). A `year` before 1950 caps buildings
 at 5 storeys and notes "today's street plan · heights simplified" on screen: the outlines are always today's.
-Bridges are left out. The area comes from the public Overpass API (several servers tried in turn), kept in
-`tools/maps/osm/` with `index.json` recording what each file covers:
+Bridges are left out. The area comes from the public Overpass API (several servers tried in turn), kept with the film in
+`projects/<slug>/streets/`, with `index.json` recording what each file covers. A Short uses its film's. `tools/maps/osm/` holds the
+one area that comes with the engine:
 
 ```bash
 node tools/maps/city.mjs --project projects/<slug>          # list each city shot and whether its area is here
@@ -1060,6 +1061,6 @@ Commit after each approved step (script, pictures, cut), so any version can be b
 - `tools/lib/`: what the steps share: approvals, spending limit, checks, run log, edits, notes, the editor's lock
 - `tools/evals/`: how good the fact-checker is
 - `remotion/`: the Remotion project (composition and shot components)
-- `tools/maps/`: world outlines (Natural Earth source files in `src/`), elevation tiles (`terrain/`, fetched by `terrain.mjs`), OpenStreetMap areas for city shots (`osm/`, fetched by `city.mjs`)
+- `tools/maps/`: world outlines (Natural Earth source files in `src/`), elevation tiles (`terrain/`, fetched by `terrain.mjs`), street plans for city shots (`city.mjs`; a film's own are kept in its folder, and `osm/` holds the one that comes with the engine)
 - `tests/`: the one-command test (`npm test`)
 - `projects/`: your films, not part of this repository (see Git and media)

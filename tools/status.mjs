@@ -108,7 +108,7 @@ const SIDE = [
     needed: () => scenes.filter((s) => s.post_url).length,
     files: () => (exists(P("assets")) ? fs.readdirSync(P("assets")).filter((f) => f.endsWith(".post.png")).map((f) => P("assets", f)) : []) },
   { id: "city", name: "City maps", parent: "Assets", tools: ["city"], how: `node tools/maps/city.mjs --project projects/${slug}`,
-    needed: () => (tl?.clips ?? []).filter(onStreets).length || streetShots(scenes).length,
+    needed: () => (tl?.clips ?? []).filter(onStreets).length || streetShots(scenes, project).length,
     files: () => ((tl?.clips ?? []).some(onStreets) ? [tlFile] : []) },
   { id: "news", name: "News check", parent: "Script", tools: ["news"], how: `node tools/script-agent/news.mjs --project projects/${slug}`, needed: () => 0, files: () => [] },
   { id: "film-again", name: "Film search again", parent: "Script", tools: ["film-again"], how: `node tools/script-agent/run.mjs --topic … --out projects/${slug} --film-again`, needed: () => 0, files: () => [] },
