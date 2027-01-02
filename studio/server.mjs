@@ -24,8 +24,9 @@ import { SearchError, searchNow, setSearch } from "../tools/lib/search.mjs";
 import { nameForUpload, nameNow } from "../tools/lib/upload-file.mjs";
 import { PERIODS, callsFor, loadTrending, readTrending } from "../tools/lib/trending.mjs";
 import { NoteError, addNote, answerNote, corrections, judge3d, keyOf, loadNotes, readNotes, remarks, settle } from "../tools/lib/notes.mjs";
-import { forLater, leftOf } from "../tools/lib/left.mjs";
+import { forLater, leftOf, toSettle } from "../tools/lib/left.mjs";
 import { missing, nextOf, stepsOf } from "../tools/lib/next.mjs";
+import { firstFix, roundOf } from "../tools/lib/round.mjs";
 import { LookError, bestLook, looksOf, setBest } from "../tools/lib/looks.mjs";
 import { NewsError, newsOf, newsPrice, wordsOf, sayStill } from "../tools/lib/news.mjs";
 import { openLines, standing } from "../tools/lib/checked.mjs";
@@ -104,6 +105,12 @@ async function quote(slug, action, params) {
   if (q.usd !== undefined && !Number.isFinite(q.usd)) throw new Refused("The cost could not be worked out, so this was not offered");
   return q;
 }
+// Said beside the price of a check, and no reason to refuse it: what you still want to change, which it would only see the old version of.
+const ON_FILM = new Set(["check-round", "check-screen", "check-lines", "check-edit"]);
+async function fixFirst(slug, action, params) {
+  if (!ON_FILM.has(action) || params.only) return null; const what = action === "check-edit" && /^S\d+$/.test(params.what ?? "") ? params.what : "film"; if (onYouTube(must(slug))[what]) return null;
+  const { list } = wrong(slug, await state(slug)); return firstFix(what === "film" ? toSettle(list) : list, what);
+}
 const NO_MONEY = "This phone may not spend money. You can allow it on the Mac, in the Studio under “On your phone”", spends = (q) => q?.usd !== undefined;
 async function start({ project, action, params = {}, token }, phone) {
   place(project, action);
@@ -140,7 +147,7 @@ function storyNow(dir) { const film = filmOf(dir); if (!film) return null; const
 function checks(slug) {
   const P = (f) => path.join(must(slug), f), news = newsOf(must(slug)), film = ["scenes.json", "lines.json", "facts.json"].every((f) => has(P(f))) && { project: must(slug), scenes: J(P("scenes.json")).scenes, lines: J(P("lines.json")), chapters: has(P("chapters.json")) ? J(P("chapters.json")) : [] };
   const o = openLines(must(slug));
-  return { lines: has(P("lines.json")) ? { bad: o.bad.length, unchecked: o.unchecked.length, source: o.source.filter((x) => !x.at).length, unread: o.source.filter((x) => x.at).length } : null, screen: film ? { at: loadScreen(must(slug)).at ?? (mtime(P("onscreen.json")) ? new Date(mtime(P("onscreen.json"))).toISOString() : null), left: unread(film), all: unread({ ...film, again: true }) } : null,
+  return { round: roundOf(must(slug)), lines: has(P("lines.json")) ? { bad: o.bad.length, unchecked: o.unchecked.length, source: o.source.filter((x) => !x.at).length, unread: o.source.filter((x) => x.at).length } : null, screen: film ? { at: loadScreen(must(slug)).at ?? (mtime(P("onscreen.json")) ? new Date(mtime(P("onscreen.json"))).toISOString() : null), left: unread(film), all: unread({ ...film, again: true }) } : null,
     news: has(P("lines.json")) ? { at: news?.at ?? null, fresh: !!news?.fresh, edited: news?.edited.length ?? 0, ...newsPrice(wordsOf(must(slug))) } : null, story: storyNow(must(slug)) };
 }
 // The picture of a note's moment, made apart from the jobs: it is one frame, and the note should not wait for a render.
@@ -339,7 +346,7 @@ const routes = [
   }],
   // The file for YouTube, under the title it has at this moment. Like any file for the upload, it waits for the editor.
   ["POST", "/api/projects/:p/upload-file/:what", ({ p, what }) => { const r = reportOf(must(p), what); if (!r.open) throw Object.assign(new Refused(`Not ready to publish: ${r.why}`), { status: 423 }); const f = nameForUpload(must(p), what); if (!f) throw new Refused("It is not rendered yet"); spawn("open", ["-R", f], { stdio: "ignore" }); return { ok: true }; }],
-  ["POST", "/api/quote", async (_, req) => { const { project, action, params = {} } = await json(req); place(project, action); const q = await quote(project, action, params); if (!q) return { free: true }; if (spends(q) && req.phone && !req.phone.paid) return { ...q, stop: `${NO_MONEY}.` }; const token = crypto.randomUUID(); quotes.set(token, { sum: same([project, action, params, q]), until: Date.now() + 15 * 60000 }); return { ...q, token }; }],
+  ["POST", "/api/quote", async (_, req) => { const { project, action, params = {} } = await json(req); place(project, action); const q = await quote(project, action, params); if (!q) return { free: true }; const first = spends(q) ? await fixFirst(project, action, params) : null; if (spends(q) && req.phone && !req.phone.paid) return { ...q, stop: `${NO_MONEY}.` }; const token = crypto.randomUUID(); quotes.set(token, { sum: same([project, action, params, q]), until: Date.now() + 15 * 60000 }); return { ...q, token, ...(first ? { first } : {}) }; }],
   ["GET", "/api/jobs", () => jobs.list().slice(0, 200)],
   ["POST", "/api/jobs", async (_, req) => start(await json(req), req.phone)],
   ["GET", "/api/jobs/:id/log", ({ id }, _, url) => { const j = jobs.get(id); if (!j) throw new Refused("That job is gone"); return jobs.readLog(j, Number(url.searchParams.get("from") ?? 0)); }],

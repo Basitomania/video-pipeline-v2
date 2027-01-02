@@ -18,7 +18,7 @@ Runs the same tools as the commands below, on the same project files, so both ca
 
 The menu lists a film's pages in the order the work goes: Make, Review, Release. In a narrow window (beside YouTube Studio, say) it sits behind the button at the top left, and the strip is on the Preview only. The Studio answers on this Mac alone, so a phone cannot open it.
 
-- **Overview**: the one thing to do now, what comes after it, and every step in the order the work goes (`tools/lib/next.mjs`; Films shows each film's next step from the same list). What may still change the words comes before the voice: missing pictures, fact-checks, corrections, the news. A step that is only good sense can be gone past ("Record anyway"). A run that broke off is shown first, with its reason and **Try again**. Also stages, chapters, screen time.
+- **Overview**: the one thing to do now, what comes after it, and every step in the order the work goes (`tools/lib/next.mjs`; Films shows each film's next step from the same list). What may still change the words comes before the voice: missing pictures, corrections, fact-checks, the news. Once it is recorded, your notes, the corrections and the news come before the render, and the paid checks after it, in one round. A step that is only good sense can be gone past ("Record anyway"). A run that broke off is shown first, with its reason and **Try again**. Also stages, chapters, screen time.
 - Make
   - **Script agent**: what it did at each step and why, and every line's journey from draft to film, with what the checks stopped (`tools/lib/agent.mjs`; it only reads). Under each step: what Claude was asked and what it answered (see "What was asked").
   - **Script**: each line beside its facts, its recording, and what to check.
@@ -27,7 +27,7 @@ The menu lists a film's pages in the order the work goes: Make, Review, Release.
 - Review
   - **Preview**: the film or a Short played live from its timeline, before any rendering. It can keep to one chapter (**Preview** beside a chapter on the Overview, or the list under the picture), so a film can be reviewed a chapter at a time.
   - **Editor**: what the editor measured, what it saw in every shot, how it ruled, and what it was asked.
-  - **Corrections**: everything that is not right yet (see "When something is wrong"); fixes that no video has yet are listed on top, with the render they wait for; **Check now** there shows when each check last ran and what it costs.
+  - **Corrections**: everything that is not right yet (see "When something is wrong"); fixes that no video has yet are listed on top, with the render they wait for; **Check now** there shows when each check last ran and what it costs. **Everything that changed**, at the top, runs all the paid checks that are needed for one price (`tools/script-agent/round.mjs`). A price says so when you still have notes or corrections open: fix them first, and you pay once. You can go ahead all the same.
 - Release
   - **Publish**: what has to be right before the upload, then YouTube's own upload screens step by step with what to paste at each, and "Mark as uploaded"; locked until the editor has seen the film (see "5. The editor's check").
   - **Shorts**: one row for each, where it stands (words, your yes, voice, video, editor) and the one next step; hear it with the free test voice, change its words, approve, record, and pick up its file and caption.
@@ -812,6 +812,7 @@ pick; a page close-up needs a real document scene, else it becomes the wide room
 ```bash
 node tools/script-agent/editor.mjs --project projects/<slug> --measure      # the free part; also done after every full render
 node tools/script-agent/editor.mjs --project projects/<slug> --estimate     # what the rest would cost
+node tools/script-agent/round.mjs --project projects/<slug> --estimate      # every paid check that is needed now, and the cost; without --estimate it runs them (paid)
 node tools/script-agent/editor.mjs --project projects/<slug>                # all of it (paid); --what S1 for a Short, --what draft for the last draft
 ```
 

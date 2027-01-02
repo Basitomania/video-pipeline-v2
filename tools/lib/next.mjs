@@ -3,13 +3,17 @@
 // leftOf() in left.mjs, which Publish shows too.
 //
 // The order is the point. What may still change the words or the pictures comes before what is paid for or takes long: a line that the
-// news has overtaken is cheap to change before it is recorded, and not after. A step that is only good sense (`soft`) can be gone past,
-// and the step it goes to says so ("Record anyway"). One the tools would refuse to go past cannot: a line nobody fact-checked is not recorded.
+// news has overtaken is cheap to change before it is recorded, and not after. So is what you still want to change before what is paid to
+// be checked: your notes, the corrections and the news, then the render, then one round of checks (round.mjs). A step that is only good
+// sense (`soft`) can be gone past, and the step it goes to says so ("Record anyway"). One the tools would refuse to go past cannot: a line
+// nobody fact-checked is not recorded.
 //
 // step: { id, name, state, title, text, buttons, soft?, need? }
 //   state    "ok" | "todo" | "fail" (its last run did not finish) | "off" (not done, and you ticked it off)
 //   buttons  { label, action, params? } starts work, { label, to } goes to a page of this film, { label, href } leaves the Studio
 //   need     what is missing on this Mac before it can be done
+import { toSettle } from "./left.mjs";
+
 const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 const names = (l) => (l.length > 4 ? `${l.slice(0, 3).join(", ")} and ${l.length - 3} more` : l.length > 1 ? `${l.slice(0, -1).join(", ")} and ${l.at(-1)}` : l[0] ?? "");
 
@@ -52,14 +56,17 @@ export function stepsOf({ s, left, wrong, looks, downloads = 0, lines = null, sc
   // ---------------------------------------------------------------- what is checked before it is paid for
   const l = lines ?? { bad: 0, unchecked: 0, source: 0, unread: 0 }, open = l.bad + l.unchecked + l.source + l.unread, ask = l.unchecked + l.source;
   const real = s.voice === "real", saying = !real || ["stale", "check failed"].includes(st.voice.state);
+  const changed = s.shots.filter((x) => !x.rendered).length, late = !s.video || s.video.old || changed > 0;
+  // More than one check is needed: one press and one price for all of them.
+  const old = row.news.state === "todo" && !wrong.settled.some((x) => x.id === "news") && (!news?.fresh || news.edited.length > 0), see = !saying && !late && editor === "new", more = [old && "the news", see && "the editor’s look at the film"].filter(Boolean), due = [ask, screen, old, see].filter(Boolean).length;
+  const pay = (action) => act(due > 1 ? "check-round" : action, "See the cost");
   const facts = step("facts", "Fact-check", open + screen > 0, l.bad ? `${many(l.bad, "line")} the fact-checker calls wrong` : open ? `${many(open, "line")} to fact-check` : `Fact-check what is on screen in ${many(screen, "shot")}`,
-    open ? `A line is recorded only when somebody held it against its source.${screen ? ` What is on screen in ${many(screen, "shot")} was not checked either.` : ""}` : "Names, dates, numbers or labels changed since they were checked, or never were.",
-    [...(ask ? [act("check-lines", "See the cost")] : open ? [] : [act("check-screen", "See the cost")]), go("corrections", "See them")], { soft: !open || !saying });
-  const mine = wrong.list.filter((x) => !x.later && !x.news && x.id !== "news" && !["check-screen", "check-lines"].includes(x.act) && !(x.kind === "line" && ["check", "source"].includes(x.path)) && (!x.note || x.note.what === "film")), notes = mine.filter((x) => x.note).length, found = mine.length - notes;
+    `${open ? `A line is recorded only when somebody held it against its source.${screen ? ` What is on screen in ${many(screen, "shot")} was not checked either.` : ""}` : "Names, dates, numbers or labels changed since they were checked, or never were."}${ask + screen > 0 && more.length ? ` The same round takes in ${more.join(" and ")}, for one price.` : ""}`,
+    [...(ask ? [pay("check-lines")] : open && !screen ? [] : [pay("check-screen")]), go("corrections", "See them")], { soft: !open || !saying });
+  const mine = toSettle(wrong.list), notes = mine.filter((x) => x.note).length, found = mine.length - notes;
   const correct = (then) => step("corrections", "Corrections", mine.length > 0, notes ? `${many(notes, "note")} of yours to settle` : `${many(found, "correction")} to look through`, `${notes && found ? `The checks found ${many(found, "thing")} as well. ` : ""}${then}`, [go("corrections", "See them")], { soft: true });
 
   // ---------------------------------------------------------------- the voice, the preview, the 3D and the film
-  const changed = s.shots.filter((x) => !x.rendered).length, late = !s.video || s.video.old || changed > 0;
   const voice = failed(step("voice", "Voice", saying, real ? "Record the changed lines" : "Record the narration",
     real ? st.voice.stale ?? "What was recorded does not pass its checks." : s.voice === "test" ? "The free test voice is speaking now. Watch the preview, then record the real one." : "Read the script through first: recording costs money, reading does not.",
     [act("voice", "See the cost"), s.voice === "test" && s.film ? go("preview", "Watch the preview") : !real ? act("test-voice", "Use the free test voice") : go("script", "Read the script")], { anyway: "Record anyway" }), "voice", "The recording did not finish", act("voice", "Try again"));
@@ -71,15 +78,17 @@ export function stepsOf({ s, left, wrong, looks, downloads = 0, lines = null, sc
     [act("render", s.video && changed ? `Render ${many(changed, "shot")}` : late ? "Render it" : "Render again"), go("preview", "Watch the preview")], { anyway: "Render anyway" }), "render", "The render did not finish", act("render", "Try again"));
 
   // ---------------------------------------------------------------- once it is rendered
-  const today = (title, text) => ({ ...step("news", "The news", row.news.state === "todo", title, text, news && news.changed + news.unclear > 0 ? [go("corrections", "See them")] : [act("check-news", "See the cost"), go("script", "Read the script")], { soft: true }), ...(row.news.state === "off" ? { state: "off" } : {}) });
+  const today = (title, text) => ({ ...step("news", "The news", row.news.state === "todo", title, text, news && news.changed + news.unclear > 0 ? [go("corrections", "See them")] : [real && late ? act("check-news", "See the cost") : pay("check-news"), go("script", "Read the script")], { soft: true }), ...(row.news.state === "off" ? { state: "off" } : {}) });
   const edit = step("editor", "Editor’s check", row.editor.state === "todo", editor === "open" ? "Answer the editor" : "Have the editor check it", `${row.editor.text}.`, [go("publish", "Go to Publish")]);
   const pack = step("package", "Upload package", row.package.state === "todo", "Build the upload package", `${row.package.text}.`, [s.pack.written ? act("package", s.pack.built ? "Build it again" : "Build it") : go("publish", "Go to Publish")]);
   const upload = step("upload", "Upload", true, "Ready to upload", "The film and its package match, and every check has passed or was ticked off by you.", [go("publish", "Go to Publish")]);
 
-  // What may still change the film goes before the next thing that is paid for or takes long: the voice, or else the render.
-  const cheap = [pictures, facts, correct(saying ? "Settle what may change the words now: a changed line has to be recorded again." : late ? "Settle them before you render, or render and settle them after." : "Putting one right may change the film, which is then rendered again.")];
-  const list = [script, ...(searched ? [] : [cheap.shift()]), fetch, ...(saying ? cheap : []), ...(real ? [] : [today(news ? "Check the news again before you record" : "Check the news before you record", `${row.news.text}. The news moves while a film is made, and a line it has overtaken would have to be recorded again.`)]),
-    voice, preview, shots3d, ...(saying ? [] : cheap), render, ...(real ? [today(news ? "Check it against the news again" : "Check it against the news", `${row.news.text}. What the film says about today has to be so on the day it goes up.`)] : []), edit, pack, upload, upShorts];
+  // What may still change the film goes before the next thing that is paid for or takes long: the voice, or else the render. What is
+  // recorded already is checked after the render, together with the editor's look; a line that was found wrong is a fix, not a check.
+  const cheap = [pictures, correct(saying ? "Settle what may change the words now: a changed line has to be recorded again." : late ? "Settle them before you render and before the checks are paid for: then both are done once." : "Putting one right may change the film, which is then rendered again.")];
+  const news_ = !real ? today(news ? "Check the news again before you record" : "Check the news before you record", `${row.news.text}. The news moves while a film is made, and a line it has overtaken would have to be recorded again.`)
+    : today(news ? "Check it against the news again" : "Check it against the news", `${row.news.text}. What the film says about today has to be so on the day it goes up.${late ? " What moved is then in the same render as your other changes." : ""}`);
+  const list = [script, ...(searched ? [] : [cheap.shift()]), fetch, ...(saying ? [...cheap, facts, news_] : []), voice, preview, shots3d, ...(saying ? [] : [...cheap, ...(l.bad ? [facts] : []), news_]), render, ...(saying || l.bad ? [] : [facts]), edit, pack, upload, upShorts];
   return list.map((x) => { const need = x.state === "ok" || x.state === "off" ? [] : [...(NEEDS[x.id] ?? []).filter((n) => setup[n] === false).map((n) => MISSING[n]), ...(x.id === "voice" && setup.elevenlabs !== false && !narrator ? ["No narrator is chosen yet. Add ELEVENLABS_VOICE_ID=... to the .env file in video-pipeline-v2."] : [])]; return need.length ? { ...x, need: need.join(" ") } : x; });
 }
 

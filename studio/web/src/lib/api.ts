@@ -108,7 +108,7 @@ export type Short = { id: string; title: string; why: string; caption: string; h
   thumb?: { lines: string[]; accent: number; shot: string; person: string; stand: "left" | "right"; pins: string[]; at: number | null; old: boolean; shots: string[]; photos: string[]; places: Record<string, string[]> } };   // its upright thumbnail; the shots with a picture for one, those that are photos, and the places on each map
 export type ShortsData = { title: string; titles: string[]; chosen: boolean; methods: ShortMethod[]; words: boolean; ready: boolean; shorts: Short[] };
 export type Job = { id: string; project: string; action: string; label: string; params: Record<string, unknown>; state: "queued" | "running" | "done" | "failed" | "stopped"; approved: { usd: number | null; mb: number | null; about: boolean } | null; queuedAt: string; startedAt?: string; endedAt?: string; progress: { done: number; of: number } | null; error?: string; by?: "claude" | "terminal"; cost?: number }; // `by`: who started it, when that was not the Studio
-export type Quote = { stop?: string; free?: boolean; token?: string; heading?: string; yes?: string; usd?: number; mb?: number; about?: boolean; pays?: string; detail?: string; off?: { kind: string; name: string; target: number; now: number; why: string }[]; items?: { scene?: string; title: string; from?: string; licence?: string; mb?: number | null }[] };
+export type Quote = { stop?: string; first?: string; free?: boolean; token?: string; heading?: string; yes?: string; usd?: number; mb?: number; about?: boolean; pays?: string; detail?: string; off?: { kind: string; name: string; target: number; now: number; why: string }[]; items?: { scene?: string; title: string; from?: string; licence?: string; mb?: number | null; usd?: number }[] };
 export type Edit = { n: number; t: string; kind: "line" | "scene" | "short"; id: string; undoes?: number; before: any; after: any };
 
 // Opened from a phone, and not on the Mac itself.
@@ -152,7 +152,7 @@ export const useScript = (p: string) => q<ScriptData>(["p", p, "script"], `/proj
 export const useAgent = (p: string) => q<Agent>(["p", p, "agent"], `/projects/${p}/agent`);
 export const useBoard = (p: string) => q<Board>(["p", p, "board"], `/projects/${p}/board`);
 type Left = { shots: number; items: number; usd: number };
-export type Checks = { lines: { bad: number; unchecked: number; source: number; unread: number } | null; screen: { at: string | null; left: Left; all: Left } | null; news: { at: string | null; fresh: boolean; edited: number; low: number; high: number } | null; story: { at: string | null; changed: boolean; gaps: number; low: number; high: number } | null };
+export type Checks = { round: { needs: ("lines" | "screen" | "news" | "editor")[]; late: boolean; off: boolean }; lines: { bad: number; unchecked: number; source: number; unread: number } | null; screen: { at: string | null; left: Left; all: Left } | null; news: { at: string | null; fresh: boolean; edited: number; low: number; high: number } | null; story: { at: string | null; changed: boolean; gaps: number; low: number; high: number } | null };
 export const useLooks = (p: string) => q<{ best: { film: string; shot: string; url: string } | null; shots: Look3D[] }>(["p", p, "looks"], `/projects/${p}/looks`);
 export const useChecks = (p: string, on: boolean) => q<Checks>(["p", p, "checks"], `/projects/${p}/checks`, on);
 export const useEditor = (p: string) => q<{ film: Work; others: Record<string, Work> }>(["p", p, "editor"], `/projects/${p}/editor`);

@@ -7,6 +7,9 @@ const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 // another upload. up: onYouTube() of tools/lib/published.mjs. Take the mark off, and all of it counts again.
 export const forLater = (list, up = {}) => list.map((x) => (up[x.note?.what ?? "film"] ? { ...x, later: true } : x));
 
+// What is on Corrections for the film itself, without what only a check can clear: that is no fix, it has a step of its own.
+export const toSettle = (list) => list.filter((x) => !x.later && !x.news && x.id !== "news" && !["check-screen", "check-lines"].includes(x.act) && !(x.kind === "line" && ["check", "source"].includes(x.path)) && (!x.note || x.note.what === "film"));
+
 // s: what the status tool says of the project. wrong: corrections() of tools/lib/notes.mjs. lock: the film's, of tools/lib/editor.mjs.
 export function leftOf({ s, wrong, lock, news, up = {} }) {
   const changed = s.shots.filter((x) => !x.rendered).length, failed = (s.checks.render ?? []).filter((c) => c.level === "fail"), row = (id, name, state, text) => ({ id, name, state: up.film && state === "todo" ? "off" : state, text });

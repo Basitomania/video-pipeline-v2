@@ -16,16 +16,19 @@ function Go({ slug, close, action, params, quiet, children }: { slug: string; cl
   return <Button size="sm" variant={quiet ? "outline" : "default"} className="shrink-0" disabled={asking || !!j} onClick={async () => { set(true); try { await run(slug, action, params); } finally { set(false); close(); } }}>{(asking || j?.state === "running") && <LoaderCircle className="animate-spin" />}{j ? (j.state === "queued" ? "Waiting its turn" : "Running") : children}</Button>;
 }
 
+const PART = { lines: "the words", screen: "what is on screen", news: "the news", editor: "the editor’s look at the film" };
 // Every check there is, when it last ran, and what it costs to run now. The price is asked once more before anything is spent.
 export function CheckNow({ slug }: { slug: string }) {
   const [open, set] = useState(false), { data: c, error } = useChecks(slug, open), own = { slug, close: () => set(false) };
-  const s = c?.screen, n = c?.news, t = c?.story, l = c?.lines, todo = l ? l.unchecked + l.source : 0;
+  const r = c?.round, s = c?.screen, n = c?.news, t = c?.story, l = c?.lines, todo = l ? l.unchecked + l.source : 0;
   return (
     <Dialog open={open} onOpenChange={set}>
       <DialogTrigger asChild><Button>Check now</Button></DialogTrigger>
       <DialogContent className="sm:max-w-[600px]">
         <DialogHeader><DialogTitle>Check the film</DialogTitle><DialogDescription>What a check finds comes onto this page. No check changes the film.</DialogDescription></DialogHeader>
         {error ? <p className="text-[13px]">{error.message}</p> : !c ? <div className="h-48 animate-pulse rounded-md bg-muted" aria-busy="true" aria-label="Loading" /> : <div className="divide-y border-y">
+          {r && c.lines && <Row title="Everything that changed" button={r.needs.length ? <Go {...own} action="check-round">See the cost</Go> : <span className="shrink-0 text-[13px] text-muted-foreground">Nothing to check</span>}>
+            {r.needs.length ? <>One price, and only what is needed now: {new Intl.ListFormat("en-GB").format(r.needs.map((x) => PART[x]))}. Fix what you still want to change first, so that you pay once.</> : `No check has to be run again before the upload.${r.off ? " You ticked off the news check." : ""}`}{r.late && " The editor has to wait for a render: the film changed since the last one."}</Row>}
           <Row title="Numbers, dates, names and quotations" button={<span className="shrink-0 text-[13px] text-muted-foreground">Free</span>}>Compared with your facts after every change, by itself.</Row>
           <Row title="The words, at their source" button={l && (todo ? <Go {...own} action="check-lines">{`Fact-check ${many(todo, "line")}`}</Go> : <span className="shrink-0 text-[13px] text-muted-foreground">Nothing to check</span>)}>
             {!l ? "Comes after the script." : todo ? <>Claude opens the sources and compares. {[l.unchecked && `${many(l.unchecked, "line has", "lines have")} not been fact-checked as they read now`, l.source && `${many(l.source, "line")} passed without the source being opened`].filter(Boolean).join(", and ")}. You see the price before it starts.</> : `Every line was fact-checked as it reads now${l.bad ? `, and ${many(l.bad, "is", "are")} still to change` : ""}.`}</Row>

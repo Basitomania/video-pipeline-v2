@@ -13,6 +13,7 @@ import { behind, fileOf } from "../tools/lib/editor.mjs";
 import { EVALS } from "../tools/lib/evals.mjs";
 import { DEFAULT_METHOD, countFor } from "../tools/lib/shorts-methods.mjs";
 import { openNotes } from "../tools/lib/notes.mjs";
+import { roundOf } from "../tools/lib/round.mjs";
 import { offTarget } from "../tools/lib/target.mjs";
 
 export const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
@@ -142,6 +143,10 @@ export const ACTIONS = {
     quote: async (s, p) => { needClaude(); const t = await capture(tool("script-agent/onscreen.mjs", "--project", rel(s), ...(p.again === true ? ["--again"] : []), "--estimate")), usd = lastNumber(t); if (!Number.isFinite(usd)) throw new Refused("Everything on screen has been checked as it now stands"); return { usd, about: true, pays: "Claude", detail: `${t.split(" to read")[0]}: names, dates, numbers, labels and borders, read against the facts. Nothing is changed.` }; } },
   "check-lines": { label: (p) => (p.only ? `Fact-check ${p.only}` : "Fact-check the lines nobody has checked"), args: (s, p) => tool("script-agent/lines.mjs", "--project", rel(s), ...onlyLine(p)),
     quote: async (s, p) => { needClaude(); const t = await capture(tool("script-agent/lines.mjs", "--project", rel(s), ...onlyLine(p), "--estimate")), m = t.match(/^(\d+) lines? to hold against (\d+) sources?/), usd = lastNumber(t); if (!m || !Number.isFinite(usd)) throw new Refused("Every line was fact-checked as it now reads"); return { usd, about: true, pays: "Claude", detail: `Opens the sources of ${m[1] === "1" ? "this line" : `these ${m[1]} lines`} and compares the words. No line is changed: what is wrong is listed here, with words the source allows. It stops before a request that would pass this amount.` }; } },
+  // Only what was priced is run: a render that ends in between may not add the editor to it.
+  "check-round": { label: () => "Check everything that changed", args: (s) => { const { needs, late } = roundOf(projectDir(s)); if (!needs.length) throw new Refused(late ? "Everything else is checked. The editor has to wait for a render: the film changed since the last one" : "Everything was checked as it now stands"); return tool("script-agent/round.mjs", "--project", rel(s), "--checks", needs.join(",")); },
+    quote: async (s) => { needClaude(); const [cmd, a] = ACTIONS["check-round"].args(s), list = JSON.parse(await capture([cmd, [...a, "--estimate", "--json"]])), usd = +list.reduce((n, x) => n + x.usd, 0).toFixed(2); if (!usd) return null;
+      return { usd, about: true, pays: "Claude", detail: `Only what is needed now, one after the other. Nothing in the film is changed: what is found is listed on Corrections and Publish.${roundOf(projectDir(s)).late ? " The editor is not part of it, because the film changed since its last render. Render first, and one round checks it all." : ""}`, items: list.map((x) => ({ title: `${x.name}${x.what ? `, ${x.what}` : ""}`, usd: x.usd })) }; } },
   "find-pictures": { label: () => "Find archive pictures", args: (s) => tool("assets/search.mjs", "--project", rel(s)) },
   "get-pictures": { label: () => "Download pictures", args: (s) => tool("assets/search.mjs", "--project", rel(s), "--download"),
     ...get("picked pictures are", picturesWaiting, "From Wikimedia Commons, the Internet Archive and Wikisource") },
