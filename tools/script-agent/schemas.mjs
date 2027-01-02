@@ -406,6 +406,7 @@ export const TargetPlan = z.object({
     title: z.string().describe("3 to 8 words naming the scene, e.g. 'The Culebra Cut, year by year'"),
     shows: z.string().describe("What is in the picture and what the camera does, in 2 or 3 sentences"),
     why: z.string().describe("What the viewer understands from it that the planned picture does not give"),
+    evidence: z.string().describe("The real photos, film, plans or records of this very place, thing or event to rebuild it from, as an archive would catalogue them, and where they likely are"),
     known: z.string().describe("What the facts settle about how it looked"),
     guessed: z.string().describe("What would have to be imagined; empty if nothing"),
     fact_ids: z.array(z.string()).describe("The facts it rests on"),

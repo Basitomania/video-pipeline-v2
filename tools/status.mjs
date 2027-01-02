@@ -193,14 +193,15 @@ const sceneRows = scenes.map((s) => {
 // ---------------------------------------------------------------- what needs you
 // `step`: the next bit of work, which the Overview leads to. The rest is something to put right (tools/lib/notes.mjs gathers it);
 // `done`: only you can say it is dealt with, so the Studio lets you tick it off; `act`: what answers it.
+// `say`: the same without commands, for what the Studio's list of steps (tools/lib/next.mjs) has no step for.
 const todo = [];
-for (const [stage, list] of Object.entries(checks)) for (const c of list) if (c.level === "fail") todo.push({ level: "fail", text: `${stage}: ${c.step ? c.step + " " : ""}${c.name}: ${c.detail}`, ...(c.step ? { scene: c.step } : c.line ? { line: c.line } : stage !== "script" || /^missing/.test(c.detail) ? { step: true } : {}), ...(c.path ? { path: c.path, item: c.item, says: c.detail } : {}) });
+for (const [stage, list] of Object.entries(checks)) for (const c of list) if (c.level === "fail") todo.push({ level: "fail", text: `${stage}: ${c.step ? c.step + " " : ""}${c.name}: ${c.detail}`, ...(c.step ? { scene: c.step } : c.line ? { line: c.line } : stage !== "script" || /^missing/.test(c.detail) ? { step: true, ...(/missing/.test(c.detail) ? {} : { say: `${c.name}: ${c.detail}` }) } : {}), ...(c.path ? { path: c.path, item: c.item, says: c.detail } : {}) });
 for (const c of checks.assets) if (c.level === "warn" && ["Evidence is on its real page", "Every picture is a new one", "Recent events are shown on real film", "What is marked is what is said"].includes(c.name)) todo.push({ level: "warn", done: true, scene: c.step, text: `${c.step}: ${c.detail}` });
 for (const c of checks.script) if (c.level === "warn" && ["What is on screen was fact-checked", "Your changes fit the plan", "Keeps people watching", "The first shot holds people", "Not too much to read", "Every line was fact-checked as it reads now", "Every line was held against its source", "Every quotation is on its page"].includes(c.name)) todo.push({ level: "warn", done: true, ...(c.step ? { scene: c.step } : {}), ...(c.name === "What is on screen was fact-checked" ? { act: "check-screen" } : /^Every line was/.test(c.name) ? { act: "check-lines" } : {}), text: `${c.name === "Your changes fit the plan" ? "A change of yours did not fit the new plan: " : ""}${c.detail}` });
 for (const [what, name] of [["script", "The script"], ["cut", "The cut"]]) if (approvalState(project, what) === "changed") todo.push({ level: "info", step: true, text: `${name} changed since you approved it: node tools/approve.mjs ${what} --project projects/${slug}` });
 if (exists(P("assets", "plan.json"))) {
   const plan = J(P("assets", "plan.json")), cand = exists(P("assets", "candidates.json")) ? J(P("assets", "candidates.json")) : {};
-  const waiting = Object.entries(plan).filter(([id, p]) => p.pick != null && cand[id]?.found?.[p.pick] && !(assets[id]?.images ?? []).length);
+  const waiting = Object.entries(plan).filter(([id, p]) => p.pick != null && cand[id]?.found?.[p.pick] && !(assets[id]?.images ?? []).length && !assets[id]?.video); // film took its place
   if (waiting.length) todo.push({ level: "warn", step: true, text: `${waiting.length} picked pictures not downloaded yet (${waiting.map(([id]) => id).join(", ")}): review assets/review.html, then search.mjs --download` });
 }
 if (exists(P("assets", "footage.json"))) {
@@ -209,9 +210,11 @@ if (exists(P("assets", "footage.json"))) {
 }
 const live3d = (tl?.clips ?? []).filter((c) => c.visual === "scene3d" && (tl.blender?.[c.id] ?? (c.scene3d?.clip ? "final" : "live")) !== "final");
 if (live3d.length) todo.push({ level: "warn", step: true, text: `${live3d.length} 3D shots without a finished Blender clip (${live3d.map((c) => `${c.id}: ${tl.blender?.[c.id] ?? "live"}`).join(", ")}): node tools/render3d/render.mjs --project projects/${slug}` });
+const SIDE_ACT = { render3d: "three", footage: "find-film", social: "get-posts" };
 for (const x of sideInfo) {
-  if (x.state === "failed") todo.push({ level: "fail", step: true, text: `${x.name} failed on its last run${x.last?.events.find((e) => e.type === "error") ? `: ${x.last.events.find((e) => e.type === "error").msg.split("\n")[0].slice(0, 160)}` : ""}. Re-run: ${x.how}` });
-  else if (x.failedSteps) todo.push({ level: "fail", step: true, text: `${x.name}: ${x.failedSteps} scene(s) failed on the last run. Re-run: ${x.how}` });
+  const again = SIDE_ACT[x.id] ? { act: SIDE_ACT[x.id] } : {}, why = x.last?.events.find((e) => e.type === "error")?.msg.split("\n")[0].slice(0, 160);
+  if (x.state === "failed") todo.push({ level: "fail", step: true, ...again, say: `${x.name}: the last run did not finish${why ? `. ${why}` : ""}`, text: `${x.name} failed on its last run${x.last?.events.find((e) => e.type === "error") ? `: ${x.last.events.find((e) => e.type === "error").msg.split("\n")[0].slice(0, 160)}` : ""}. Re-run: ${x.how}` });
+  else if (x.failedSteps) todo.push({ level: "fail", step: true, ...again, say: `${x.name}: ${x.failedSteps} ${x.failedSteps === 1 ? "shot" : "shots"} failed on the last run`, text: `${x.name}: ${x.failedSteps} scene(s) failed on the last run. Re-run: ${x.how}` });
 }
 for (const s of stageInfo) if (s.state === "stale") todo.push({ level: "warn", step: true, text: `${s.name} is stale: ${s.stale}. Re-run: ${s.how}` });
 const story = loadStory(project);
@@ -233,7 +236,7 @@ const chapterRows = (tl?.chapters ?? []).map((ch) => {
 });
 let mix = null, mixError = "";
 try { mix = loadMix(project); if (mix) mix = { ...mix, shares: targetOf(project, mix) }; } catch (e) { mixError = e.message; todo.push({ level: "fail", text: `Visual mix: ${e.message}` }); }
-const mixNow = tl ? fromTimeline(tl) : scenes.length ? fromScenes(scenes, lines) : null;
+const mixNow = tl ? fromTimeline(tl) : scenes.length ? fromScenes(scenes, lines, assets) : null;
 
 // ---------------------------------------------------------------- posts to approve, and the upload package
 const postsWaiting = scenes.filter((s) => s.post_url && assets[s.id]?.post !== s.post_url);
@@ -256,10 +259,15 @@ if (unvoiced.length) todo.push({ level: "info", step: true, text: `${unvoiced.ma
 // ---------------------------------------------------------------- the same, as data
 if (argv.includes("--json")) {
   const pick = (o, keys) => Object.fromEntries(keys.map((k) => [k, o[k]])), last = (r) => (r ? { t: r.t, ms: r.ms, status: r.status, error: r.events.find((e) => e.type === "error")?.msg ?? null } : null);
+  // Why a stage's own tool did not finish, for as long as it has not been run again. Other tools log under the same stage, and say nothing
+  // about it. A script that was recorded or rendered since is not waiting for anything.
+  const OWN = { script: ["script-agent"], assets: ["search", "search-download"], voice: ["voice"], plan: ["plan"], render: ["remotion"] };
+  const broke = (id) => { const r = latest((r) => OWN[id].includes(r.tool) && r.end); return r?.status !== "failed" || (id === "script" && runList.some((x) => ["voice", "remotion"].includes(x.tool) && x.status === "ok" && x.t > r.t)) ? null : { t: r.t, error: last(r).error }; };
   const state = {
     slug, at: new Date().toISOString(), todo, checks,
-    stages: stageInfo.map((s) => ({ ...pick(s, ["id", "name", "state", "stale", "when", "fails", "warns", "spent", "logged"]), last: last(s.last) })),
+    stages: stageInfo.map((s) => ({ ...pick(s, ["id", "name", "state", "stale", "when", "fails", "warns", "spent", "logged"]), last: last(s.last), broke: broke(s.id) })),
     side: sideInfo.map((x) => ({ ...pick(x, ["id", "name", "parent", "state", "needed", "spent", "made", "failedSteps"]), last: last(x.last) })),
+    voice: captions ? (captions.engine === "elevenlabs" ? "real" : "test") : null,
     spent: { total: totalSpent, since: logStart, notCounted },
     film: tl ? { seconds: tl.durationInFrames / tl.fps, fps: tl.fps, frames: tl.durationInFrames, chapters: chapterRows } : null,
     video: video ? { file: path.relative(ROOT, video), at: new Date(mtime(video)).toISOString(), mb: +(fs.statSync(video).size / 1e6).toFixed(1), old: !!(tl && mtime(tlFile) > mtime(video)) } : null,

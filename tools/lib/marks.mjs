@@ -18,11 +18,15 @@ const parts = (quote) => String(quote ?? "").split(/…|\.\.\./).map((x) => x.tr
 const marked = (s) => s.visual === "document" && !s.post_url && !!s.quote?.trim();
 
 // The quotations that are read out over a page of theirs on which other words are marked: as unseenIn gives them, with `marked`.
+// Where two are read out over one page and it marks the one that is its own, the other is not on that page to be marked.
 export function misreadIn(scenes, lines, sheet) {
-  return quotesSaid(scenes, lines).flatMap(({ line, quote, scene }) => {
-    if (!scene || !marked(scene) || parts(scene.quote).some((p) => holds(p, quote) || holds(quote, p))) return [];
+  const said = quotesSaid(scenes, lines), marks = (scene, quote) => parts(scene.quote).some((p) => holds(p, quote) || holds(quote, p));
+  return said.flatMap(({ line, quote, scene }) => {
+    if (!scene || !marked(scene) || marks(scene, quote)) return [];
     // Whether a source has them is asked as for a shot without a page.
-    const x = unseenIn([{ ...scene, visual: "map" }], [line], sheet).find((x) => x.quote === quote); return x ? [{ ...x, marked: scene.quote }] : [];
+    const x = unseenIn([{ ...scene, visual: "map" }], [line], sheet).find((x) => x.quote === quote);
+    if (x && scene.source_ids?.length && !scene.source_ids.includes(x.source.id) && said.some((o) => o.scene?.id === scene.id && marks(scene, o.quote))) return [];
+    return x ? [{ ...x, marked: scene.quote }] : [];
   });
 }
 

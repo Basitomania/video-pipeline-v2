@@ -44,10 +44,14 @@ export function unzip(b) {
 const num = (s) => { const t = String(s ?? "").replace(/[,%\s]/g, ""); return t !== "" && Number.isFinite(+t) ? +t : null; };
 // "0:03:12", "3:12" or seconds.
 const secs = (s) => (/^\d+(:\d+){1,2}(\.\d+)?$/.test(String(s ?? "").trim()) ? String(s).trim().split(":").reduce((a, x) => a * 60 + +x, 0) : num(s));
-const COLUMNS = { id: [/^(content|video|video id)$/i, String], title: [/^video title$/i, String], views: [/^views$/i, num], impressions: [/^impressions$/i, num], clicks: [/^impressions.+click.through rate/i, num], seconds: [/^average view duration/i, secs], percent: [/^average percentage viewed/i, num], hours: [/^watch time/i, num], subscribers: [/^subscribers$/i, num] };
+// YouTube heads the thumbnail columns "Impressions" in some downloads and "Thumbnail impressions" in others.
+const COLUMNS = { id: [/^(content|video|video id)$/i, String], title: [/^video title$/i, String], views: [/^views$/i, num], impressions: [/^(thumbnail )?impressions$/i, num], clicks: [/^(thumbnail |impressions )+click.through rate/i, num], seconds: [/^average view duration/i, secs], percent: [/^average percentage viewed/i, num], hours: [/^watch time/i, num], subscribers: [/^subscribers$/i, num] };
 
+const curveHead = (rows) => rows.findIndex((r) => r.length > 1 && /^video position/i.test(r[0]) && r.some((c) => /absolute audience retention/i.test(c)));
+// The right report, with headings and nothing under them: what YouTube gives for a video few people have watched.
+const noCurve = (rows) => { const h = curveHead(rows); return h >= 0 && rows.slice(h + 1).every((r) => r.every((c) => !String(c).trim())); };
 function curveIn(rows) {
-  const h = rows.findIndex((r) => r.length > 1 && /^video position/i.test(r[0]) && r.some((c) => /absolute audience retention/i.test(c))); if (h < 0) return null;
+  const h = curveHead(rows); if (h < 0) return null;
   const y = rows[h].findIndex((c) => /absolute audience retention/i.test(c)), share = rows[h][0].includes("%");
   const l = rows.slice(h + 1).map((r) => [share ? num(r[0]) : secs(r[0]), num(r[y])]).filter(([x, v]) => x !== null && v !== null && x >= 0 && v >= 0).sort((a, b) => a[0] - b[0]);
   if (new Set(l.map(([x]) => x)).size < l.length) return null; // one table for several kinds of viewers: each moment is in it more than once
@@ -65,6 +69,7 @@ export function readExport(name, data) {
   const first = (names) => [...list].sort((a, b) => names.test(b.name) - names.test(a.name)).map((f) => cells(f.text));
   for (const rows of first(/^all\.csv$/i)) { const c = curveIn(rows); if (c) return { kind: "curve", ...c, title, from, to }; }
   for (const rows of first(/^table data\.csv$/i)) { const n = numbersIn(rows); if (n) return { kind: "numbers", rows: n, from, to }; }
+  if (first(/^all\.csv$/i).some(noCurve)) throw new ResultsError("YouTube has no retention data for this video yet, so the file is empty. That is usual while a video has few views. Download it again later");
   throw new ResultsError("That is neither of the two files. In Advanced mode, choose the report “Audience retention” of one video, or the table under “Content”, and download it as a .csv");
 }
 

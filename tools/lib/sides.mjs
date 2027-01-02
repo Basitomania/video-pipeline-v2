@@ -43,10 +43,12 @@ export function sideIn(text, sides) {
 }
 const colorIn = (text, sides) => sideIn(text, sides)?.color ?? PLAIN;
 
-// A fill belongs to the side its countries belong to, whatever its label says; one that covers two sides is nobody's.
+// A fill belongs to the side its countries belong to, whatever its label says; one that covers two sides is nobody's. Nobody's fill
+// may be given a colour by hand that no side has, where a map must tell such countries apart: { "countries": [...], "mark": "green" }.
 export function fillColor(f, sides) {
   const own = (f.countries ?? (f.country ? [f.country] : [])).map((c) => sideIn(c, sides));
   if (own.length && own.every(Boolean) && new Set(own).size === 1) return own[0].color;
+  if (COLORS.includes(f.mark) && !sides.some((s) => s.color === f.mark)) return f.mark;
   return own.length ? PLAIN : colorIn(f.label, sides);
 }
 // A map with its sides' colours on it. An arrow has the colour of whoever sets out; a line that of the one side its label names.
@@ -54,6 +56,11 @@ export function colorMap(map, sides) {
   if (!sides.length || !map) return map;
   const at = Object.fromEntries((map.places ?? []).map((p) => [p.name, colorIn(p.name, sides)])), list = (k, f) => (map[k] ? { [k]: map[k].map((x) => ({ ...x, color: f(x) })) } : {});
   return { ...map, ...list("places", (p) => at[p.name]), ...list("arrows", (a) => at[a.from] ?? PLAIN), ...list("regions", (r) => colorIn(r.name, sides)), ...list("lines", (l) => colorIn(l.label, sides)), ...list("fills", (f) => fillColor(f, sides)) };
+}
+// What waits for its words: a place, a name or an arrow with `say` comes in as those words are spoken (`at`, in seconds); without, in turn from the start.
+export function asSaid(map, timeSay) {
+  const on = (x) => { const at = x.say ? timeSay(x.say) : null; return at == null ? x : { ...x, at }; };
+  return map && { ...map, ...Object.fromEntries(["places", "regions", "arrows"].filter((k) => map[k]).map((k) => [k, map[k].map(on)])) };
 }
 // The colour of each line of a card, or of its figure when only the words under it say whose it is.
 export function tints(text, sides) {

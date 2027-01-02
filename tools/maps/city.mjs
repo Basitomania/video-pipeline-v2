@@ -39,9 +39,10 @@ export function findOsm(spec) {
   return hit ? path.join(OSM_DIR, hit.file) : null;
 }
 
+const COAST = 0.03; // degrees, about 3 km
 const query = ([s, w, n, e]) => {
-  const b = `${s},${w},${n},${e}`, ds = (n - s) / 2, dw = (e - w) / 2;
-  const wide = `${s - ds},${w - dw},${n + ds},${e + dw}`; // coastline from further out, so it can be closed
+  const b = `${s},${w},${n},${e}`, ds = Math.max(COAST, (n - s) / 2), dw = Math.max(COAST, (e - w) / 2);
+  const wide = `${s - ds},${w - dw},${n + ds},${e + dw}`; // coastline from further out, so it can be closed: a bay whose mouth is left out is drawn as land
   return `[out:json][timeout:120];
 (
   way["building"](${b}); relation["building"](${b});

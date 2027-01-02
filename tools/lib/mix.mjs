@@ -103,7 +103,8 @@ export function measure(shots) {
 }
 export const fromTimeline = (tl) => measure(tl.clips.map((c) => ({ visual: c.visual, seconds: c.frames / tl.fps })));
 
-// Before there is a voice: each scene lasts as long as its words take at a calm pace (140 a minute).
+// Before there is a voice: each scene lasts as long as its words take at a calm pace (140 a minute). With `assets`, a shot planned as a
+// photo that has a piece of film counts as film, as it does once it is on the timeline.
 export function sceneSeconds(scenes, lines) {
   const norm = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, "").split(/\s+/).filter(Boolean);
   const start = {}; let n = 0;
@@ -120,7 +121,7 @@ export function sceneSeconds(scenes, lines) {
   order.forEach(([w, i], k) => { secs[i] = ((k + 1 < order.length ? order[k + 1][0] : n) - w) * 60 / 140; });
   return secs;
 }
-export const fromScenes = (scenes, lines) => { const s = sceneSeconds(scenes, lines); return measure(scenes.map((x, i) => ({ visual: x.visual, seconds: s[i] }))); };
+export const fromScenes = (scenes, lines, assets = {}) => { const s = sceneSeconds(scenes, lines); return measure(scenes.map((x, i) => ({ visual: assets[x.id]?.video && x.visual === "archive_photo" ? "footage" : x.visual, seconds: s[i] }))); };
 
 // Lines for a terminal: kind, target, now, and how far off.
 export function mixTable(target, now) {

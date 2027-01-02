@@ -25,13 +25,14 @@ import { nameForUpload, nameNow } from "../tools/lib/upload-file.mjs";
 import { PERIODS, callsFor, loadTrending, readTrending } from "../tools/lib/trending.mjs";
 import { NoteError, addNote, answerNote, corrections, judge3d, keyOf, loadNotes, readNotes, remarks, settle } from "../tools/lib/notes.mjs";
 import { forLater, leftOf } from "../tools/lib/left.mjs";
+import { missing, nextOf, stepsOf } from "../tools/lib/next.mjs";
 import { LookError, bestLook, looksOf, setBest } from "../tools/lib/looks.mjs";
 import { NewsError, newsOf, newsPrice, wordsOf, sayStill } from "../tools/lib/news.mjs";
 import { openLines, standing } from "../tools/lib/checked.mjs";
 import { filmOf, loadStory, markOf as storyMark, storyPrice } from "../tools/lib/story.mjs";
 import { loadRight, loadScreen } from "../tools/lib/onscreen.mjs";
 import { unread } from "../tools/script-agent/onscreen.mjs";
-import { SETS } from "../tools/render3d/clips.mjs";
+import { SETS, freshSets } from "../tools/render3d/clips.mjs";
 import { answerIdea } from "../tools/lib/target.mjs";
 import { agentOf } from "../tools/lib/agent.mjs";
 import { PublishError, markUploaded, onYouTube, takeDown, tick, uploadOf, useTitle } from "../tools/lib/published.mjs";
@@ -151,7 +152,7 @@ function board(slug) {
   const assets = has(P("assets", "assets.json")) ? J(P("assets", "assets.json")) : {}, lines = J(P("lines.json")), right = rightNow(must(slug));
   return { scenes: J(P("scenes.json")).scenes.map((s) => ({ ...s, right: right[s.id] ?? [], asset: assets[s.id] ?? null, film: film(s.id, assets[s.id]), marks: marksOf(assets[s.id]?.highlights), visuals: visualsFor(s, assets[s.id]) })), lines: Object.fromEntries(lines.map((l) => [l.id, l.text])),
     pictures: Object.entries(assets).filter(([, a]) => a.images?.length).map(([id, a]) => ({ id, file: a.images[0], credit: a.credit ?? "" })), assetsAt: Math.round(mtime(P("assets", "assets.json"))),
-    sets: Object.fromEntries(Object.entries(SETS).map(([k, v]) => [k, { views: v.views, options: v.options ?? {}, page: !!v.page, where: !!v.where }])) };
+    sets: Object.fromEntries(Object.entries(freshSets()).map(([k, v]) => [k, { views: v.views, options: v.options ?? {}, page: !!v.page, where: !!v.where }])) };
 }
 // A page and every word on it with its place, read by macOS the first time it is asked for (tools/assets/locate.mjs).
 async function page(slug, id) {
@@ -162,9 +163,28 @@ async function page(slug, id) {
 // The 3D shots, each with its clip, beside the one you measure them by.
 function looks(slug) {
   const url = (p, f) => `/media/project/${p}/${f}?${Math.round(mtime(path.join(projectDir(p), f)))}`, text = has(path.join(must(slug), "lines.json")) ? Object.fromEntries(J(path.join(projectDir(slug), "lines.json")).map((l) => [l.id, l.text])) : {}, b = bestLook();
-  return { best: b && { film: b.film, shot: b.shot, url: url(b.film, b.file) }, shots: looksOf(must(slug)).map(({ file, ...x }) => ({ ...x, says: text[x.line] ?? "", shows: SETS[x.set].views[x.view] ?? "", url: file && url(slug, file) })) };
+  return { best: b && { film: b.film, shot: b.shot, url: url(b.film, b.file) }, shots: looksOf(must(slug)).map(({ file, ...x }) => ({ ...x, says: text[x.line] ?? "", shows: SETS[x.set]?.views[x.view] ?? "", url: file && url(slug, file) })) };
 }
-const looksLeft = (slug) => { const l = looksOf(must(slug)), n = (s) => l.filter((x) => x.state === s).length; return { all: l.length, look: n("look"), draft: n("draft"), redo: n("redo") }; };
+const looksLeft = (slug) => { const l = looksOf(must(slug)), n = (s) => l.filter((x) => x.state === s).length; return { all: l.length, look: n("look"), draft: n("draft"), redo: n("redo"), gone: l.filter((x) => x.gone).map((x) => x.id) }; };
+// Map data that is missing is asked of two programs, and every page of a film wants to know: asked once, until something changed.
+const maps = new Map(); jobs.bus.on("job", (j) => { if (j.endedAt) maps.clear(); });
+function mapsNow(slug) {
+  const at = ["scenes.json", "events.jsonl"].map((f) => mtime(path.join(projectDir(slug), f === "scenes.json" ? "" : "runs", f))).join(), kept = maps.get(slug); if (kept?.at === at) return kept.value;
+  const value = mapsMissing(slug); maps.set(slug, { at, value }); value.catch(() => maps.delete(slug)); return value;
+}
+const toFetch = async (slug) => { const w = waiting(slug), m = await mapsNow(slug), got = (l) => l.filter((x) => x.pick != null && x.found[x.pick]).length; return got(w.pictures) + got(w.film) + w.posts.length + (m.tiles || m.cities.length ? 1 : 0); };
+// A film with every step of the work and what comes next (tools/lib/next.mjs).
+async function filmNow(slug) {
+  const s = await state(slug), w = wrong(slug, s), locks = locksOf(must(slug)), up = onYouTube(must(slug)), news = newsOf(must(slug)), film_wait = filmWait(must(slug)), looks = looksLeft(slug); w.list = forLater(w.list, up);
+  const left = leftOf({ s, wrong: w, lock: locks.film, news, up }), c = up.film ? null : checks(slug), voiceReady = !!voiceOf(slug).id;
+  const steps = stepsOf({ s, left, wrong: w, looks, downloads: up.film ? 0 : await toFetch(slug), lines: c?.lines, screen: c?.screen?.left.shots, news, up, film_wait, setup: setup(), narrator: voiceReady, editor: locks.film?.state });
+  return { ...summary(slug), ...s, film_wait, wrong: w, locks, left, steps, next: nextOf(steps), online: up, looks, voiceReady };
+}
+// The next step of each film, for the Films page. One after the other: a film whose files changed is read anew, which takes a second.
+async function nexts() {
+  const out = {}; for (const slug of films().filter((x) => !x.startsWith("_"))) { try { const { next, online } = await filmNow(slug); out[slug] = next ? { title: next.title, state: next.state } : { title: online.film ? "Nothing left to do" : "", state: "ok" }; } catch { out[slug] = null; } }
+  return out;
+}
 function publish(slug) {
   const P = (...a) => path.join(must(slug), ...a), dir = path.join(ROOT, "out", "package", slug), read = (f) => (has(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), "utf8") : null), shorts = has(P("shorts.json")) ? J(P("shorts.json")).shorts : [];
   return { upload: { ...uploadOf(must(slug)), file: nameNow(must(slug)) }, search: searchNow(must(slug), ideasDir), editor: Object.fromEntries(["film", "draft", ...shorts.map((s) => s.id)].map((w) => [w, reportOf(must(slug), w)])), news: newsOf(must(slug)), words: has(P("upload.json")) ? J(P("upload.json")) : null, description: read("description.txt"), sources: read("sources.txt"), built: Math.round(mtime(path.join(dir, "index.html"))) || null, thumbnails: ["A", "B", "C"].filter((x) => has(path.join(dir, `thumbnail-${x}.jpg`))), subtitles: has(path.join(dir, "subtitles.srt")),
@@ -241,7 +261,8 @@ const routes = [
   ["POST", "/api/phone", async (_, req) => { const { do: what } = await json(req); if (what === "code") phone.newCode(); else if (["on", "off"].includes(what)) phone.turn(what === "on"); else throw new Refused("On, off or a code"); return { ok: true }; }],
   ["PUT", "/api/phone/:id", async ({ id }, req) => { phone.allow(id, (await json(req)).paid); return { ok: true }; }],
   ["DELETE", "/api/phone/:id", ({ id }) => { phone.remove(id); return { ok: true }; }],
-  ["GET", "/api/projects", () => ({ projects: films().map(summary).sort((a, b) => b.at - a.at), setup: setup() })],
+  ["GET", "/api/projects", () => ({ projects: films().map(summary).sort((a, b) => b.at - a.at), setup: setup(), missing: missing(setup()) })],
+  ["GET", "/api/next", () => nexts()],
   ["GET", "/api/ideas", () => { const v = loadVideos(ideasDir), rivals = {}; for (const s of v) for (const [id, l] of Object.entries(s.rivals)) rivals[id] = l.map((x) => s.videos.find((y) => y.id === x)).filter(Boolean).map((y) => ({ ...y, read: s.at })); return { ...ideasNow(), rivals, settings: loadSettings(ideasDir), setup: setup(), films: films() }; }],
   ["GET", "/api/trending/:period", ({ period }) => trending(period)],
   ["POST", "/api/trending/:period", async ({ period }) => { trending(period); if (!setup().youtube) throw new Refused("There is no YouTube key yet. Add YOUTUBE_API_KEY=... to the .env file"); // one reading at a time, however many pages ask
@@ -256,7 +277,7 @@ const routes = [
   ["GET", "/api/past/:p", ({ p }) => { if (![IDEAS, EVALS].includes(p)) throw new Refused("A film has its own page for this"); const l = runsOf(readEvents(projectDir(p))); return { runs: rowsOf(l), spent: l.reduce((n, r) => n + r.cost, 0) }; }], // what is no film has its past runs too
   ["GET", "/api/evals/lines/:p", ({ p }) => J(path.join(must(p), "lines.json")).map(({ id, text }) => ({ id, text }))],
   ["POST", "/api/evals/missed", async (_, req) => { const { film, line, text, wrong, kind } = await json(req), r = addMissed(path.join(ROOT, "projects", EVALS), must(film), { line, text, wrong, kind }); send("changed", { project: EVALS }); return r; }],
-  ["GET", "/api/projects/:p", ({ p }) => { must(p); return state(p).then((s) => { const w = wrong(p, s), locks = locksOf(must(p)), up = onYouTube(must(p)); w.list = forLater(w.list, up); return { ...summary(p), ...s, film_wait: filmWait(must(p)), wrong: w, locks, left: leftOf({ s, wrong: w, lock: locks.film, news: newsOf(must(p)), up }), online: up, looks: looksLeft(p), voiceReady: !!voiceOf(p).id }; }); }],
+  ["GET", "/api/projects/:p", ({ p }) => { must(p); return filmNow(p); }],
   ["POST", "/api/projects/:p/notes", async ({ p }, req) => { const { what, frame, text } = await json(req), n = addNote(must(p), { what, frame, text }); picture(p, n.id); return { id: n.id, shot: n.shot }; }],
   ["POST", "/api/projects/:p/notes/:id", async ({ p, id }, req) => { const { do: what, text } = await json(req); if (what === "fixed") throw new Refused("Look at it, then close the note"); answerNote(must(p), id, { do: what, text }); if (what === "still") picture(p, id); return { ok: true }; }],
   ["POST", "/api/projects/:p/settle", async ({ p }, req) => { const { text, back } = await json(req), w = wrong(p, await state(p)); if (!(back ? w.settled : w.list).some((x) => x.done && x.text === text)) throw new Refused("That is not on the list any more"); settle(must(p), text, !!back); return { ok: true }; }],
@@ -280,7 +301,7 @@ const routes = [
   ["POST", "/api/projects/:p/scenes/:id/picture", async ({ p, id }, req, url) => { editable(p); ownPicture(must(p), id, await body(req, 40e6), req.headers["content-type"], { credit: url.searchParams.get("credit"), licence: url.searchParams.get("licence") }); return { changed: true, job: replan(p) }; }],
   ["GET", "/api/projects/:p/history", ({ p }) => history(must(p)).reverse().slice(0, 200)],
   ["POST", "/api/projects/:p/undo/:n", ({ p, n }) => { editable(p); const e = undo(must(p), Number(n)); if (e.kind === "scene") replan(p); if (e.kind === "short") afterShort(p, e.id, e.before, e.after); return { ok: true }; }],
-  ["GET", "/api/projects/:p/approvals", async ({ p }) => { must(p); return { ...waiting(p), maps: await mapsMissing(p) }; }],
+  ["GET", "/api/projects/:p/approvals", async ({ p }) => { must(p); return { ...waiting(p), maps: await mapsNow(p) }; }],
   // The words and pictures of the US National Archives, asked for when Downloads is opened. Only their numbers are kept.
   ["GET", "/api/projects/:p/archives", async ({ p }) => { must(p); const w = waiting(p), of = (l, kind) => l.flatMap((x) => x.found.filter((f) => f.naid).map((f) => ({ naid: f.naid, kind }))); return { records: await lookUp([...new Map([...of(w.pictures, "photo"), ...of(w.film, "film")].map((x) => [x.naid, x])).values()]) }; }],
   ["PUT", "/api/projects/:p/picks", async ({ p }, req) => {

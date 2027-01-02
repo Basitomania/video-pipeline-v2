@@ -26,6 +26,7 @@ export const musicFirst = (project) => (cardsOf(project) === "opening" ? PAUSE :
 const FREE = /(?<!\bnot )(?<!\bnot in the )\bpublic domain\b(?!,? says)|\bCC0\b|\bno (known )?(copyright )?restrictions\b|\bnot[ _]in[ _]copyright\b|\bgovernment work\b|\bPrelinger Archives\b|\bUS National Archives\b|\bdrawn for this film\b/i;
 const ASKS = /\bCC[ -]?BY|\bGFDL\b|attribution required|©|\bexcerpt\b|\bquoted\b|^post by\b/i;
 export const mustCredit = (credit) => !FREE.test(credit ?? "") || ASKS.test(credit);
+export const asksCredit = (credit) => ASKS.test(credit ?? ""); // its own words ask for it, as a CC BY licence does
 
 // What a page or a film is, from its credit: "A Book (1912), p. 27. Internet Archive, public domain" without
 // where it was found and its licence. For a shot that would otherwise not say what is on screen.

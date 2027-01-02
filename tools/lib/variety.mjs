@@ -21,7 +21,17 @@ export function keysOf(name) {
   const w = String(name).split(/[^\p{L}'’-]+/u).filter((x) => /^\p{Lu}/u.test(x) && !TITLES.has(x.toLowerCase())); if (!w.length) return String(name).split(/\s+/).filter((x) => /^\p{Lu}/u.test(x));
   return w.length > 2 ? w.filter((x) => x.length > 3) : [w.at(-1)];
 }
-const names = (text, name) => { const all = new Set(String(text ?? "").split(/[^\p{L}'’-]+/u).map((x) => x.replace(/['’]s$/, ""))); return keysOf(name).some((k) => all.has(k)); };
+// Words that stand before a surname without being a first name: how a sentence or a caption starts, and offices.
+const BEFORE = new Set("and but then when while after before as so in on at for with by from now later photo photograph portrait picture painting print cartoon newsreel film mr mrs ms dr senator secretary judge justice governor mayor ambassador prime chancellor".split(" "));
+// Somebody else may share one of those words: a first name is not theirs before another surname, nor a surname after another first name.
+export function names(text, name) {
+  const own = new Set(String(name).split(/[^\p{L}'’-]+/u)), last = String(name).split(/[^\p{L}'’-]+/u).filter(Boolean).at(-1), keys = new Set(keysOf(name));
+  const w = String(text ?? "").split(/\s+/).map((x) => ({ x: x.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, "").replace(/['’]s$/, ""), ends: /[,;:.!?)]$/.test(x) && !/^\p{Lu}\.$/u.test(x) || /['’]s$/.test(x) }));
+  const other = (n) => !!n?.x && /^\p{Lu}\p{Ll}/u.test(n.x) && !own.has(n.x) && !TITLES.has(n.x.toLowerCase()) && !BEFORE.has(n.x.toLowerCase());
+  // An initial between two names belongs to them: "Mary B. Hale".
+  const next = (i, d) => { let j = i + d; if (/^\p{Lu}$/u.test(w[j]?.x ?? "")) j += d; return w[j]; };
+  return w.some(({ x, ends }, i) => keys.has(x) && (x === last ? i === 0 || w[i - 1].ends || !other(next(i, -1)) : ends || !other(next(i, 1))));
+}
 // The people of the outline's cast that the film has named before this chapter: their faces are not new any more.
 export const metBefore = (cast, chapters, id, linesOf) => { const before = chapters.slice(0, chapters.findIndex((c) => c.id === id)).flatMap(linesOf).map((l) => l.text).join(" "); return (cast ?? []).filter((p) => names(before, p.name)).map((p) => p.name); };
 

@@ -5,9 +5,9 @@ import type { Key } from "./shots/KeyWords";
 
 // In a film that lists its sides (tools/lib/sides.mjs) what is on a map has a colour: the side's, or "plain". Without a list there is none.
 export type SideColor = "red" | "blue" | "green" | "gold" | "plain";
-export type Place = { name: string; lon: number; lat: number; color?: SideColor; was?: SideColor; kept?: boolean };   // on the one map: its colour until the land under it changes hands; it was there on the last visit already
+export type Place = { name: string; lon: number; lat: number; color?: SideColor; was?: SideColor; kept?: boolean; at?: number };   // on the one map: its colour until the land under it changes hands; it was there on the last visit already; `at`: when it comes in, if it waits for its words
 export type MapSpec = {
-  center: [number, number]; span: number; places: Place[]; arrows: { from: string; to: string; color?: SideColor }[]; label: string;
+  center: [number, number]; span: number; places: Place[]; arrows: { from: string; to: string; color?: SideColor; at?: number }[]; label: string;
   year?: number | null; regions?: Place[];
   // Country fills (plan.mjs resolves them; their shapes are in the shot's world file, same order).
   fills?: { label: string; color: SideColor; inside?: boolean; gone?: boolean; turns?: boolean; at: number; until?: number | null; labelAt: [number, number]; countries: string[] }[];

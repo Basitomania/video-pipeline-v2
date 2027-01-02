@@ -59,12 +59,16 @@ function build(c: CityData, spec: CitySpec): Scene {
   const root = new THREE.Group();
   const flat = (g: THREE.BufferGeometry, y: number) => { g.rotateX(-Math.PI / 2); g.translate(0, y, 0); return g; };
   const lambert = (color: string) => new THREE.MeshLambertMaterial({ color });
+  // Sea, ground, streets and lawns lie within a metre of each other, too close to be told apart by depth from far away: now one won, now
+  // another, and the city flashed. They are painted in this order instead, and everything that stands comes on top.
+  const laid = (mesh: THREE.Mesh, n: number) => { const m = mesh.material as THREE.Material; m.depthTest = m.depthWrite = false; mesh.renderOrder = n - 10; };
 
   // Sea, then land on top of it.
   const sea = new THREE.Mesh(flat(new THREE.PlaneGeometry(120000, 120000), -0.6), lambert("#5f6d6e"));
   sea.receiveShadow = true;
   const ground = new THREE.Mesh(flat(new THREE.ShapeGeometry([shape(c.land), ...c.islands.map((r) => shape(r))]), 0), lambert("#bba886"));
   ground.receiveShadow = true;
+  laid(sea, 0); laid(ground, 1);
   root.add(sea, ground);
 
   // Streets as flat ribbons.
@@ -81,12 +85,14 @@ function build(c: CityData, spec: CitySpec): Scene {
   const roadMat = lambert("#8f8068"); roadMat.side = THREE.DoubleSide;
   const roads = new THREE.Mesh(roadGeo, roadMat);
   roads.receiveShadow = true;
+  laid(roads, 2);
   root.add(roads);
 
   // Parks: a muted green floor and clumps of low-poly trees.
   if (c.greens.length) {
     const lawn = new THREE.Mesh(flat(new THREE.ShapeGeometry(c.greens.map((g) => shape(g.ring))), 0.1), lambert("#8d9363"));
     lawn.receiveShadow = true;
+    laid(lawn, 3);
     root.add(lawn);
     const spots: number[][] = [];
     c.greens.forEach((g, gi) => {
@@ -201,6 +207,7 @@ export const CityShot: React.FC<{ spec: CitySpec; t: number; D: number; src: (f:
   const place = (cam: THREE.PerspectiveCamera, f: THREE.Vector3) => {
     cam.position.set(f.x + dist * Math.cos(elev) * Math.sin(az), dist * Math.sin(elev), f.z + dist * Math.cos(elev) * Math.cos(az));
     cam.lookAt(f);
+    cam.near = dist * 0.1; cam.far = dist * 30;   // no nearer than needed: depth is told apart best close to the near end
     cam.setViewOffset(W, H, 0, H * (TALL ? 0.06 : -0.04), W, H);
     cam.updateMatrixWorld();
   };

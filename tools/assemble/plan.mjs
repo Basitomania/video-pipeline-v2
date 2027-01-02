@@ -19,7 +19,7 @@ import { checkPlan } from "../lib/checks.mjs";
 import { PAUSE, cardsOf, mustCredit, nameOf } from "../lib/film.mjs";
 import { cardTimes, closerLook } from "../lib/viewing.mjs";
 import { usePages } from "../lib/evidence.mjs";
-import { colorMap, fillColor, sideIn, sidesOf, tints } from "../lib/sides.mjs";
+import { asSaid, colorMap, fillColor, sideIn, sidesOf, tints } from "../lib/sides.mjs";
 import { coverOf, heldAt, islandOf, labelSpot, landOf, momentsOf, onScreen, keyBox, placeColor, roomOf, shortDate, dateOf, visit, within as inside } from "../lib/onemap.mjs";
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -590,7 +590,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       if (why) console.warn(`  ${c.sc.id}: no dive to ${c.sc.map.dive.place || "a place"}: ${why}`);
       const there = dive && downThere(c.sc.map, dive), close = dive && { ...cropWorld(there, W, H, 3), fills: mapFills({ ...c.sc, map: there }, null, sides, true).rings };
       fs.writeFileSync(path.join(pub, "maps", `${c.sc.id}.json`), JSON.stringify({ ...cropWorld(c.sc.map, W, H), fills: fills.rings, ...(close ? { close } : {}) }));
-      const { dive: _, moment: __, ...flat } = colorMap(c.sc.map, sides);
+      const { dive: _, moment: __, ...flat } = asSaid(colorMap(c.sc.map, sides), (say) => timeSay(say, c));
       map = { ...flat, ...(dive ? { dive } : {}), world: `maps/${c.sc.id}.json`, fills: fills.spec };
       const span = fitSpan(c.sc.map);
       // Upright, the relief shows about a third of its width: only for a map whose places all fit in that.

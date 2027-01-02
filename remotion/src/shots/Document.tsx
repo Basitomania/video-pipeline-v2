@@ -4,6 +4,9 @@ import { INK, MONO, PAPER, SANS, SERIF, clamp, ease } from "../theme";
 import { H, SAFE_TOP, TALL, W, fs } from "../size";
 import { KeyWords, keyed } from "./KeyWords";
 
+// The foot of a page goes dark where the subtitles stand, or its own lines show through them and neither can be read.
+const Foot = () => (TALL ? null : <AbsoluteFill style={{ background: "linear-gradient(180deg, transparent 74%, #0a0908b8 82%, #0a0908f0 87%, #0a0908f8 100%)" }} />);
+
 const isQuote = (s: string) => /^["“]/.test(s.trim());
 const unquote = (s: string) => s.trim().replace(/^["“]|["”]$/g, "");
 
@@ -65,6 +68,7 @@ export const DocumentShot: React.FC<ShotProps> = (props) => {
         </div>
       </div>
       <AbsoluteFill style={{ background: TALL ? "linear-gradient(180deg, #00000066 0%, transparent 22%, transparent 56%, #000000d9 68%, #000000f2 100%)" : "radial-gradient(ellipse 75% 70% at 50% 44%, transparent 45%, #000000a8 100%)" }} />
+      <Foot />
       {key && <KeyWords k={key} t={t} from={from} />}
       <Stamp credit={clip.credit} text={clip.text.filter((s) => !isQuote(s))} t={t} />
     </AbsoluteFill>

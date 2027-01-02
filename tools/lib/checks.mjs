@@ -22,6 +22,7 @@ import { labelNotes } from "./labels.mjs";
 import { marksOfFilm } from "./marks.mjs";
 import { recentNotes } from "./recent.mjs";
 import { varietyOf } from "./variety.mjs";
+import { realNotes } from "./real3d.mjs";
 import { firstShotNotes, litOf, quietNotes, readingNotes } from "./viewing.mjs";
 
 const J = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
@@ -90,9 +91,9 @@ export function checkAssets(project) {
       if (!fs.existsSync(path.join(dir, f))) out.push(fail("Asset file present", `${f} is listed but missing`, id));
     if ((a.images ?? []).length && !a.credit && !a.post) out.push(warn("Asset has a credit or licence", "no credit recorded", id));
   }
-  const pictured = scenes.filter((s) => PICTURE.includes(s.visual)).length, found = scenes.filter((s) => PICTURE.includes(s.visual) && (has(s.id) || assets[s.id]?.video)).length;
+  const wanted = scenes.filter((s) => PICTURE.includes(s.visual)), bare = wanted.filter((s) => !has(s.id) && !assets[s.id]?.video).map((s) => s.id), pictured = wanted.length, found = pictured - bare.length;
   out.push(...onPages(project), ...pictures(project));
-  out.unshift(found === pictured ? ok("Every photo scene has a picture", `${found} of ${pictured}`) : warn("Every photo scene has a picture", `${found} of ${pictured}; the rest show a placeholder`));
+  out.unshift(found === pictured ? ok("Every photo scene has a picture", `${found} of ${pictured}`) : { ...warn("Every photo scene has a picture", `${found} of ${pictured}; the rest show a placeholder`), scenes: bare });
   return out;
 }
 
@@ -101,7 +102,7 @@ function onPages(project) { const l = pageNotes(project); return l.length ? l.ma
 
 // Whether the pictures stay new, recent events are shown on film, and what is marked is what is said (variety, recent and marks.mjs). Advice.
 function pictures(project) {
-  return [["Every picture is a new one", varietyOf], ["Recent events are shown on real film", recentNotes], ["What is marked is what is said", marksOfFilm]].flatMap(([name, of]) => { const l = of(project); return l.length ? l.map((n) => warn(name, n.text, n.id)) : [ok(name)]; });
+  return [["Every picture is a new one", varietyOf], ["3D is rebuilt from real evidence", realNotes], ["Recent events are shown on real film", recentNotes], ["What is marked is what is said", marksOfFilm]].flatMap(([name, of]) => { const l = of(project); return l.length ? l.map((n) => warn(name, n.text, n.id)) : [ok(name)]; });
 }
 
 export function checkVoice(project) {

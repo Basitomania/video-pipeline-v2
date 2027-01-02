@@ -3,7 +3,7 @@ import { AbsoluteFill, continueRender, delayRender } from "remotion";
 import * as THREE from "three";
 import type { ShotProps } from "./Cards";
 import type { MapSpec } from "../types";
-import { GOLD, MAP, MONO, SANS, clamp, ease } from "../theme";
+import { GOLD, MAP, MONO, SANS, clamp, comes, ease } from "../theme";
 import { H, SAFE_TOP, TALL, W, fs } from "../size";
 import { caspian } from "../caspian";
 import { FILL, FillLabel, MapStamp, STYLE, Tag, dot, edgeAlpha, fillAlpha, fitSpan, own, partNames, placeSides, solid, tone } from "./Map";
@@ -257,7 +257,7 @@ export const TerrainShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
     // Arrows: an arc lifted off the ground, drawn out over a second, with a head.
     const byName = Object.fromEntries((m.places ?? []).map((p) => [p.name, p]));
     (m.arrows ?? []).forEach((ar, i) => {
-      const A = byName[ar.from], B = byName[ar.to], p = ease(0.8 + i * 0.6, 1.9 + i * 0.6, t);
+      const A = byName[ar.from], B = byName[ar.to], p = comes(ar.at ?? 0.8 + i * 0.6, 1.1, t);
       if (!A || !B || p <= 0) return;
       const [ax, ay] = toPx(A.lon, A.lat), [bx, by] = toPx(B.lon, B.lat);
       const base = Math.max(ground(ax, ay), ground(bx, by)), rise = Math.hypot(bx - ax, by - ay) * 0.22;
@@ -275,7 +275,7 @@ export const TerrainShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
       }
     });
     (m.places ?? []).forEach((pl, i) => {
-      const a = ease(0.3 + i * 0.25, 0.7 + i * 0.25, t);
+      const a = comes(pl.at ?? 0.3 + i * 0.25, 0.4, t);
       if (a <= 0) return;
       const [x, y, z] = P(pl.lon, pl.lat, 0.5); if (z >= 1) return;
       ctx.globalAlpha = a;
@@ -329,7 +329,7 @@ export const TerrainShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
 function layout(m: MapSpec, t: number, P: (lon: number, lat: number, lift?: number) => number[]) {
   const sides = placeSides(m, 0.6), places = (m.places ?? []).map((p, i) => {
     const [x, y, z] = P(p.lon, p.lat, 0.5);
-    return { name: p.name, x, y: y + sides[i].dy, left: sides[i].left ?? x > W * (TALL ? 0.55 : 0.72), a: z < 1 ? ease(0.3 + i * 0.25, 0.7 + i * 0.25, t) : 0 };
+    return { name: p.name, x, y: y + sides[i].dy, left: sides[i].left ?? x > W * (TALL ? 0.55 : 0.72), a: z < 1 ? comes(p.at ?? 0.3 + i * 0.25, 0.4, t) : 0 };
   });
   if (TALL) partNames(m, W / (fitSpan(m, 1920, 1080) * 1.35), places);
   const boxes = places.map((p) => ({ x0: p.left ? p.x - 30 - p.name.length * 17 : p.x - 15, x1: p.left ? p.x + 15 : p.x + 30 + p.name.length * 17, y0: p.y - 26, y1: p.y + 20 }));
@@ -340,7 +340,7 @@ function layout(m: MapSpec, t: number, P: (lon: number, lat: number, lift?: numb
     const half = r.name.length * (water ? 8 : 11.5);
     for (let k = 0; k < 3 && boxes.some((b) => x + half > b.x0 && x - half < b.x1 && y + 20 > b.y0 && y - 20 < b.y1); k++) y += 48;
     const edge = Math.min(x - half - 40, W - 40 - half - x, y - (TALL ? 400 : 150), H - (TALL ? 680 : 230) - y) / 60;
-    return { name: r.name, color: r.color, x, y, water, a: z < 1 ? ease(0.2 + i * 0.2, 0.9 + i * 0.2, t) * clamp(edge, 0, 1) : 0 };
+    return { name: r.name, color: r.color, x, y, water, a: z < 1 ? comes(r.at ?? 0.2 + i * 0.2, 0.7, t) * clamp(edge, 0, 1) : 0 };
   });
   const lines = (m.lines ?? []).flatMap((ln, i) => {
     const p = ease(0.6 + i * 0.9, 1.9 + i * 0.9, t);

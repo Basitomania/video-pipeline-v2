@@ -9,7 +9,7 @@ export type Last = { t: string; ms: number; status: string; error: string | null
 export type Stage = { id: string; name: string; state: string; stale: string | null; when: string | null; fails: number; warns: number; spent: number | null; last: Last };
 export type ShotInfo = { id: string; visual: string; chapter: string | null; from: number; frames: number; rendered: boolean; draft: boolean; three: string | null };
 // With a path it is about one thing on screen or in a line, and can be answered "This is right"; `says` is the note without its check's name.
-export type Note = { level: Level; text: string; tool?: string; step?: string | null; path?: string; item?: string; says?: string };
+export type Note = { level: Level; text: string; tool?: string; step?: string | null; path?: string; item?: string; says?: string; say?: string };
 export type Settled = { path: string; item: string; why: string; at: string };
 // What you said was wrong while watching, and where it stands now: open, look (it may be right: say so) or closed.
 export type MyNote = { id: string; at: string; text: string; what: string; shot: string; line: string | null; heard: string; state: string; now: "open" | "look" | "closed"; why: "changed" | "fixed" | "again" | "gone" | null; visual: string | null; frame: number | null; time: number | null; picture: number | null; video?: "in" | "waiting" | null; log: { at: string; what: string; text?: string }[] };
@@ -17,12 +17,16 @@ export type MyNote = { id: string; at: string; text: string; what: string; shot:
 export type Wrong = { kind: "note" | "screen" | "check" | "line"; id: string; level: Level; text: string; note?: MyNote; scene?: string; line?: string; path?: string; act?: string; read?: { line: string; text: string }[]; done?: boolean; at?: string; later?: boolean; news?: boolean };
 // What is left before the upload, the same list on the Overview and on Publish (tools/lib/left.mjs).
 export type ToDo = { id: "film" | "corrections" | "news" | "editor" | "package"; name: string; state: "ok" | "todo" | "off"; text: string };
+// One step of making the film, and what does it (tools/lib/next.mjs). `then`: what comes after the one to do now.
+export type StepButton = { label: string; action?: string; params?: Record<string, unknown>; to?: string; href?: string };
+export type Step = { id: string; name: string; state: "ok" | "todo" | "fail" | "off"; title?: string; text?: string; buttons?: StepButton[]; soft?: boolean; need?: string };
+export type NextStep = Step & { title: string; text: string; buttons: StepButton[]; then: string[] };
 // A 3D shot and what you said of it (tools/lib/looks.mjs). `key` is the version you are shown.
 export type Look3D = { id: string; line: string; set: string; view: string; key: string; state: "look" | "draft" | "redo" | "good"; clip: "final" | "draft" | "old" | "live"; lost: string | null; url: string | null; says: string; shows: string; said?: { verdict: "good" | "redo"; at: string; why: string; note: string | null; same: boolean } };
 export type Run = { run: string; tool: string; stage: string; t: string; status: string; ms?: number; cost: number; argv: string[]; notes: Note[] };
 export type Project = Omit<Summary, "stages"> & {
   film_wait?: { subjects: string[]; searches: number } | null;
-  todo: (Note & { scene?: string; step?: boolean })[]; wrong: { list: Wrong[]; settled: Wrong[]; closed: MyNote[] }; checks: Record<string, { name: string; level: Level; detail: string; step?: string }[]>; stages: Stage[]; voiceReady: boolean; online?: Record<string, Up>; left: ToDo[]; looks?: { all: number; look: number; draft: number; redo: number }; locks?: Record<string, { open: boolean; why: string; state: string }>;
+  todo: (Note & { scene?: string; step?: boolean; act?: string })[]; wrong: { list: Wrong[]; settled: Wrong[]; closed: MyNote[] }; checks: Record<string, { name: string; level: Level; detail: string; step?: string }[]>; stages: Stage[]; voiceReady: boolean; online?: Record<string, Up>; left: ToDo[]; steps?: Step[]; next?: NextStep | null; looks?: { all: number; look: number; draft: number; redo: number }; locks?: Record<string, { open: boolean; why: string; state: string }>;
   side: { id: string; name: string; parent: string; state: string; needed: number; spent: number; failedSteps: number; last: Last }[];
   spent: { total: number; since: string | null; notCounted: string[] }; film: { seconds: number; fps: number; frames: number; chapters: { id: string; title: string; start: number; seconds: number; shots: number; final: number; draft: number; look: string[]; unfinished3d: string[]; preview: string | null }[] } | null;
   video: { file: string; at: string; mb: number; old: boolean } | null; shots: ShotInfo[]; scenes: { id: string; level: Level; source: string; notes: Note[]; onScreen: boolean }[]; thumbs: Record<string, string>;
@@ -38,7 +42,7 @@ export type LineEvent = { step: string; kind: "text" | "stopped" | "passed"; tit
 export type AgentLine = { id: string; chapter: string; text: string; fact_ids: string[]; caught: number; hand: boolean; events: LineEvent[] };
 export type AgentFact = Fact & { quote?: { state: "there" | "not" | "shut" | "unread"; missing: string[]; at?: string }; from: "research" | "gaps" | "story" | "you"; used: string[] };
 type Gap = { what: string; why: string; line: string; state: string; fix: string; dealt?: boolean }; type Tally = { verdict: string; n: number }[];
-export type Idea3D = { key: string; title: string; shows: string; why: string; known: string; guessed: string; reuse: string; fact_ids: string[]; line_id: string; shot: string | null; now: string | null; set: string | null; state: "open" | "wanted" | "no" };
+export type Idea3D = { key: string; title: string; shows: string; why: string; evidence?: string; known: string; guessed: string; reuse: string; fact_ids: string[]; line_id: string; shot: string | null; now: string | null; set: string | null; state: "open" | "wanted" | "no" };
 export type Agent = { early: boolean; question: string | null; answer: string | null; steps: { id: string; group: string; name: string; does: string; state: "done" | "part" | "skipped" | "todo"; look: boolean; result: string }[]; lines: AgentLine[]; cut: { id: string; chapter: string; text: string; step: string }[];
   research: string; sources: { id: string; title: string; url: string; publisher: string; kind: string; facts: number }[]; facts: AgentFact[]; open: string[]; outline: { chapters: { id: string; title: string; purpose: string; beats: string[]; words: number; ends_with: string }[]; plants: { what: string }[]; questions: { question: string }[]; redone: boolean } | null; gaps: { asked: { chapter: string; question: string }[]; found: number };
   verdicts: Tally; atSource: number; story: { answered: string | null; understood: string; first: Gap[]; left: Gap[]; aside: Gap[] } | null; again?: { chapter: string; title: string; kept: "first" | "second"; rows: { kind: string; aim: number; first: number; second: number }[] }[]; shots: { planned: number; now: number; kinds: { visual: string; n: number }[]; hand: number }; continuity: { level: Level; text: string; dealt: boolean }[];
@@ -129,7 +133,8 @@ export const useOutdated = () => useSyncExternalStore((w) => { outWatch.add(w); 
 export const qc = new QueryClient({ defaultOptions: { queries: { retry: 1, staleTime: 30_000, refetchOnWindowFocus: false } } });
 const q = <T,>(key: unknown[], url: string, on = true) => useQuery<T, ApiError>({ queryKey: key, queryFn: () => api<T>(url), enabled: on });
 export const usePhones = () => q<Phones>(["phone"], "/phone");
-export const useProjects = () => q<{ projects: Summary[]; setup: Setup }>(["projects"], "/projects");
+export const useProjects = () => q<{ projects: Summary[]; setup: Setup; missing?: string[] }>(["projects"], "/projects");
+export const useNexts = () => q<Record<string, { title: string; state: Step["state"] } | null>>(["projects", "next"], "/next");
 export const IDEAS = "_ideas"; // where the ideas are kept, beside the films
 export const EVALS = "_evals"; // and the evals
 export const useEvals = () => q<EvalsData>(["p", EVALS, "evals"], "/evals");

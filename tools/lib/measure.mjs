@@ -56,6 +56,10 @@ export function scraps(lv) {
   lv.forEach((v, t) => { if (v > -45) { if (!cur || t - cur[1] > 4) runs.push(cur = [t, t]); cur[1] = t; } });
   return runs.flatMap(([a, b], i) => (b - a < 20 && (i ? a - runs[i - 1][1] : 99) >= 25 && (i < runs.length - 1 ? runs[i + 1][0] - b : 99) >= 25 ? [{ from: a / 100, to: (b + 1) / 100 }] : []));
 }
+// A short word between two pauses is no scrap: the words of the narration, with their times, say so.
+export const spoken = (s, words = []) => words.some((w) => Math.min(s.to, w.end) - Math.max(s.from, w.start) >= 0.7 * Math.max(s.to - s.from, w.end - w.start));
+// The frames in which a flat map dives to a place. Coasts and islands rush past there, which looks like flashing at this size.
+export const diving = (c, fps) => (c.visual === "map" && c.map?.dive ? [Math.floor(c.map.dive.at * fps), Math.ceil((c.map.dive.at + c.map.dive.seconds) * fps)] : null);
 // How loud each line is against the usual line, in dB.
 export function lineLevels(lv, lines) {
   const loud = lines.map((l) => { const x = lv.slice(Math.round(l.start * 100), Math.round(l.end * 100)).filter((v) => v > -45); return x.length ? 10 * Math.log10(x.reduce((n, v) => n + 10 ** (v / 10), 0) / x.length) : null; }), mid = median(loud.filter((v) => v !== null));
@@ -79,7 +83,7 @@ export async function measure({ file, tl, cap, voice }) {
     shots[c.id] = signature(frames, from, to);
     if (to - from < 4) continue;
     if (!FILMED(c)) {
-      const hit = flashesIn(frames, from, to);
+      const dive = diving(c, fps), hit = flashesIn(frames, from, to).filter((f) => !dive || f < c.from + dive[0] || f > c.from + dive[1]);
       if (hit.length > 1) add("flash", true, c.id, hit[0], `The picture flashes: ${hit.length} of its ${to - from} frames jump in brightness and back`, c.visual === "scene3d" ? "Render this 3D scene again; if it still flashes, its set needs mending" : "Render this shot again");
       const still = stillIn(frames, from, to); if (still.frames > fps * 5) add("still", false, c.id, still.from, `Nothing moves for ${sec(still.frames / fps)}`, "Add a slow move, or cut the shot in two");
     }
@@ -88,7 +92,7 @@ export async function measure({ file, tl, cap, voice }) {
   }
   if (voice && cap) {
     const lv = levels(soundOf(voice)), lead = leadOf(tl, cap);
-    for (const s of scraps(lv)) { const t = s.from + lead(s.from), c = shotAt(t); add("scrap", true, c.id, Math.round(t * fps), "A short stray sound, with silence on both sides", "Build the recording again (free), or record the line before it again"); }
+    for (const s of scraps(lv).filter((x) => !spoken(x, cap.words))) { const t = s.from + lead(s.from), c = shotAt(t); add("scrap", true, c.id, Math.round(t * fps), "A short stray sound, with silence on both sides", "Build the recording again (free), or record the line before it again"); }
     for (const l of lineLevels(lv, cap.lines)) if (Math.abs(l.off) >= 4) { const x = cap.lines.find((y) => y.id === l.id), t = x.start + lead(x.start); add("level", false, shotAt(t).id, Math.round(t * fps), `Line ${l.id} is ${Math.abs(l.off)} dB ${l.off > 0 ? "louder" : "quieter"} than the other lines`, "Record this line again"); }
   }
   return { findings: out, shots };

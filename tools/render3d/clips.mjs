@@ -18,7 +18,7 @@ export const TAIL = 0.3; // seconds rendered past the shot's end, for the dissol
 // The sets there are, for everything that has to know them: the script agent (what it may stage, and when), the
 // visual mix and the checks. `years` is when a set looks right; `views` are its cameras (the VIEWS of its script);
 // `options` are the other spec fields it understands, with the allowed values (the first is the default); `varies` means
-// "variant" gives another place of the same kind; `states` that the same view in another "state" is another picture; `needs` says when a view makes sense; `only` that the set was built for one story, so it is not counted as a picture any film could use. A new set is a script here, an
+// "variant" gives another place of the same kind; `states` that the same view in another "state" is another picture; `needs` says when a view makes sense; `only` that the set was built for one story, so it is not counted as a picture any film could use; `from` the real photos, film or records it was rebuilt from: a set without them is not offered to a new film (tools/lib/real3d.mjs). A new set is a script here, an
 // entry in this list, and nothing else; one that is yours alone goes in a folder of its own (ownSets below).
 const CROWD = ["few", "none", "crowd", "troops"], TIME = ["day", "night"];
 // A view that would hide the people a scene is about, or stand inside them, is not offered to it.
@@ -33,9 +33,9 @@ export const SETS = {
     options: { flag: ["none", "american", "british", "french", "russian", "dutch"] },
     views: { wide: "the ships from the air", bow: "low on the water, the bow coming at us", broadside: "gliding along her side", high: "looking down on the fleet", horizon: "dark shapes far out" } },
   chamber: { what: "the United States Senate in session, its chamber drawn from photographs of about 1880 and 1901: a senator speaking on his feet, the others listening or writing at their desks, the presiding officer and clerks, visitors in the gallery (a debate, a vote, a treaty ratified). It is that room and no other: never the House of Representatives, a state legislature or another country's parliament",
-    years: [1859, 1949], views: { wide: "from the gallery, the glass ceiling and then down to the floor", rostrum: "from a seat, at the presiding officer and the clerks", speaker: "from the presiding officer's side, at the house", members: "along the rows of faces, the senator speaking among them", high: "from high in the gallery, the whole floor" } },
+    from: ["photographs of the Senate's chamber, about 1880 and 1901"], years: [1859, 1949], views: { wide: "from the gallery, the glass ceiling and then down to the floor", rostrum: "from a seat, at the presiding officer and the clerks", speaker: "from the presiding officer's side, at the house", members: "along the rows of faces, the senator speaking among them", high: "from high in the gallery, the whole floor" } },
   commons: { what: "Britain's House of Commons sitting, its chamber as rebuilt in 1950 and drawn from photographs: the two sides facing each other on green benches, a minister on his feet at the despatch box, the Speaker in the canopied chair, the clerks at the table (a statement, a question, a debate, a vote). It is that room and no other: never the House of Lords, another country's parliament, or the Commons before 1950",
-    years: [1950, 2030], views: { wide: "from the far end, the whole House towards the Speaker's chair", box: "close, at the minister at the despatch box and the benches behind", questions: "across the floor, at a member on his feet asking", high: "from the gallery, down the whole floor" } },
+    from: ["photographs of the chamber as rebuilt in 1950"], years: [1950, 2030], views: { wide: "from the far end, the whole House towards the Speaker's chair", box: "close, at the minister at the despatch box and the benches behind", questions: "across the floor, at a member on his feet asking", high: "from the gallery, down the whole floor" } },
   westminster: { what: "the Houses of Parliament in London from the Thames at nightfall: the clock tower with its lit dials, the long river front, lights on the water (London as the seat of government, Parliament sitting, a decision taken in London). It is that building and no other",
     years: [1860, 2030], views: { wide: "from the water, the clock tower and the whole river front", clock: "up at the clock tower" } },
   street: { what: "a town street with gas lamps and wagons, running to a church (daily life, a protest or a proclamation, an occupation, a city before or after an event). crowd \"few\" is passers-by, \"crowd\" a gathering round a speaker, \"troops\" a column marching in, \"none\" a deserted street. style \"european\" is stone and brick with mansard roofs, \"colonial\" painted walls, shutters and balconies (Latin America, the Caribbean, colonial ports)",
@@ -78,7 +78,13 @@ export function ownSets(dir, taken = {}) {
   }
   return out;
 }
-Object.assign(SETS, ownSets(OWN, SETS));
+// Read again when that folder changed: the Studio runs for days, and a set made meanwhile is there without a restart.
+let mine = [], read = "";
+export function freshSets() {
+  const at = [OWN, path.join(OWN, "sets.json")].map((f) => (fs.existsSync(f) ? fs.statSync(f).mtimeMs : 0)).join(); if (at === read) return SETS;
+  for (const k of mine) delete SETS[k]; const own = ownSets(OWN, SETS); mine = Object.keys(own); read = at; return Object.assign(SETS, own);
+}
+freshSets();
 export const pageShot = (x) => x.set === "study" && x.shot === "page" && !!x.paper;
 export const yearsFor = (set, spec = {}) => (set === "harbour" ? (spec.ship === "sail" ? [1600, 1875] : [1870, 1935]) : set === "dig" && spec.state === "abandoned" ? [1865, 1935] : set === "warship" && spec.flag === "russian" ? [1875, 1917] : SETS[set]?.years ?? null);
 

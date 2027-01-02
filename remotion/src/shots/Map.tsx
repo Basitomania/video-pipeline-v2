@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AbsoluteFill, continueRender, delayRender, staticFile } from "remotion";
 import type { ShotProps } from "./Cards";
 import type { MapSpec } from "../types";
-import { GOLD, MAP, RED, SANS, SIDE, clamp, ease } from "../theme";
+import { GOLD, MAP, RED, SANS, SIDE, clamp, comes, ease } from "../theme";
 import { H as FH, SAFE_TOP, TALL, W as FW, fs } from "../size";
 import { nameLifts, nameSides } from "../sides";
 import { inFrame, isle, look } from "../dive";
@@ -184,7 +184,7 @@ export const MapShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
     const byName = Object.fromEntries((m.places ?? []).map((p) => [p.name, p]));
     (m.arrows ?? []).forEach((ar, i) => {
       const A = byName[ar.from], B = byName[ar.to];
-      const p = ease(later + 0.8 + i * 0.6, later + 1.9 + i * 0.6, t);
+      const p = comes(ar.at ?? later + 0.8 + i * 0.6, 1.1, t);
       if (!A || !B || p <= 0) return;
       const [x1, y1] = P(A.lon, A.lat), [x2, y2] = P(B.lon, B.lat);
       const pts = arc(x1, y1, x2, y2, p); ctx.globalAlpha = 1 - ease(0.5, 1, pr.u);   // the way there is over once the camera has arrived
@@ -198,7 +198,7 @@ export const MapShot: React.FC<ShotProps> = ({ clip, t, D, src }) => {
       ctx.globalAlpha = 1;
     });
     (m.places ?? []).forEach((p, i) => {
-      const pa = p.kept ? 1 : ease(later + 0.3 + i * 0.25, later + 0.7 + i * 0.25, t), [x, y] = P(p.lon, p.lat);
+      const pa = p.kept ? 1 : comes(p.at ?? later + 0.3 + i * 0.25, 0.4, t), [x, y] = P(p.lon, p.lat);
       if (pa <= 0) return;
       if (d && p.name === d.name) {
         if (found > 0) {
@@ -274,7 +274,8 @@ function mottle(ctx: CanvasRenderingContext2D) {
 }
 
 // Top left, in the style of a date stamp: a short gold rule, the map's title in capitals, the scene's notes beneath.
-export const MapStamp: React.FC<{ label: string; text: string[]; top: number; t: number; bright?: boolean }> = ({ label, text, top, t, bright }) => {
+export const MapStamp: React.FC<{ label: string; text: string[]; top: number; t: number; bright?: boolean }> = ({ label, text: notes, top, t, bright }) => {
+  const plain = (s: string) => s.trim().toLowerCase(), text = notes.filter((s) => plain(s) !== plain(label));   // a note that only says the title again is left out
   const big = bright || (TALL && !label);   // on a phone, notes with no title above them are the title
   return !!(label || text.length) && (
   <div style={{ position: "absolute", left: TALL ? 60 : 72, top: TALL ? SAFE_TOP : top - 30, maxWidth: TALL ? 940 : undefined, opacity: ease(0.2, 0.9, t) }}>
@@ -305,7 +306,7 @@ function layoutLabels(m: MapSpec, pr: ReturnType<typeof projection>, t: number, 
   const { P, span } = pr;
   const size = TALL ? 38 : clamp(Math.round(W / (span * 1.1)), 20, 40), big = TALL ? 1.35 : 1, floor = TALL ? H - 680 : H - 200, roof = TALL ? 420 : 0;
   const charW = (n: number, s: number) => n * s * 0.95;
-  const sides = sidesAt(m, pr.u), places = (m.places ?? []).map((p, i) => { const [x, y] = P(p.lon, p.lat); return { name: p.name, x, y: y + sides[i].dy, left: sides[i].left ?? x > W * (TALL ? 0.55 : 0.72), a: p.kept ? 1 : ease(later + 0.3 + i * 0.25, later + 0.7 + i * 0.25, t) }; });
+  const sides = sidesAt(m, pr.u), places = (m.places ?? []).map((p, i) => { const [x, y] = P(p.lon, p.lat); return { name: p.name, x, y: y + sides[i].dy, left: sides[i].left ?? x > W * (TALL ? 0.55 : 0.72), a: p.kept ? 1 : comes(p.at ?? later + 0.3 + i * 0.25, 0.4, t) }; });
   // Two towns close together on a small upright map: the western one's name goes to its left.
   // Judged once, at the shot's widest, so a name never changes sides as the camera moves in.
   if (TALL) partNames(m, W / (fitSpan(m) * 1.35), places);
@@ -320,7 +321,7 @@ function layoutLabels(m: MapSpec, pr: ReturnType<typeof projection>, t: number, 
     const hits = (yy: number) => regions.some((b) => Math.abs(b.x - lx) < b.half + half - 40 && Math.abs(b.y - yy) < size * 1.3)
       || placeBoxes.some((b) => lx + half > b.x0 && lx - half < b.x1 && yy > b.y0 - size * 0.4 && yy - size < b.y1);
     for (const dy of [0, 1.6, -1.6, 3.2, -3.2, 4.8].map((k) => k * size)) { if (!hits(ly + dy) || dy === 4.8 * size) { ly += dy; break; } }
-    regions.push({ name: r.name, color: r.color, x: lx, y: ly, size, water, a: ease(0.2 + i * 0.2, 0.9 + i * 0.2, t), half });
+    regions.push({ name: r.name, color: r.color, x: lx, y: ly, size, water, a: comes(r.at ?? 0.2 + i * 0.2, 0.7, t), half });
   });
   const others = [...regions.map((b) => ({ x0: b.x - b.half, x1: b.x + b.half, y0: b.y - b.size, y1: b.y + 10 })), ...placeBoxes];
   const lines = (m.lines ?? []).flatMap((ln, i) => {

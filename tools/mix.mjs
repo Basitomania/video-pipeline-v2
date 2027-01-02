@@ -34,7 +34,7 @@ try {
   if (project) {
     const tl = path.join(ROOT, "remotion", "public", path.basename(project), "timeline.json"), sc = path.join(project, "scenes.json"), ln = path.join(project, "lines.json");
     if (fs.existsSync(tl)) { now = fromTimeline(J(tl)); source = "measured on the current cut"; }
-    else if (fs.existsSync(sc) && fs.existsSync(ln)) { now = fromScenes(J(sc).scenes, J(ln)); source = "estimated from the script"; }
+    else if (fs.existsSync(sc) && fs.existsSync(ln)) { const as = path.join(project, "assets", "assets.json"); now = fromScenes(J(sc).scenes, J(ln), fs.existsSync(as) ? J(as) : {}); source = "estimated from the script"; }
   }
   console.log(`\n${project ? path.basename(project) : "Default for every project"}: ${target ? `target ${target.preset ?? "custom"}${target.from === "default" && project ? " (the default)" : ""}` : "no target set; pictures are chosen by the narration alone"}${source ? `; now ${source}` : ""}\n`);
   console.log(`  ${"".padEnd(29)}${"target".padStart(7)}${"now".padStart(7)}`);

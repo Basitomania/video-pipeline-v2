@@ -70,7 +70,7 @@ export function readingNotes(shots, target = null, aloud = new Set()) {
 // ---------------------------------------------------------------- nothing new
 // When something new comes into a shot, in seconds: as the shots draw it (remotion/src/shots). null: it moves by itself.
 export function newIn(c, fps) {
-  const D = c.frames / fps, text = c.text ?? [], each = (list, from, step) => (list ?? []).map((_, i) => from + i * step), at = [0];
+  const D = c.frames / fps, text = c.text ?? [], each = (list, from, step) => (list ?? []).map((_, i) => from + i * step), due = (list, from, step) => (list ?? []).map((x, i) => x.at ?? from + i * step), at = [0];
   if (MOVES.has(c.visual) || c.visual === "chapter_card") return null;
   if (["archive_photo", "archive_footage"].includes(c.visual)) at.push(...each(c.images, 0, D / Math.max(1, c.images?.length ?? 1)), ...(text.length ? [0.4] : []), ...(c.closer ? [c.closer.at] : []));
   if (c.visual === "data_card") at.push(...text.map((_, i) => (i ? c.textAt?.[i] ?? 0.6 + (i - 1) * 0.3 : 0.1)));
@@ -78,7 +78,7 @@ export function newIn(c, fps) {
   if (c.visual === "quote_card") { const n = Math.max(1, text.filter((s) => /["“'‘]/.test(s)).length); at.push(...Array.from({ length: n }, (_, i) => 0.75 + (i * D * 0.5) / n)); }
   if (c.visual === "document") { let prev = null; const n = c.images?.[0]?.size ? c.highlights ?? [] : null; if (n) n.forEach((b, i) => { prev = b[4] ?? (prev !== null ? prev + 0.8 : Math.min(1.4, D * 0.3) + i * 0.7); at.push(prev); }); else at.push(0.9); if (c.key) at.push(c.key.at); }
   if (c.visual === "org_chart") { const up = Object.fromEntries((c.org?.nodes ?? []).map((n) => [n.id, n.parent])), deep = (id, k = 0) => (up[id] && k < 9 ? deep(up[id], k + 1) + 1 : 0); at.push(...Object.keys(up).map((id) => 0.35 + deep(id) * 0.6), ...(c.org?.highlights ?? []).map((h) => h.at)); }
-  if (c.visual === "map") at.push(...each(c.map?.places, 0.3, 0.25), ...each(c.map?.arrows, 0.8, 0.6), ...each(c.map?.lines, 0.6, 0.9), ...(c.map?.one ? [c.map.one.there, ...(c.map.one.at == null ? [] : [c.map.one.at])] : []), ...(c.map?.dive ? [c.map.dive.at, c.map.dive.at + c.map.dive.seconds] : []), ...(c.map?.fills ?? []).flatMap((f) => [f.at, ...(f.until == null ? [] : [f.until])]));
+  if (c.visual === "map") at.push(...due(c.map?.places, 0.3, 0.25), ...due(c.map?.arrows, 0.8, 0.6), ...(c.map?.regions ?? []).flatMap((r) => r.at ?? []), ...each(c.map?.lines, 0.6, 0.9), ...(c.map?.one ? [c.map.one.there, ...(c.map.one.at == null ? [] : [c.map.one.at])] : []), ...(c.map?.dive ? [c.map.dive.at, c.map.dive.at + c.map.dive.seconds] : []), ...(c.map?.fills ?? []).flatMap((f) => [f.at, ...(f.until == null ? [] : [f.until])]));
   return [...new Set(at)].filter((t) => t >= 0 && t < D).sort((a, b) => a - b);
 }
 // The longest stretch of a shot in which nothing new comes in: { from, seconds }, or null for a picture that moves by itself.

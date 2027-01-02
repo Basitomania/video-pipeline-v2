@@ -45,7 +45,7 @@ import { applyEdits, assemble, capture, describe, editedLine, ensurePlan, savePl
 import { followPictures, followShorts } from "../lib/pictures.mjs";
 import { applyFixes } from "../lib/onscreen.mjs";
 import { checkOnScreen } from "./onscreen.mjs";
-import { askTarget } from "./target.mjs";
+import { askTarget, setsText } from "./target.mjs";
 import { findFilm, filmList } from "./film.mjs";
 import { FIRST_FILM, chapterOf, filmFields, filmMost, filmPlaced, fitFilm, lastYear, spare, uses } from "../lib/archive-film.mjs";
 import { askedOf, calmer, counted, misses, mixOf, nearer, planned, settle, tooMany, whole, withTarget } from "../lib/target.mjs";
@@ -68,6 +68,7 @@ import { facesAgain, metBefore } from "../lib/variety.mjs";
 import { HOOK_SECONDS, LAST_SENTENCE, OPENING, castMost, castNotes, endingNotes, groundedPlan, hookWords, officialNotes, openingNotes, SIGNPOSTS, signpostNotes, signpostsIn, tellNotes } from "../lib/retention.mjs";
 import { SETS, whereSpec, yearsFor } from "../render3d/clips.mjs";
 import { assignViews, fitMix, coverLine } from "../lib/coverage.mjs";
+import { offered } from "../lib/real3d.mjs";
 import { KINDS, parseMix, saveMix, loadMix, fromScenes, sceneSeconds, mixTable } from "../lib/mix.mjs";
 import { FactSheet, Outline, ChapterScript, ChapterScenes, Continuity, SpecialShots, UploadPackage } from "./schemas.mjs";
 
@@ -81,7 +82,7 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) =>
   return acc;
 }, []));
 if (!args.topic) {
-  console.error('usage: run.mjs --topic "..." [--angle "..."] [--minutes 35] [--out dir] [--from stage] [--mix "3d=30, photos=20"] [--no-gaps] [--no-story] [--jobs 3] [--max-usd 25] [--film-again | --go-on] [--estimate]');
+  console.error('usage: run.mjs --topic "..." [--angle "..."] [--minutes 35] [--out dir] [--from stage] [--mix "3d=30, photos=20"] [--no-gaps] [--no-story] [--jobs 3] [--max-usd 25] [--film-again | --go-on] [--stock-sets] [--estimate]');
   process.exit(1);
 }
 const minutes = Number(args.minutes ?? 3);
@@ -92,6 +93,8 @@ const from = args.from ? STAGES.indexOf(args.from) : STAGES.length;
 const asks = args.from !== "report"; // "report" calls no model
 if (from < 0) throw new Error(`--from must be one of ${STAGES.join(", ")}`);
 const JOBS = Number(args.jobs ?? 3);
+// The 3D sets this film may have: rebuilt from real evidence, in views no other film has shown (tools/lib/real3d.mjs).
+const OFFER = offered(out, { stock: "stock-sets" in args });
 // Only the film searches that got no answer are asked again: free, but for reading what they bring.
 const filmAgain = "film-again" in args; if (filmAgain && (args.from || "go-on" in args)) { console.error("--film-again goes alone"); process.exit(1); }
 let maxUsd = null;
@@ -139,7 +142,7 @@ if (args.estimate) {
   console.log(`${minutes}-minute video: ~${budget.words} words in ~${budget.chapters} chapters, up to ${budget.searches} searches and ${budget.fetches + budget.chapters * budget.checkFetches} fetches.`);
   console.log(`Estimated cost: about $${low} to $${high}`);
   const wanted = askedMix ?? loadMix(out);
-  if (wanted) console.log(coverLine(fitMix(wanted, minutes * 60, { cities: cityCount(wanted) }).cover, minutes));
+  if (wanted) console.log(coverLine(fitMix(wanted, minutes * 60, { cities: cityCount(wanted), sets: OFFER }).cover, minutes));
   process.exit(0);
 }
 
@@ -157,7 +160,7 @@ if (args.from === "report") maxUsd = 0;
 maxUsd ??= estimate()[1];
 setLimit(maxUsd);
 // The target mix, as far as the 3D sets can carry it at this length (tools/lib/coverage.mjs).
-const targetMix = loadMix(out); let mix = targetMix && fitMix(targetMix, minutes * 60, { cities: cityCount(targetMix) });
+const targetMix = loadMix(out); let mix = targetMix && fitMix(targetMix, minutes * 60, { cities: cityCount(targetMix), sets: OFFER });
 if (mix) console.log(coverLine(mix.cover, minutes));
 const CITIES = ["", "once", "twice", "three times"][citiesPerChapter(mix)];
 const file = (name) => path.join(out, name);
@@ -993,9 +996,9 @@ if (asks && runStage("board", "board.json")) {
   const footageCap = Math.min(left ? left.reduce((n, f) => n + f.shots - uses(chapterScenes, f.id), 0) : Infinity, mix ? Math.max(0, fill("footage") - placed) : Math.max(left ? 0 : 1, Math.min(chapters.length, Math.round(minutes / 4)) - placed));
   // Illustrative 3D sets: about one scene per two minutes, at most two per chapter (only where a set fits).
   // Now that the scenes are planned, the real length, scene length and aerials decide how many sets there can be.
-  const room = mix && fitMix(targetMix, planned.seconds, { sceneLen, cities }).cover;
+  const room = mix && fitMix(targetMix, planned.seconds, { sceneLen, cities, sets: OFFER }).cover;
   if (room) console.log(`  ${coverLine(room, planned.seconds / 60)}`);
-  const reconCap = mix ? room.staged : Math.max(1, Math.min(chapters.length * 2, Math.round(minutes / 2)));
+  const reconCap = !Object.keys(OFFER).length ? 0 : mix ? room.staged : Math.max(1, Math.min(chapters.length * 2, Math.round(minutes / 2)));
   if (!cards.length && !photos.length) save("board.json", { backdrops: [], footage: [], reconstructions: [], due: true });
   else {
     console.log("3D, film and backdrops");
@@ -1011,7 +1014,7 @@ if (asks && runStage("board", "board.json")) {
 ${footageCap < 1 ? "Archive film: none for this video; return an empty list." : `Archive film: for at most ${footageCap} of the archive_photo scenes, real film could play instead of the photo. ${left ? `Only film in <film>, which is what the archives have: give its id in film. "period" film was not shot at the event, so only over words about the place or the time in general; a wrong match is worse than the photo.${aim(footageCap, "more film scenes")} None is fine.` : `Choose only where a camera plausibly filmed that very subject and it adds the most: a public event, place or machine (a canal, a warship, a parade, a riot, a signing ceremony), from 1895 onwards.${aim(footageCap, "film scenes")} Never for portraits, documents, private moments or anything before film existed; fewer is better, and none is fine. Give 2 to 6 search words naming the subject as an archive would catalogue it (e.g. "Panama Canal locks") and the years [from, to] around the event. The photo stays if no film is found.`}`}
 
 ${reconCap < 1 ? "3D reconstructions: none for this video; return an empty list." : `3D reconstructions: stage up to ${reconCap} archive_photo or text-card scenes as illustrative 3D sets, in a simple model style with faceless figures.${aim(reconCap, "staged scenes")} Only where one of these sets truly shows the moment the narration describes, at a time it fits:
-${Object.entries(SETS).map(([k, v]) => `- ${k}${v.years ? ` (about ${v.years.join(" to ")})` : ""}: ${v.what}. Views: ${Object.entries(v.views).map(([n, d]) => `${n} (${d})`).join(", ")}.`).join("\n")}
+${setsText(OFFER)}
 Give each scene the view that tells its moment best, and never the same view of a set twice: a long video must keep showing new pictures. Two scenes in a row may share a set as two angles on one moment, not three. When a scene is about a crowd or troops, take a view that shows them (not the street's tower, or the harbour's water, across or gangway for troops). Use the same "place" only for a real return to it; another place gets its own street or harbour. Who is in the picture must match the words: no crowd, troops or ships the narration does not mention, and no flag on a ship whose navy it does not name. Two towns are two pictures, so each may have any view; do not show as a town a place that already has a city scene.
 Prefer moments that are about an action (signing, sending ships, voting, marching in, leaving by sea) over moments that are about a person (keep their portrait where the viewer first meets them). The scenes marked face_again show somebody the film has shown already: stage those first, wherever a set shows what the words tell. Never stage a scene you chose for archive film, or one that plays film. If you stage ${chapterScenes[0].id}, the first picture of the film, take a set and view in daylight or full light, seen close, and give its place: most people see it on a phone. The stamp's date and place, and any figure and lines, must repeat what the narration says in or before that scene; use a figure only when a number is the point. fact_ids: the facts the stamp, figure and lines rest on.`}
 
@@ -1042,7 +1045,7 @@ ${chapters.map((c) => `## ${c.id} ${c.title}\n${all.filter((l) => l.chapter === 
     let clock = 0;
     chapterScenes.forEach((s, i) => { startAt[s.id] = clock; clock += secs[i]; });
     const staged3d = validateReconstructions(r.parsed.reconstructions ?? [], chapterScenes, footage, reconCap).map((x) => ({ ...x, at: startAt[x.scene_id] }));
-    const reconstructions = assignViews(staged3d, (id, why, kept) => (kept ? console.log : console.warn)(`  3D: ${id} ${kept ? "" : "dropped: "}${why}`)).map(({ at, ...x }) => x);
+    const reconstructions = assignViews(staged3d, (id, why, kept) => (kept ? console.log : console.warn)(`  3D: ${id} ${kept ? "" : "dropped: "}${why}`), OFFER).map(({ at, ...x }) => x);
     const staged = new Set(reconstructions.map((x) => x.scene_id));
     // "due": the plan still has to be held to the target. A film planned before that step existed never has it, and is left alone.
     save("board.json", { due: true, footage, reconstructions,
@@ -1060,7 +1063,7 @@ if (asks && chapterScenes.length && (from <= STAGES.indexOf("target") || boardPl
   const withYours = (plan) => applyEdits(plan, all, structuredClone(edits)).scenes, plain0 = assemble(chapterScenes, boardPlan), now = withYours(plain0), before = mixOf(now, all);
   const target = mix ? { ...filmPlaced(mix, before.footage).shares, footage: mix.shares.footage } : null; // film may still take all its room; the others aim for what it leaves
   const asPlanned = Object.fromEntries(plain0.map((s) => [s.id, JSON.stringify(s)])), yours = new Set(now.filter((s) => asPlanned[s.id] !== JSON.stringify(s)).map((s) => s.id));
-  const r = await askTarget({ scenes: now, lines: all, facts: writerFacts.facts, outline, target, yours, films: films && spare(films, now) });
+  const r = await askTarget({ scenes: now, lines: all, facts: writerFacts.facts, outline, target, yours, films: films && spare(films, now), sets: OFFER, unbuilt: mix?.cover.short ?? 0 });
   const secs = sceneSeconds(now, all), startAt = {}; let clock = 0; now.forEach((s, i) => { startAt[s.id] = clock; clock += secs[i]; });
   const facts_ = (ids) => (ids ?? []).filter((id) => factById[id]), why = Object.fromEntries(r.staged.map((x) => [x.scene_id, x.why]));
   let sets = now.filter((s) => s.visual === "scene3d" && s.scene3d).map((s) => ({ scene_id: s.id, scene3d: s.scene3d, at: startAt[s.id] })); const added = [];
@@ -1073,9 +1076,9 @@ if (asks && chapterScenes.length && (from <= STAGES.indexOf("target") || boardPl
   const { kept, dropped } = target ? settle(offers, { scenes: now, lines: all, target, yours, fits: (c) => {
     if (c.to !== "3d") return "";
     // Every scene that was there keeps its place; the new one needs a view of its own.
-    const at = startAt[c.scene_id], views = Object.keys(SETS[c.scene3d.set].views), others = (list) => JSON.stringify(list.filter((x) => x.scene_id !== c.scene_id)), was = others(assignViews(sets)); let said = "";
+    const at = startAt[c.scene_id], views = Object.keys(OFFER[c.scene3d.set].views), others = (list) => JSON.stringify(list.filter((x) => x.scene_id !== c.scene_id)), was = others(assignViews(sets, undefined, OFFER)); let said = "";
     for (const view of [c.scene3d.view, ...views.filter((v) => v !== c.scene3d.view)]) {
-      const next = assignViews([...sets, { scene_id: c.scene_id, scene3d: { ...c.scene3d, view }, at }], (id, w, kept) => { if (!kept && id === c.scene_id) said = w; }), mine = next.find((x) => x.scene_id === c.scene_id);
+      const next = assignViews([...sets, { scene_id: c.scene_id, scene3d: { ...c.scene3d, view }, at }], (id, w, kept) => { if (!kept && id === c.scene_id) said = w; }, OFFER), mine = next.find((x) => x.scene_id === c.scene_id);
       if (!mine || others(next) !== was) continue;
       sets = [...sets, mine]; added.push({ scene_id: c.scene_id, scene3d: mine.scene3d, fact_ids: c.fact_ids, why: c.why }); return "";
     }
@@ -1109,7 +1112,7 @@ function validateReconstructions(list, scenes, footage, cap, any = false) {
     const sc = byId[x.scene_id];
     const why = !sc || !(any || sc.visual === "archive_photo" || CARDS.has(sc.visual)) ? "not a photo or card scene"
       : taken.has(x.scene_id) ? "already a footage pick" : out.some((o) => o.scene_id === x.scene_id) ? "repeated"
-      : !SETS[x.set] ? "unknown set" : SETS[x.set].where && !whereSpec(x) ? `a ${x.set} needs its longitude and latitude` : wrongTime(x) ? wrongTime(x) : out.length >= cap ? `over the cap of ${cap}` : "";
+      : !SETS[x.set] ? "unknown set" : !OFFER[x.set] ? `the ${x.set} set was not rebuilt from real evidence, or other films have shown all of it` : SETS[x.set].where && !whereSpec(x) ? `a ${x.set} needs its longitude and latitude` : wrongTime(x) ? wrongTime(x) : out.length >= cap ? `over the cap of ${cap}` : "";
     if (why) { console.warn(`  3D: ${x.scene_id} dropped (${why})`); continue; }
     const short = (v, n) => String(v ?? "").trim().slice(0, n);
     const spec = { set: x.set, ...(short(x.date, 40) ? { date: short(x.date, 40) } : {}), ...(short(x.place, 70) ? { place: short(x.place, 70) } : {}) };
@@ -1120,7 +1123,7 @@ function validateReconstructions(list, scenes, footage, cap, any = false) {
         else console.warn(`  3D: ${x.scene_id} page shot without a document scene; wide shot instead`);
       }
     }
-    spec.view = SETS[x.set].views[x.view] ? x.view : "wide";
+    const views = OFFER[x.set].views; spec.view = views[x.view] ? x.view : views.wide ? "wide" : Object.keys(views)[0];
     for (const [k, allowed] of Object.entries(SETS[x.set].options ?? {})) spec[k] = allowed.includes(x[k]) ? x[k] : allowed[0];
     if (x.set === "harbour") spec.ships = Math.min(3, Math.max(1, Math.round(x.ships || 1)));
     // Its street plan is fetched like a city shot's, after a yes (tools/maps/city.mjs).

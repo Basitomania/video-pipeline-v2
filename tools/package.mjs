@@ -17,7 +17,8 @@ import { buildPlan, chapterStamps, imageSize } from "./assemble/plan.mjs";
 import { startRun } from "./lib/runlog.mjs";
 import { ROOT } from "./lib/checks.mjs";
 import { PAGE_LOCK, filmOf, saveLock } from "./lib/editor.mjs";
-import { mustCredit } from "./lib/film.mjs";
+import { asksCredit, mustCredit } from "./lib/film.mjs";
+import { freshSets } from "./render3d/clips.mjs";
 import { sidesOf, thumbColor } from "./lib/sides.mjs";
 import { checkWords, LIMITS } from "./lib/package.mjs";
 import { drawMap, fitPins, readOutline, standAt } from "./lib/thumbmap.mjs";
@@ -124,6 +125,10 @@ const credits = creditLines.length ? creditLines.flatMap((l) => {
   // A picture added by hand ends with its file's name, and may have no address.
   const line = m[2].replace(/\s*\([\w-]+\.own\d+\.\w+\)\s*$/, ""), own = line !== m[2], url = line.match(/https?:\/\/\S+$/)?.[0] ?? ""; return url || own ? [{ own, what: clean(line.replace(url, "").replace(/\.(jpe?g|png|tiff?)\b/i, "")).replace(/[.\s]+$/, "").replace(/^post by/, "Post by"), url }] : [];
 }) : [];
+// A 3D scene built after a photo is made from that photo: where its licence asks for the name (CC BY), the name is given, with what
+// was done to it. The set lists what it was built from (projects/_sets/sets.json, "from"); the others are in sources.txt all the same.
+const sets3d = [...new Set(tl.clips.filter((c) => c.scene3d).map((c) => c.scene3d.set))], builtFrom = [...new Set(sets3d.flatMap((k) => freshSets()[k]?.from ?? []))].map((t) => ({ t, url: t.match(/https?:\/\/\S+$/)?.[0] ?? "" })).map(({ t, url }) => ({ what: `3D scene modelled after: ${clean(t.replace(url, "")).replace(/[.\s]+$/, "")}`, url }));
+credits.push(...builtFrom.filter((c) => asksCredit(c.what)));
 const unique = [...new Map(credits.map((c) => [c.url || c.what, c])).values()];
 const music = has(P("music", "CREDITS.txt")) ? fs.readFileSync(P("music", "CREDITS.txt"), "utf8").split("\n").map(clean).filter(Boolean) : [];
 const maps = [tl.clips.some((c) => c.map) && "Maps: Natural Earth (today's borders)", tl.clips.some((c) => c.map?.terrain) && "Elevation: Mapzen / AWS Terrain Tiles (SRTM, GMTED, ETOPO1)",
@@ -154,7 +159,7 @@ const fit = steps.find((x) => describe(x).length <= LIMITS.description) ?? steps
 if (description.length > LIMITS.description) problems.push({ level: "fail", name: "Description", detail: `${description.length} characters, over ${LIMITS.description}: shorten its body in upload.json` });
 fs.writeFileSync(path.join(out, "description.txt"), description);
 // Everything, in full, whatever the description had room for.
-const full = `SOURCES\n${sources.map((s) => source(s, 400)).join("\n")}\n\nPICTURES AND FILM\n${unique.map((c) => picture(c, 400)).join("\n")}\n\nMAPS AND MUSIC\n${[...maps, ...music].join("\n")}\n`;
+const full = `SOURCES\n${sources.map((s) => source(s, 400)).join("\n")}\n\nPICTURES AND FILM\n${[...unique, ...builtFrom.filter((c) => !asksCredit(c.what))].map((c) => picture(c, 400)).join("\n")}\n\nMAPS AND MUSIC\n${[...maps, ...music].join("\n")}\n`;
 fs.writeFileSync(path.join(out, "sources.txt"), full);
 if (fit.keep) problems.push({ level: "warn", name: "Description", detail: `has room for ${fit.keep} of ${sources.length} sources and says the rest are in the first comment: post sources.txt there` });
 fs.writeFileSync(path.join(out, "titles.txt"), pack.titles.map((t) => t.text).join("\n") + "\n");

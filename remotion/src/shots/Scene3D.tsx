@@ -273,7 +273,7 @@ export const Scene3DShot: React.FC<{ spec: Scene3DSpec; t: number; D: number; sr
         <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: BAR * ease(0, 0.7, t), background: "#000" }} />
       </>}
       <div style={{ position: "absolute", left: TALL ? 60 : 64, top: TALL ? SAFE_TOP : cine && top < 100 ? 20 : top, maxWidth: TALL ? 900 : undefined, opacity: ease(0.4, 1.2, t) }}>
-        <div style={{ width: 36, height: 3, background: GOLD, marginBottom: 12 }} />
+        {(spec.date || spec.place || spec.set === "town") && <div style={{ width: 36, height: 3, background: GOLD, marginBottom: 12 }} />}
         {spec.date && <div style={{ fontFamily: SANS, fontWeight: 700, fontSize: fs(22), letterSpacing: TALL ? 2 : 3.5, color: "#fff7ee", textTransform: "uppercase", textShadow: "0 1px 6px #0009" }}>{spec.date}</div>}
         {spec.place && <div style={{ ...small, marginTop: 6 }}>{spec.place}</div>}
         {spec.set === "town" && <div style={{ ...small, fontSize: TALL ? 22 : 11, color: "#f3eada99", marginTop: 14 }}>Today's street plan · heights simplified</div>}

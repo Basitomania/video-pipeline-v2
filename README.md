@@ -18,14 +18,14 @@ Runs the same tools as the commands below, on the same project files, so both ca
 
 The menu lists a film's pages in the order the work goes: Make, Review, Release. In a narrow window (beside YouTube Studio, say) it sits behind the button at the top left, and the strip is on the Preview only. The Studio answers on this Mac alone, so a phone cannot open it.
 
-- **Overview**: the next thing to do, every stage, chapters, checks, screen time.
+- **Overview**: the one thing to do now, what comes after it, and every step in the order the work goes (`tools/lib/next.mjs`; Films shows each film's next step from the same list). What may still change the words comes before the voice: missing pictures, fact-checks, corrections, the news. A step that is only good sense can be gone past ("Record anyway"). A run that broke off is shown first, with its reason and **Try again**. Also stages, chapters, screen time.
 - Make
   - **Script agent**: what it did at each step and why, and every line's journey from draft to film, with what the checks stopped (`tools/lib/agent.mjs`; it only reads). Under each step: what Claude was asked and what it answered (see "What was asked").
   - **Script**: each line beside its facts, its recording, and what to check.
   - **Downloads**: pictures, film, posts and map data waiting for your yes, with licence, source and size.
   - **Storyboard**: every shot; change its picture, words, 3D set or starting word, mark words on a page, choose the part of an archive film, add a shot or take one out, and draft only that shot.
 - Review
-  - **Preview**: the film or a Short played live from its timeline, before any rendering.
+  - **Preview**: the film or a Short played live from its timeline, before any rendering. It can keep to one chapter (**Preview** beside a chapter on the Overview, or the list under the picture), so a film can be reviewed a chapter at a time.
   - **Editor**: what the editor measured, what it saw in every shot, how it ruled, and what it was asked.
   - **Corrections**: everything that is not right yet (see "When something is wrong"); fixes that no video has yet are listed on top, with the render they wait for; **Check now** there shows when each check last ran and what it costs.
 - Release
@@ -420,7 +420,8 @@ recording for the first time says how far off the pictures are, so that you can 
 ask for it (`--from target`).
 
 **3D the story asks for.** The same request names the moments that would be strongest in 3D if anything could be built,
-whether or not there is a set: what is in the picture, what the facts settle, what would be guessed, and which other films
+whether or not there is a set: what is in the picture, which real photos, film or records to rebuild it from,
+what the facts settle, what would be guessed, and which other films
 could use it. It changes nothing by itself. Choose in the Studio (Script agent, Screen time and 3D); your choices are kept in
 `projects/<slug>/ideas3d.json`, and this lists them over every film, for building the next set:
 
@@ -588,7 +589,8 @@ where a film as it stands has more, or the same words twice. A line that you wri
 green and gold, and keeps it on every map (land, dots, arrows, names of empires), card, timeline, chart, the thumbnail and the Shorts
 (`tools/lib/sides.mjs`). What belongs to nobody stays plain. To change it, put your own list in `film.json`: `{ "sides": [{ "name": "France",
 "countries": ["France"], "also": ["French", "Paris"], "color": "blue" }, ...] }`; an empty list turns it off. A film without a list looks as before,
-and is told when a country changes colour from one shot to another.
+and is told when a country changes colour from one shot to another. Where a map must tell two countries apart that are nobody's, give its fill a
+colour no side has: `"mark": "green"`.
 
 **A dive.** `"dive": { "place": "Saint Helena", "span": 0.7, "say": "a rock in" }` on a map: it holds wide, then goes down in one to two seconds to one of
 its `places` and rings it (round the whole island, if it is one; the outline is Natural Earth's, so a very small one is rough, or missing and only
@@ -725,8 +727,13 @@ the mix and the checks read that list.
 **Sets of your own.** A place or an event rebuilt for one film goes in `projects/_sets/`, with your films and not with the engine (which is
 public): `sets.json` lists it, `{ "yard": { "what": "...", "years": [1890, 1910], "only": true, "views": { "gate": "what this camera shows" } } }`,
 and `yard.py` beside it draws it, with the engine's `common.py`, `kit.py` and the others to import. From then on it is a set like the rest,
-in the script agent, the Studio and the checks. `only` says it was built for one story, so other films do not count on it; say in `what`
+in the script agent, the Studio and the checks. `"from": ["photographs of the yard, 1903"]` says which real photos, film or records it was rebuilt from (see below). `only` says it was built for one story, so other films do not count on it; say in `what`
 what it stands for, and that it stands for nothing else. A set that cannot be used is left out, with the reason.
+
+**Rebuilt from real evidence, new to each film** (`tools/lib/real3d.mjs`). The script agent is offered only sets that name what they were rebuilt
+from (`from`), and of those only the views that no other film in `projects/` has shown. General sets (a study, a harbour, a marching column) are left for you
+to choose by hand; `--stock-sets` offers them all. What else the story wants in 3D comes as an idea with its evidence. The checks name every
+3D shot that rests on nothing or was in another film, until you have judged it by eye.
 
 **A town** takes the same spec as a city shot (above), but inside `scene3d`, and stands on the same street plan, which `city.mjs` fetches for it too
 (after your yes). The script agent can stage one, and in the Studio you paste its place on the map in Storyboard. A town that does not say
@@ -747,8 +754,8 @@ same kind, with other houses, colours, ships, cargo, light and people. The scrip
 same place always looks the same.
 
 **3D by length.** A longer video needs more different pictures, so the 3D share follows what the sets can show
-(`tools/lib/coverage.mjs`; 75 looks from thirteen sets). At 25% a film of up to about 35 minutes is covered; past that the
-share is lowered and the rest of the mix takes the time, rather than repeating. `--estimate`, the script agent and
+(`tools/lib/coverage.mjs`), counting only sets rebuilt from real evidence and views that are still new. Where that is too few, the
+share is lowered and the rest of the mix takes the time, rather than repeating, and the script agent asks for that many scenes to be built. `--estimate`, the script agent and
 `tools/mix.mjs` all say so before anything is spent. New sets raise it.
 
 A stamp whose year does not suit the set is refused (no gas lamps in 1964, no steamer in 1698). Only the study, warship
@@ -810,7 +817,8 @@ node tools/script-agent/editor.mjs --project projects/<slug>                # al
 The last look before a film goes out. It changes nothing in the film; it says what it would change, on the Publish page.
 
 - **Measured** (`tools/lib/measure.mjs`): flashes, pictures that stand still, stray sounds between words, lines much louder or quieter than
-  the rest, words shown too briefly to read, and the render's own checks. Old film flickers by itself, so flashes in it are not counted.
+  the rest, words shown too briefly to read, and the render's own checks. Old film flickers by itself, so flashes in it are not counted, and
+  neither is a map rushing down to a place. A short word between two pauses is not a stray sound.
 - **Seen by Claude**: three moments of every shot (six of a long one) beside the words said over it: does the picture fit, can the words
   be read, is anything broken? Then the whole film at a glance: repetition, pace, opening, ending. That second look also
   drops what the first got wrong or what is only taste.

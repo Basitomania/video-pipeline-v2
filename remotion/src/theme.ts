@@ -15,6 +15,8 @@ export const SERIF = 'Georgia, "Times New Roman", serif';
 export const MONO = '"SFMono-Regular", Menlo, "Courier New", monospace';
 
 // 0 -> 1 between seconds a and b, eased; the building block of every reveal.
+// What comes in at `at` and takes `long` seconds to be there.
+export const comes = (at: number, long: number, t: number) => ease(at, at + long, t);
 export const ease = (a: number, b: number, t: number) =>
   interpolate(t, [a, b], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: Easing.bezier(0.33, 0, 0.2, 1) });
 export const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
